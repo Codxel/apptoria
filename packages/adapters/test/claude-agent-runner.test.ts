@@ -93,7 +93,7 @@ describe("ClaudeAgentRunner", () => {
       maxTurns: 40,
       cwd: "/work",
       tools: ["Read", "Write", "Bash"],
-      allowedTools: ["Read", "Write", "Bash"],
+      allowedTools: ["Read", "Write", "Bash", "StructuredOutput"],
       permissionMode: "dontAsk",
       permissionPrompts: "none",
       hooks: { PreToolUse: [{ hooks: [hook], onFailure: "block" }] },

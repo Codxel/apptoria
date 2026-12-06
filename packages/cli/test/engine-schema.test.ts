@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { engineSchema } from "@apptoria/adapters";
 import {
   BuilderOutputSchema,
@@ -12,6 +11,7 @@ import {
   wireJsonSchema,
 } from "@apptoria/machines";
 import { describe, expect, it } from "vitest";
+import { claudeBinary } from "./claude-binary.js";
 
 const SCHEMAS = {
   normalizer: NormalizerOutputSchema,
@@ -19,20 +19,6 @@ const SCHEMAS = {
   supervisorPlan: SupervisorPlanOutputSchema,
   builder: BuilderOutputSchema,
 };
-
-/** The Claude Code binary that ships with the SDK for this platform, when installed. */
-function claudeBinary(): string | undefined {
-  try {
-    const adapters = createRequire(import.meta.resolve("@apptoria/adapters"));
-    const sdk = createRequire(adapters.resolve("@anthropic-ai/claude-agent-sdk"));
-    const pkg = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`;
-    const exe = process.platform === "win32" ? "claude.exe" : "claude";
-    const path = join(dirname(sdk.resolve(pkg)), exe);
-    return existsSync(path) ? path : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 describe("schemas sent to the engine", () => {
   it.each(Object.entries(SCHEMAS))("%s carries no $schema dialect line", (_name, schema) => {

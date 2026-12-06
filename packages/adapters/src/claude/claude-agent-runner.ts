@@ -5,7 +5,12 @@
 import { mkdir } from "node:fs/promises";
 import type { HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRunner, AgentRunRequest, AgentRunResult } from "@apptoria/core";
-import { ClaudeResultMapper, type DeniedToolCall, makePreToolUseHook } from "./map-result.js";
+import {
+  ClaudeResultMapper,
+  type DeniedToolCall,
+  makePreToolUseHook,
+  STRUCTURED_OUTPUT_TOOL,
+} from "./map-result.js";
 
 /** Reported to the SDK as `CLAUDE_AGENT_SDK_CLIENT_APP=apptoria/<version>`. */
 export const APPTORIA_CLIENT_VERSION = "0.1.0";
@@ -100,7 +105,8 @@ export function buildQueryOptions(
       ? { additionalDirectories: request.additionalDirectories }
       : {}),
     tools: [...request.tools],
-    allowedTools: [...request.tools],
+    // The structured answer tool must be pre-approved too, or dontAsk mode refuses it.
+    allowedTools: [...request.tools, STRUCTURED_OUTPUT_TOOL],
     permissionMode: "dontAsk",
     permissionPrompts: "none",
     // No matcher, so the hook sees every tool. A throwing hook blocks the call.
@@ -138,6 +144,11 @@ export type ClaudeAgentRunnerOptions = {
   configDir?: string;
   /** Agent temp folder (`TMPDIR`, `TEMP`, `TMP`), created on first run. */
   tempDir?: string;
+  /**
+   * API endpoint override, set only in code (tests against a local mock API). Never read from
+   * the environment, so a stray `ANTHROPIC_BASE_URL` cannot send the key elsewhere.
+   */
+  apiBaseUrl?: string;
 };
 
 /** `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
@@ -146,12 +157,14 @@ export class ClaudeAgentRunner implements AgentRunner {
   private readonly version: string;
   private readonly configDir: string | undefined;
   private readonly tempDir: string | undefined;
+  private readonly apiBaseUrl: string | undefined;
 
   constructor(options: ClaudeAgentRunnerOptions = {}) {
     this.env = options.env;
     this.version = options.version ?? APPTORIA_CLIENT_VERSION;
     this.configDir = options.configDir;
     this.tempDir = options.tempDir;
+    this.apiBaseUrl = options.apiBaseUrl;
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
@@ -170,15 +183,17 @@ export class ClaudeAgentRunner implements AgentRunner {
     if (request.signal?.aborted) abortController.abort();
     request.signal?.addEventListener("abort", onAbort, { once: true });
 
+    const agentEnv = buildAgentEnv({
+      base,
+      apiKey,
+      ...(request.env !== undefined ? { extra: request.env } : {}),
+      version: this.version,
+      ...(this.configDir !== undefined ? { configDir: this.configDir } : {}),
+      ...(this.tempDir !== undefined ? { tempDir: this.tempDir } : {}),
+    });
+    if (this.apiBaseUrl !== undefined) agentEnv.ANTHROPIC_BASE_URL = this.apiBaseUrl;
     const options = buildQueryOptions(request, {
-      env: buildAgentEnv({
-        base,
-        apiKey,
-        ...(request.env !== undefined ? { extra: request.env } : {}),
-        version: this.version,
-        ...(this.configDir !== undefined ? { configDir: this.configDir } : {}),
-        ...(this.tempDir !== undefined ? { tempDir: this.tempDir } : {}),
-      }),
+      env: agentEnv,
       hook: makePreToolUseHook(request.guard, denials),
       abortController,
     });

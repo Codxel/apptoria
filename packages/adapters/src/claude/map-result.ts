@@ -19,9 +19,17 @@ export type DeniedToolCall = AgentRunResult["deniedToolCalls"][number];
  * shape and records the call in `denials`. A guard error is rethrown, so the hook matcher's
  * `onFailure: "block"` blocks the tool call (fail closed).
  */
+/**
+ * The tool Claude Code adds when `outputFormat` is set: the model calls it to hand back the
+ * structured answer. It has no side effects (no files, commands, or network), so the guard does
+ * not see it; denying it leaves every step without output.
+ */
+export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
 export function makePreToolUseHook(guard: ToolGuard, denials: DeniedToolCall[]): HookCallback {
   return async (input): Promise<HookJSONOutput> => {
     if (input.hook_event_name !== "PreToolUse") return {};
+    if (input.tool_name === STRUCTURED_OUTPUT_TOOL) return {};
     const decision = await guard({
       tool: input.tool_name,
       input: input.tool_input,
@@ -123,6 +131,9 @@ export class ClaudeResultMapper {
       } else if (r.structured_output === undefined) {
         outcome = "invalid_output";
         errors.push("the result has no structured output");
+        for (const d of input.deniedToolCalls) {
+          errors.push(`the factory refused the tool call ${d.tool} (${d.ruleId}: ${d.reason})`);
+        }
       } else {
         outcome = "success";
         structuredOutput = r.structured_output;
