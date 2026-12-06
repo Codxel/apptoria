@@ -1,6 +1,20 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
-  "files": { "includes": ["**", "!**/dist", "!**/build", "!**/node_modules", "!**/*.md"] },
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/build",
+      "!**/node_modules",
+      "!**/*.md",
+      "!**/.pnpm-store",
+      "!**/.pnpm-cache",
+      "!**/.pnpm-state",
+      "!**/.apptoria",
+      "!**/.tmp"
+    ]
+  },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": { "rules": { "preset": "recommended" } },
   "assist": { "actions": { "source": { "organizeImports": "on" } } }
