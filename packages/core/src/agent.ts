@@ -77,7 +77,10 @@ export type AgentRunResult = {
   errors: string[];
 };
 
-/** Runs one agent step. Phase 1: Claude Agent SDK on the Operator's machine. */
+/**
+ * Runs one agent step. Provider-independent (decision 0016): each provider is one adapter.
+ * Phase 1 has one, the Claude Agent SDK on the Operator's machine.
+ */
 export interface AgentRunner {
   run(request: AgentRunRequest): Promise<AgentRunResult>;
 }
