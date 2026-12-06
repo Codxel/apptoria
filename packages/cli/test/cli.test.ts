@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -272,7 +272,35 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.err.join("\n")).toContain("already registered");
   });
 
-  it("requires instructions to resume a blocked task without a terminal", async () => {
+  it("retries a blocked task when no instructions are given", async () => {
+    const full = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8"));
+    const broken = join(base, "broken-script.json");
+    writeFileSync(
+      broken,
+      JSON.stringify({ normalizer: full.normalizer, "supervisor:analyze": [] }),
+    );
+    const first = io();
+    first.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+    expect(await run(["task", "retry me", "--repo", repo, "--no-input"], first.io)).toBe(2);
+    const id = /Created (T-\d{4})/.exec(first.text())?.[1] as string;
+    expect(first.text()).toContain(`${id} is blocked`);
+
+    // The resumable fake runner skips the calls already made (two failed attempts), so the
+    // retry script pads them before the real steps.
+    const retry = join(base, "retry-script.json");
+    const analyze = full["supervisor:analyze"];
+    writeFileSync(
+      retry,
+      JSON.stringify({ ...full, "supervisor:analyze": [analyze[0], analyze[0], ...analyze] }),
+    );
+    const again = io();
+    again.io.env = { ...env, APPTORIA_FAKE_SCRIPT: retry };
+    expect(await run(["resume", id, "--no-input"], again.io)).toBe(0);
+    expect(again.text()).toContain(`Retrying ${id}.`);
+    expect(again.text()).toContain(`${id} is awaiting_answers`);
+  });
+
+  it("rejects an unknown or malformed task id on resume", async () => {
     const c = io();
     expect(await run(["resume", "T-9999"], c.io)).toBe(1);
     expect(c.err.join("\n")).toContain("T-9999 not found");

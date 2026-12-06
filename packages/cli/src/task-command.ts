@@ -42,7 +42,7 @@ export function report(record: TaskRecord, io: Io): number {
     io.out(`Run: factory resume ${task.id}`);
   } else if (state === "blocked") {
     io.out(
-      `Run: factory resume ${task.id} --instructions "<what to do>"  (or factory cancel ${task.id})`,
+      `Run: factory resume ${task.id} to retry, optionally with --instructions "<what to change>"  (or factory cancel ${task.id})`,
     );
   }
   return exitCodeFor(record);
@@ -190,7 +190,7 @@ function requireTaskId(positionals: string[], usage: string): string {
   return id;
 }
 
-/** `factory resume T-NNNN [--instructions "<text>"] [--no-input]` */
+/** `factory resume T-NNNN [--instructions "<text>"] [--no-input]; a blocked task without instructions is retried` */
 export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
     instructions: { type: "string" },
@@ -207,15 +207,14 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
       let instructions =
         typeof values.instructions === "string" ? values.instructions.trim() : undefined;
       if (!instructions && interactive) {
-        io.out(`${id} is blocked: ${record.note ?? "no reason recorded"}`);
-        instructions = await askLine(io, "Instructions for the factory: ");
+        io.out(`${id} stopped earlier with this error: ${record.note ?? "no reason recorded"}`);
+        io.out("If you fixed the cause (for example, updated the factory), press Enter to retry.");
+        io.out("Or type extra instructions for the agents, then press Enter.");
+        instructions = await askLine(io, "Instructions (Enter to retry): ");
       }
-      if (!instructions) {
-        throw new UsageError(
-          `${id} is blocked (${record.note ?? "no reason recorded"}). Resume it with --instructions "<what to do>".`,
-        );
-      }
-      await app.orchestrator.unblock(env.tenantId, id, instructions);
+      // No instructions means a plain retry of the step that failed.
+      if (!instructions) io.out(`Retrying ${id}.`);
+      await app.orchestrator.unblock(env.tenantId, id, instructions || undefined);
     }
     return report(await app.orchestrator.run(env.tenantId, id), io);
   } finally {
