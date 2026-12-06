@@ -1,6 +1,6 @@
 # ApptorIA factory architecture
 
-Version 0.1, December 5, 2026. Status: proposal for Operator review.
+Version 0.2, December 6, 2026. Status: proposal for Operator review.
 
 ## 1. What it is and what problem it solves
 
@@ -112,7 +112,7 @@ There are three kinds of step, as in the video: **code** (deterministic), **agen
 
 Reference prices as of December 5, 2026, per million input / output tokens: Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50, Fable 5.2 $8 / $40.
 
-- **Fable 5.2** for the Product Supervisor, authorized by the Operator. It is Anthropic's most capable widely released model, and the Supervisor's analysis and spec decide whether everything downstream is worth building. It is the most expensive model in the factory, but it runs once per task (plus questionnaire rounds), not in loops. A refusal fallback to Opus 5.5 is configured so a task never stalls.
+- **Fable 5.2** for the Product Supervisor, authorized by the Operator. It is Anthropic's most capable widely released model, and the Supervisor's analysis and spec decide whether everything downstream is worth building. It is the most expensive model in the factory, but it runs once per task (plus questionnaire rounds), not in loops. A refusal fallback to Opus 5.5 is configured so a task never stalls. Fable 5.2 requires the API organization to keep 30-day data retention (it is not available under zero data retention), which is the default for a new Console account.
 - **Opus 5.5** is the default wherever a mistake is expensive: builder, approver, risk classifier, security, and UI (for its vision). It is cheaper than Opus 5 and has a 1M context window.
 - **Sonnet 5.5** for reviews that follow written rules (code, UX) and for the brain writer. It costs half as much and is a different model from the builder, which reduces the "reviewing yourself" bias the video mentions.
 - **Haiku 5.5** to normalize and classify intake: nearly free, and the task is simple.

@@ -35,7 +35,7 @@ brain/
 ### Decision format
 
 ```markdown
-# 0003. Postgres as the database
+# 0042. Postgres as the database   (example)
 
 - Status: accepted            (proposed | accepted | superseded by 00XX)
 - Date: 2026-12-05
