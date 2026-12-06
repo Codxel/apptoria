@@ -1,0 +1,92 @@
+import { type Answer, type TaskRecord, TERMINAL_STATES } from "@apptoria/core";
+import { moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
+import { drive, withTaskLock } from "./driver.js";
+import { submitAnswersNow } from "./handlers/awaiting-answers.js";
+import { nextCycleAttempt } from "./handlers/cursor.js";
+import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
+import { readApproval } from "./handlers/load.js";
+import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
+import { requireRunState, without, writeRunState } from "./run-state.js";
+
+export type Orchestrator = {
+  createTask(input: CreateTaskInput): Promise<TaskRecord>;
+  /** Drives the task until it parks (waiting on a human), is blocked, reaches `reviewing`, or ends. */
+  run(tenantId: string, taskId: string): Promise<TaskRecord>;
+  /** `awaiting_answers -> analyzing`. Does not continue the run; call `run` for that. */
+  submitAnswers(
+    tenantId: string,
+    taskId: string,
+    answers: Answer[],
+    unanswered: string[],
+  ): Promise<void>;
+  decidePlan(tenantId: string, taskId: string, decision: PlanDecision): Promise<void>;
+  /** `blocked -> building` (approved plan, blocked while building) or `blocked -> analyzing`. */
+  unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
+  cancel(tenantId: string, taskId: string, by: string): Promise<void>;
+};
+
+/** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
+export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
+  const d = resolveDeps(deps);
+  const ref = (tenantId: string, taskId: string) => refOf({ tenantId, id: taskId });
+
+  return {
+    createTask: (input) => createTaskImpl(d, input),
+
+    run: (tenantId, taskId) => drive(d, ref(tenantId, taskId)),
+
+    submitAnswers: (tenantId, taskId, answers, unanswered) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => submitAnswersNow(ctx, answers, unanswered)),
+
+    decidePlan: (tenantId, taskId, decision) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => decidePlanNow(ctx, decision)),
+
+    unblock: (tenantId, taskId, instructions) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (record.state !== "blocked") {
+          throw new Error(`${taskId} is not blocked (state ${record.state})`);
+        }
+        const text = instructions?.trim() || undefined;
+        const state = await requireRunState(d.runLog, ctx.ref);
+        const approval = await readApproval(ctx);
+        const approved =
+          state.planVersion > 0 &&
+          approval?.planVersion === state.planVersion &&
+          (approval.decision === "approved" || approval.decision === "auto");
+        const fromBuild = state.blockedFrom === "building" || state.blockedFrom === "verifying";
+        const base = without(state, "blockedFrom");
+        if (approved && fromBuild) {
+          await writeRunState(d.runLog, ctx.ref, {
+            ...base,
+            ...(text !== undefined ? { operatorInstructions: text } : {}),
+            attempt: nextCycleAttempt(state.attempt, d.config.limits.maxCiAttempts),
+          });
+          await moveTask(ctx, "blocked", "building", "unblocked by the Operator");
+          return;
+        }
+        await writeRunState(d.runLog, ctx.ref, {
+          ...base,
+          ...(text !== undefined ? { pendingFeedback: text } : {}),
+        });
+        await moveTask(ctx, "blocked", "analyzing", "unblocked by the Operator");
+      }),
+
+    cancel: (tenantId, taskId, by) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (TERMINAL_STATES.has(record.state)) {
+          throw new Error(`${taskId} is already ${record.state}`);
+        }
+        await moveTask(ctx, record.state, "cancelled", `Cancelled by ${by}`);
+        const state = await requireRunState(d.runLog, ctx.ref);
+        if (state.workspace) {
+          const project = await d.projects.get({
+            tenantId: ctx.task.tenantId,
+            projectId: ctx.task.projectId,
+          });
+          if (project) {
+            await d.host.removeWorkspace(project, state.workspace, { deleteBranchIfEmpty: true });
+          }
+        }
+      }),
+  };
+}

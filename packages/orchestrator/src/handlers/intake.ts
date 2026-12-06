@@ -1,0 +1,154 @@
+import {
+  defaultPreviewConfig,
+  type Language,
+  type Project,
+  type Task,
+  type TaskKind,
+  type TaskRecord,
+} from "@apptoria/core";
+import { guardFor, noToolsPolicy } from "@apptoria/hooks";
+import { normalizerCall, runMachine } from "@apptoria/machines";
+import { writeCost } from "../budget.js";
+import { type Ctx, event, type Resolved, refOf, writeStepMetas } from "../context.js";
+import { initialRunState, writeRunState } from "../run-state.js";
+
+export type CreateTaskInput = {
+  text: string;
+  project: Project;
+  kind?: TaskKind;
+  language?: Language;
+  budgetUsd?: number;
+  /** Defaults to the Operator. */
+  requestedBy?: string;
+};
+
+const TITLE_MAX = 80;
+
+export function fallbackTitle(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.slice(0, TITLE_MAX).trim() || "Untitled task";
+}
+
+/**
+ * Intake (design 5.2): normalizer on the raw text, deterministic fallback when it fails twice,
+ * then the task, `task.json`, `intake/*`, the initial `run.json`, and `cost.json`. Never blocks.
+ */
+export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promise<TaskRecord> {
+  const text = input.text.trim();
+  if (text === "") throw new Error("The task text is empty");
+  if (input.kind === "brain") {
+    throw new Error(
+      "Tasks of kind brain are not supported yet: the brain writer arrives in milestone 5",
+    );
+  }
+  if (input.project.tenantId !== d.env.tenantId) {
+    throw new Error(
+      `Project ${input.project.projectId} belongs to tenant ${input.project.tenantId}, not ${d.env.tenantId}`,
+    );
+  }
+  const budgetUsd = input.budgetUsd ?? d.config.limits.taskBudgetUsd;
+  if (!(budgetUsd > 0)) throw new Error("The task budget must be a positive number of USD");
+  const requestedBy = input.requestedBy ?? d.env.operator;
+  const startedAt = d.now();
+
+  // The task id does not exist yet: the normalizer runs under a provisional task.
+  const provisionalKind: TaskKind = input.kind ?? "feature";
+  const provisional: Task = {
+    id: "T-0000",
+    tenantId: input.project.tenantId,
+    projectId: input.project.projectId,
+    source: "manual",
+    kind: provisionalKind,
+    title: fallbackTitle(text),
+    description: text,
+    attachments: [],
+    priority: "normal",
+    requestedBy,
+    budgetUsd,
+    previews: defaultPreviewConfig(provisionalKind),
+    language: input.language ?? "en",
+    createdAt: startedAt.toISOString(),
+  };
+  const call = normalizerCall({
+    text,
+    cwd: input.project.location,
+    guard: guardFor(noToolsPolicy()),
+  });
+  const result = await runMachine(
+    {
+      runner: d.agents,
+      config: d.config,
+      task: provisional,
+      remainingBudgetUsd: budgetUsd,
+      now: d.now,
+    },
+    call,
+  );
+  const normalized = result.ok ? result.output : undefined;
+  const kind: TaskKind = input.kind ?? normalized?.kind ?? "feature";
+  const language: Language = input.language ?? normalized?.language ?? "en";
+
+  const record = await d.store.create({
+    tenantId: input.project.tenantId,
+    projectId: input.project.projectId,
+    source: "manual",
+    kind,
+    title: normalized?.title ?? fallbackTitle(text),
+    description: normalized?.description ?? text,
+    attachments: [],
+    priority: "normal",
+    requestedBy,
+    budgetUsd,
+    previews: defaultPreviewConfig(kind),
+    language,
+  });
+  const task = record.task;
+  const ref = refOf(task);
+  const ctx: Ctx = { d, task, ref };
+
+  await d.runLog.writeJson(ref, "task.json", task, "internal");
+  await d.runLog.writeJson(
+    ref,
+    "intake/input.json",
+    {
+      schemaVersion: 1,
+      taskId: task.id,
+      text,
+      kind: input.kind ?? null,
+      language: input.language ?? null,
+      budgetUsd,
+      requestedBy,
+    },
+    "internal",
+  );
+  await d.runLog.writeJson(
+    ref,
+    "intake/output.json",
+    {
+      schemaVersion: 1,
+      taskId: task.id,
+      normalized: normalized ?? null,
+      fallback: !normalized,
+      ...(result.ok ? {} : { errors: result.errors }),
+      task: { title: task.title, kind: task.kind, language: task.language },
+    },
+    "internal",
+  );
+  await writeStepMetas(
+    d.runLog,
+    ref,
+    "intake",
+    result.metas.map((m) => ({ ...m, taskId: task.id })),
+  );
+  await writeRunState(d.runLog, ref, initialRunState(task));
+  await writeCost(d.runLog, ref, task);
+  await event(ctx, { type: "transition", from: null, to: "queued", note: "task created" });
+  await event(ctx, {
+    type: "step_finished",
+    step: "normalize",
+    machine: "normalizer",
+    costUsd: result.costUsd,
+    note: result.ok ? "success" : `fallback: ${result.reason}`,
+  });
+  return record;
+}

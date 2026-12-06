@@ -1,0 +1,294 @@
+import {
+  AnalysisSchema,
+  InternalQuestionnaireSchema,
+  type RunState,
+  SpecSchema,
+  StepMetaSchema,
+  type Workspace,
+} from "@apptoria/core";
+import { guardFor, supervisorPolicy } from "@apptoria/hooks";
+import { analyzeCall, planCall, validateAnalysis, validatePlan } from "@apptoria/machines";
+import { planApprovalReasons } from "../approval-rules.js";
+import { budgetNote, computeCost } from "../budget.js";
+import {
+  block,
+  brainRoots,
+  type Ctx,
+  ensureWorkspace,
+  event,
+  finishStep,
+  gate,
+  leakOptions,
+  moveTask,
+  runStep,
+  summarize,
+} from "../context.js";
+import { writeClientArtifact } from "../publish.js";
+import { renderPlanClient } from "../render/plan-client.js";
+import { renderPlanInternal } from "../render/plan-internal.js";
+import { toClientQuestionnaire } from "../render/questionnaire.js";
+import { renderSpecMarkdown } from "../render/spec-md.js";
+import { requireRunState, without, writeRunState } from "../run-state.js";
+import { loadHistory, outputOf, requireAnalysis } from "./load.js";
+import { paths } from "./paths.js";
+import type { Outcome } from "./types.js";
+
+/** queued -> analyzing, then the task worktree (created here so the Supervisor reads it). */
+export async function handleQueued(ctx: Ctx): Promise<Outcome> {
+  await moveTask(ctx, "queued", "analyzing");
+  await ensureWorkspace(ctx);
+  return "continue";
+}
+
+function supervisorTools(ctx: Ctx, ws: Workspace) {
+  const policy = supervisorPolicy({ readRoots: [ws.path, ctx.d.factoryBrainDir] });
+  return { guard: guardFor(policy), tools: [...policy.tools] };
+}
+
+function failureNote(prefix: string, reason: string, errors: string[]): string {
+  return `${prefix} (${reason}): ${summarize(errors)}`;
+}
+
+/** analyzing (design 5.2): analysis rounds, then plan mode when a round has no questions. */
+export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
+  const { ws } = await ensureWorkspace(ctx);
+  const { runLog } = ctx.d;
+  let state = await requireRunState(runLog, ctx.ref);
+
+  const startRound =
+    state.roundStatus !== "open" &&
+    (state.roundStatus === "none" ||
+      state.roundStatus === "answered" ||
+      state.pendingFeedback !== undefined);
+  if (startRound) {
+    const round = state.round + 1;
+    const history = await loadHistory(ctx, round);
+    const snapshot = await ctx.d.brain.snapshot(brainRoots(ctx, ws));
+    await runLog.writeJson(
+      ctx.ref,
+      paths.roundInput(round),
+      {
+        schemaVersion: 1,
+        taskId: ctx.task.id,
+        round,
+        task: ctx.task,
+        history,
+        ...(state.pendingFeedback !== undefined ? { pendingFeedback: state.pendingFeedback } : {}),
+        brainIndex: {
+          core: snapshot.core.map((d) => `${d.layer}: ${d.path}`),
+          decisions: snapshot.decisions.map((d) => `${d.layer}: ${d.path}`),
+          others: snapshot.others.map((d) => `${d.layer}: ${d.path}`),
+        },
+      },
+      "internal",
+    );
+    state = { ...state, round, roundStatus: "open" };
+    await writeRunState(runLog, ctx.ref, state);
+  }
+
+  if (state.roundStatus === "open") {
+    const done = await runLog.readJson(ctx.ref, paths.analysis(state.round));
+    if (done === undefined || !AnalysisSchema.safeParse(done).success) {
+      const ok = await analyzeRound(ctx, ws, state);
+      if (!ok) return "park";
+    }
+    state = { ...without(state, "pendingFeedback"), roundStatus: "analyzed" };
+    await writeRunState(runLog, ctx.ref, state);
+  }
+
+  if (state.roundStatus === "analyzed") {
+    const analysis = await requireAnalysis(ctx, state.round);
+    if (analysis.questions.length > 0) {
+      const n = analysis.questions.length;
+      await moveTask(
+        ctx,
+        "analyzing",
+        "awaiting_answers",
+        `${n} question${n === 1 ? "" : "s"}, round ${state.round}`,
+      );
+      return "continue";
+    }
+    const planned = await planStep(ctx, ws, state);
+    if (!planned) return "park";
+    state = planned;
+  }
+
+  if (state.roundStatus === "planned") {
+    await moveTask(ctx, "analyzing", "plan_ready", `plan v${state.planVersion}`);
+    return "continue";
+  }
+  throw new Error(`${ctx.task.id}: unexpected round status ${state.roundStatus} in analyzing`);
+}
+
+/** Runs Supervisor analyze for the open round. Returns false when the task was blocked. */
+async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<boolean> {
+  const allowed = await gate(ctx, "analyzing");
+  if (!allowed.ok) return false;
+  const round = state.round;
+  const folder = paths.round(round);
+  const roots = brainRoots(ctx, ws);
+  const history = await loadHistory(ctx, round);
+  const snapshot = await ctx.d.brain.snapshot(roots);
+  let warnings: string[] = [];
+  const call = analyzeCall({
+    task: ctx.task,
+    round,
+    history,
+    ...(state.pendingFeedback !== undefined ? { pendingFeedback: state.pendingFeedback } : {}),
+    brain: snapshot,
+    cwd: ws.path,
+    factoryBrainDir: ctx.d.factoryBrainDir,
+    ...supervisorTools(ctx, ws),
+    validate: async (output) => {
+      const checked = await validateAnalysis(output, {
+        round,
+        history,
+        brainExists: (layer, path) => ctx.d.brain.exists(roots, layer, path),
+        leakOptions: leakOptions(ctx),
+        taskDescription: ctx.task.description,
+        ...(state.pendingFeedback !== undefined ? { feedback: state.pendingFeedback } : {}),
+      });
+      warnings = checked.warnings;
+      return checked.errors;
+    },
+  });
+  const { result } = await runStep(ctx, call, { folder, remainingUsd: allowed.remainingUsd });
+  if (!result.ok) {
+    await finishStep(ctx, folder, call, result);
+    const note =
+      result.reason === "budget_exceeded"
+        ? budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task))
+        : failureNote(`Analysis round ${round} failed`, result.reason, result.errors);
+    await block(ctx, "analyzing", note);
+    return false;
+  }
+  for (const warning of warnings)
+    await event(ctx, { type: "notice", step: "analyze", note: warning });
+
+  const output = result.output;
+  const analysis = AnalysisSchema.parse({
+    ...output,
+    schemaVersion: 1,
+    audience: "internal",
+    taskId: ctx.task.id,
+    tenantId: ctx.task.tenantId,
+    projectId: ctx.task.projectId,
+    round,
+    language: ctx.task.language,
+    createdAt: ctx.d.now().toISOString(),
+  });
+  if (output.questions.length > 0) {
+    const internal = InternalQuestionnaireSchema.parse({
+      schemaVersion: 1,
+      audience: "internal",
+      taskId: ctx.task.id,
+      round,
+      language: ctx.task.language,
+      questions: output.questions,
+      proposeClosing: output.proposeClosing,
+      ...(output.closingNote !== undefined ? { closingNote: output.closingNote } : {}),
+    });
+    const client = toClientQuestionnaire(internal);
+    // The client file first: on a leak nothing of this round is written.
+    await writeClientArtifact(ctx.d, ctx.task, paths.questionnaire(round), client);
+    await ctx.d.runLog.writeJson(ctx.ref, paths.questionnaireInternal(round), internal, "internal");
+  }
+  await ctx.d.runLog.writeJson(ctx.ref, paths.analysis(round), analysis, "internal");
+  await finishStep(ctx, folder, call, result);
+  return true;
+}
+
+/**
+ * Supervisor plan mode for a round without questions, then the plan renderings. Returns the new
+ * run state, or undefined when the task was blocked.
+ */
+async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunState | undefined> {
+  const { runLog } = ctx.d;
+  const round = state.round;
+  const analysis = await requireAnalysis(ctx, round);
+  const planVersion = state.planVersion + 1;
+
+  const meta = StepMetaSchema.safeParse(await runLog.readJson(ctx.ref, paths.specMeta));
+  const alreadyPlanned =
+    meta.success &&
+    meta.data.round === round &&
+    meta.data.result === "success" &&
+    (await runLog.readJson(ctx.ref, paths.spec)) !== undefined;
+
+  if (!alreadyPlanned) {
+    const allowed = await gate(ctx, "analyzing");
+    if (!allowed.ok) return undefined;
+    const roots = brainRoots(ctx, ws);
+    const history = await loadHistory(ctx, round);
+    await runLog.writeJson(
+      ctx.ref,
+      paths.specInput,
+      {
+        schemaVersion: 1,
+        taskId: ctx.task.id,
+        round,
+        planVersion,
+        analysis: paths.analysis(round),
+      },
+      "internal",
+    );
+    const call = {
+      ...planCall({
+        task: ctx.task,
+        analysis: outputOf(analysis),
+        history: history.filter((r) => r.round < round),
+        brain: await ctx.d.brain.snapshot(roots),
+        cwd: ws.path,
+        factoryBrainDir: ctx.d.factoryBrainDir,
+        ...supervisorTools(ctx, ws),
+        validate: (output) =>
+          validatePlan(output, {
+            brainExists: (layer, path) => ctx.d.brain.exists(roots, layer, path),
+            leakOptions: leakOptions(ctx),
+          }),
+      }),
+      round,
+    };
+    const { result } = await runStep(ctx, call, {
+      folder: paths.specFolder,
+      remainingUsd: allowed.remainingUsd,
+    });
+    if (!result.ok) {
+      await finishStep(ctx, paths.specFolder, call, result);
+      const note =
+        result.reason === "budget_exceeded"
+          ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
+          : failureNote("Planning failed", result.reason, result.errors);
+      await block(ctx, "analyzing", note);
+      return undefined;
+    }
+    const spec = SpecSchema.parse({
+      ...result.output,
+      schemaVersion: 1,
+      taskId: ctx.task.id,
+      language: result.output.language ?? ctx.task.language,
+    });
+    await runLog.writeJson(ctx.ref, paths.spec, spec, "internal");
+    await runLog.writeText(ctx.ref, paths.specMd, renderSpecMarkdown(spec), "internal");
+    await finishStep(ctx, paths.specFolder, call, result);
+  }
+
+  const spec = SpecSchema.parse(await runLog.readJson(ctx.ref, paths.spec));
+  const reasons = planApprovalReasons(ctx.task, analysis, spec, ctx.d.env.operator);
+  const cost = await computeCost(runLog, ctx.ref, ctx.task);
+  await writeClientArtifact(
+    ctx.d,
+    ctx.task,
+    paths.planClient,
+    renderPlanClient({ task: ctx.task, analysis, spec, language: ctx.task.language }),
+  );
+  await runLog.writeText(
+    ctx.ref,
+    paths.planInternal,
+    renderPlanInternal({ task: ctx.task, analysis, spec, planVersion, reasons, cost }),
+    "internal",
+  );
+  const next: RunState = { ...state, planVersion, roundStatus: "planned" };
+  await writeRunState(runLog, ctx.ref, next);
+  return next;
+}

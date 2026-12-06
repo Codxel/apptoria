@@ -1,0 +1,243 @@
+import { existsSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import {
+  type FactoryConfig,
+  type Language,
+  loadRuntimeEnv,
+  type RuntimeEnv,
+  TASK_ID_PATTERN,
+  type TaskKind,
+  type TaskRecord,
+} from "@apptoria/core";
+import { type Composed, compose } from "./compose.js";
+import type { Io } from "./io.js";
+import { loadFactoryConfig } from "./load-config.js";
+
+/** Usage or input problem: exit code 1 with a message, no stack trace. */
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+export const EXIT = { ok: 0, error: 1, blocked: 2, cancelled: 3 } as const;
+
+const KINDS = ["feature", "bugfix", "chore", "new_project"] as const;
+const PARKED = new Set(["awaiting_answers", "plan_review"]);
+
+/** Exit code for the state a command left the task in (design section 2). */
+export function exitCodeFor(record: TaskRecord): number {
+  if (record.state === "blocked") return EXIT.blocked;
+  if (record.state === "cancelled") return EXIT.cancelled;
+  return EXIT.ok;
+}
+
+export function report(record: TaskRecord, io: Io): number {
+  const { task, state, note } = record;
+  io.out(`${task.id} is ${state}${note ? `: ${note}` : ""}`);
+  if (PARKED.has(state)) {
+    io.out(`Run: factory resume ${task.id}`);
+  } else if (state === "blocked") {
+    io.out(
+      `Run: factory resume ${task.id} --instructions "<what to do>"  (or factory cancel ${task.id})`,
+    );
+  }
+  return exitCodeFor(record);
+}
+
+/** Folder name to project id: lower case letters, digits, dots, dashes, underscores. */
+export function slugifyProjectId(name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-.]+|-+$/g, "");
+  return slug || "project";
+}
+
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string) =>
+    process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+  return norm(a) === norm(b);
+}
+
+function parse<T extends ParseArgsOptionsConfig>(argv: string[], options: T) {
+  try {
+    return parseArgs({ args: argv, allowPositionals: true, strict: true, options });
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
+}
+
+async function setup(
+  io: Io,
+  interactive: boolean,
+): Promise<{ env: RuntimeEnv; config: FactoryConfig; app: Composed }> {
+  const env = loadRuntimeEnv(io.env, io.homeDir);
+  const config = await loadFactoryConfig(env.configPath);
+  return { env, config, app: compose(env, config, io, { interactive }) };
+}
+
+function isInteractive(io: Io, noInput: boolean | undefined): boolean {
+  return !noInput && Boolean(io.isTTY ?? false);
+}
+
+/** `factory task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]` */
+export async function taskCommand(argv: string[], io: Io): Promise<number> {
+  const { values, positionals } = parse(argv, {
+    repo: { type: "string" },
+    kind: { type: "string" },
+    lang: { type: "string" },
+    project: { type: "string" },
+    budget: { type: "string" },
+    "no-input": { type: "boolean" },
+  });
+  const text = positionals.join(" ").trim();
+  if (!text) throw new UsageError('Missing the task text: factory task "<text>" --repo <path>');
+  if (typeof values.repo !== "string" || !values.repo.trim()) {
+    throw new UsageError("Missing --repo <path to the product's git repository>");
+  }
+  let kind: TaskKind | undefined;
+  if (values.kind !== undefined) {
+    if (values.kind === "brain") {
+      throw new UsageError(
+        "--kind brain is not supported yet: the brain writer arrives in milestone 5",
+      );
+    }
+    if (!(KINDS as readonly string[]).includes(String(values.kind))) {
+      throw new UsageError(`--kind must be one of ${KINDS.join(", ")}`);
+    }
+    kind = values.kind as TaskKind;
+  }
+  let language: Language | undefined;
+  if (values.lang !== undefined) {
+    if (values.lang !== "es" && values.lang !== "en")
+      throw new UsageError("--lang must be es or en");
+    language = values.lang;
+  }
+  let budgetUsd: number | undefined;
+  if (values.budget !== undefined) {
+    budgetUsd = Number(values.budget);
+    if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+      throw new UsageError("--budget must be a positive number of USD");
+    }
+  }
+  const repo = resolve(String(values.repo));
+  if (!existsSync(repo)) throw new UsageError(`--repo ${repo} does not exist`);
+  const projectId =
+    typeof values.project === "string" ? values.project : slugifyProjectId(basename(repo));
+  if (!/^[A-Za-z0-9._-]+$/.test(projectId) || projectId === "." || projectId === "..") {
+    throw new UsageError(`Invalid project id ${JSON.stringify(projectId)}`);
+  }
+
+  const { env, app } = await setup(
+    io,
+    isInteractive(io, values["no-input"] as boolean | undefined),
+  );
+  try {
+    try {
+      await app.host.inspect({ tenantId: env.tenantId, projectId, location: repo, createdAt: "" });
+    } catch (error) {
+      throw new UsageError((error as Error).message);
+    }
+    const existing = await app.projects.get({ tenantId: env.tenantId, projectId });
+    if (existing && !samePath(existing.location, repo)) {
+      throw new UsageError(
+        `Project id "${projectId}" is already registered to ${existing.location}. Pass --project <id> to use another id.`,
+      );
+    }
+    const project = await app.projects.upsert({
+      tenantId: env.tenantId,
+      projectId,
+      location: repo,
+    });
+    const created = await app.orchestrator.createTask({
+      text,
+      project,
+      ...(kind ? { kind } : {}),
+      ...(language ? { language } : {}),
+      ...(budgetUsd !== undefined ? { budgetUsd } : {}),
+    });
+    const t = created.task;
+    io.out(
+      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd})`,
+    );
+    return report(await app.orchestrator.run(env.tenantId, t.id), io);
+  } finally {
+    await app.close();
+  }
+}
+
+async function askLine(io: Io, prompt: string): Promise<string | undefined> {
+  const rl = createInterface({ input: io.stdin ?? process.stdin, terminal: false });
+  try {
+    (io.stdout ?? process.stdout).write(prompt);
+    const next = await rl[Symbol.asyncIterator]().next();
+    return next.done ? undefined : String(next.value).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+function requireTaskId(positionals: string[], usage: string): string {
+  const id = positionals[0];
+  if (!id) throw new UsageError(`Missing the task id: ${usage}`);
+  if (!TASK_ID_PATTERN.test(id)) throw new UsageError(`Invalid task id ${id} (expected T-NNNN)`);
+  return id;
+}
+
+/** `factory resume T-NNNN [--instructions "<text>"] [--no-input]` */
+export async function resumeCommand(argv: string[], io: Io): Promise<number> {
+  const { values, positionals } = parse(argv, {
+    instructions: { type: "string" },
+    "no-input": { type: "boolean" },
+  });
+  const id = requireTaskId(positionals, 'factory resume T-NNNN [--instructions "<text>"]');
+  const interactive = isInteractive(io, values["no-input"] as boolean | undefined);
+  const { env, app } = await setup(io, interactive);
+  try {
+    const record = await app.store.get(env.tenantId, id);
+    if (!record) throw new UsageError(`Task ${id} not found`);
+    if (record.state === "done" || record.state === "cancelled") return report(record, io);
+    if (record.state === "blocked") {
+      let instructions =
+        typeof values.instructions === "string" ? values.instructions.trim() : undefined;
+      if (!instructions && interactive) {
+        io.out(`${id} is blocked: ${record.note ?? "no reason recorded"}`);
+        instructions = await askLine(io, "Instructions for the factory: ");
+      }
+      if (!instructions) {
+        throw new UsageError(
+          `${id} is blocked (${record.note ?? "no reason recorded"}). Resume it with --instructions "<what to do>".`,
+        );
+      }
+      await app.orchestrator.unblock(env.tenantId, id, instructions);
+    }
+    return report(await app.orchestrator.run(env.tenantId, id), io);
+  } finally {
+    await app.close();
+  }
+}
+
+/** `factory cancel T-NNNN` */
+export async function cancelCommand(argv: string[], io: Io): Promise<number> {
+  const { positionals } = parse(argv, {});
+  const id = requireTaskId(positionals, "factory cancel T-NNNN");
+  const { env, app } = await setup(io, false);
+  try {
+    const record = await app.store.get(env.tenantId, id);
+    if (!record) throw new UsageError(`Task ${id} not found`);
+    if (record.state === "done" || record.state === "cancelled") {
+      throw new UsageError(`${id} is already ${record.state}`);
+    }
+    await app.orchestrator.cancel(env.tenantId, id, env.operator);
+    const after = await app.store.get(env.tenantId, id);
+    return report(after ?? record, io);
+  } finally {
+    await app.close();
+  }
+}

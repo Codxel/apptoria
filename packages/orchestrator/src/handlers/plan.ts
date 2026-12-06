@@ -1,0 +1,162 @@
+import { createHash } from "node:crypto";
+import { type PlanApproval, PlanApprovalSchema, type RunState } from "@apptoria/core";
+import { planApprovalReasons } from "../approval-rules.js";
+import { type Ctx, moveTask } from "../context.js";
+import { requireRunState, without, writeRunState } from "../run-state.js";
+import { readApproval, readSpec, requireAnalysis } from "./load.js";
+import { paths } from "./paths.js";
+import type { Outcome } from "./types.js";
+
+export type PlanDecision = {
+  decision: "approved" | "refine" | "cancelled";
+  comments?: string;
+  decidedBy: string;
+  role: "operator" | "user";
+};
+
+async function currentPlan(ctx: Ctx) {
+  const state = await requireRunState(ctx.d.runLog, ctx.ref);
+  const analysis = await requireAnalysis(ctx, state.round);
+  const spec = await readSpec(ctx);
+  const md = await ctx.d.runLog.readText(ctx.ref, paths.planInternal);
+  if (md === undefined) throw new Error(`${ctx.task.id} has no plan.internal.md`);
+  const reasons = planApprovalReasons(ctx.task, analysis, spec, ctx.d.env.operator);
+  return { state, md, reasons, sha: createHash("sha256").update(md).digest("hex") };
+}
+
+async function recordApproval(ctx: Ctx, approval: PlanApproval): Promise<void> {
+  const doc = PlanApprovalSchema.parse(approval);
+  await ctx.d.runLog.writeJson(ctx.ref, paths.approval, doc, "internal");
+  await ctx.d.runLog.appendLine(ctx.ref, paths.approvals, JSON.stringify(doc));
+}
+
+function resetBuildCursor(state: RunState): RunState {
+  return { ...without(state, "lastCiFailure", "blockedFrom"), incrementIndex: 0, attempt: 1 };
+}
+
+/** plan_ready: approval rules in code; no reason means automatic approval. */
+export async function handlePlanReady(ctx: Ctx): Promise<Outcome> {
+  const { state, reasons, sha } = await currentPlan(ctx);
+  const existing = await readApproval(ctx);
+  const autoDone = existing?.planVersion === state.planVersion && existing.decision === "auto";
+  if (!autoDone && reasons.length > 0) {
+    await moveTask(ctx, "plan_ready", "plan_review", reasons.join(", "));
+    return "continue";
+  }
+  if (!autoDone) {
+    await recordApproval(ctx, {
+      schemaVersion: 1,
+      audience: "internal",
+      taskId: ctx.task.id,
+      planVersion: state.planVersion,
+      planSha256: sha,
+      required: false,
+      reasons: [],
+      decision: "auto",
+      decidedBy: "system",
+      role: "system",
+      decidedAt: ctx.d.now().toISOString(),
+    });
+    const spec = await readSpec(ctx);
+    await ctx.d.notifier.notify({
+      taskId: ctx.task.id,
+      level: "info",
+      message: `Plan v${state.planVersion} approved automatically (no approval rule applies): ${spec.goal} See ${paths.planInternal} in the run folder.`,
+    });
+  }
+  await writeRunState(ctx.d.runLog, ctx.ref, resetBuildCursor(state));
+  await moveTask(ctx, "plan_ready", "building", "plan approved automatically");
+  return "continue";
+}
+
+/** plan_review: the requester approves, asks to keep refining, or cancels. */
+export async function handlePlanReview(ctx: Ctx): Promise<Outcome> {
+  const { state, md, reasons } = await currentPlan(ctx);
+  const existing = await readApproval(ctx);
+  if (existing?.planVersion === state.planVersion && existing.decision !== "auto") {
+    // A decision was recorded before a crash: apply it.
+    await applyDecision(ctx, existing.decision, existing.comments, existing.decidedBy);
+    return existing.decision === "cancelled" ? "park" : "continue";
+  }
+  const reply = await ctx.d.channel.reviewPlan({
+    task: ctx.task,
+    planInternalMd: md,
+    approval: { required: true, reasons },
+  });
+  if (reply.kind === "deferred") return "park";
+  await decidePlanNow(ctx, {
+    decision: reply.decision,
+    ...(reply.comments !== undefined ? { comments: reply.comments } : {}),
+    decidedBy: ctx.d.env.operator,
+    role: "operator",
+  });
+  return reply.decision === "cancelled" ? "park" : "continue";
+}
+
+/** Records a plan decision for the current plan version and moves the task. */
+export async function decidePlanNow(ctx: Ctx, input: PlanDecision): Promise<void> {
+  const record = await ctx.d.store.get(ctx.task.tenantId, ctx.task.id);
+  if (record?.state !== "plan_review") {
+    throw new Error(`${ctx.task.id} is not in plan review (state ${record?.state ?? "unknown"})`);
+  }
+  const comments = input.comments?.trim();
+  if (input.decision === "refine" && !comments) {
+    throw new Error("Keep refining needs comments");
+  }
+  const { state, reasons, sha } = await currentPlan(ctx);
+  await recordApproval(ctx, {
+    schemaVersion: 1,
+    audience: "internal",
+    taskId: ctx.task.id,
+    planVersion: state.planVersion,
+    planSha256: sha,
+    required: true,
+    reasons,
+    decision: input.decision,
+    ...(comments ? { comments } : {}),
+    decidedBy: input.decidedBy,
+    role: input.role,
+    decidedAt: ctx.d.now().toISOString(),
+  });
+  await applyDecision(ctx, input.decision, comments, input.decidedBy);
+}
+
+async function applyDecision(
+  ctx: Ctx,
+  decision: PlanApproval["decision"],
+  comments: string | undefined,
+  decidedBy: string,
+): Promise<void> {
+  const state = await requireRunState(ctx.d.runLog, ctx.ref);
+  switch (decision) {
+    case "approved":
+    case "auto":
+      await writeRunState(ctx.d.runLog, ctx.ref, resetBuildCursor(state));
+      await moveTask(
+        ctx,
+        "plan_review",
+        "building",
+        `plan v${state.planVersion} approved by ${decidedBy}`,
+      );
+      return;
+    case "refine":
+      await writeRunState(ctx.d.runLog, ctx.ref, {
+        ...state,
+        pendingFeedback: comments ?? "Keep refining",
+      });
+      await moveTask(ctx, "plan_review", "analyzing", "keep refining");
+      return;
+    case "cancelled":
+      await moveTask(ctx, "plan_review", "cancelled", `Cancelled by ${decidedBy}`);
+      if (state.workspace) {
+        const project = await ctx.d.projects.get({
+          tenantId: ctx.task.tenantId,
+          projectId: ctx.task.projectId,
+        });
+        if (project) {
+          await ctx.d.host.removeWorkspace(project, state.workspace, { deleteBranchIfEmpty: true });
+        }
+      }
+      return;
+  }
+}

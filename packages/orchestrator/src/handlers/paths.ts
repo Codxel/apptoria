@@ -1,0 +1,21 @@
+/** Run-log paths (design 5.3). */
+export const paths = {
+  task: "task.json",
+  round: (n: number) => `00-analysis/round-${n}`,
+  analysis: (n: number) => `00-analysis/round-${n}/analysis.json`,
+  roundInput: (n: number) => `00-analysis/round-${n}/input.json`,
+  questionnaireInternal: (n: number) => `00-analysis/round-${n}/questionnaire.internal.json`,
+  questionnaire: (n: number) => `00-analysis/round-${n}/questionnaire.json`,
+  answers: (n: number) => `00-analysis/round-${n}/answers.json`,
+  planInternal: "00-analysis/plan.internal.md",
+  planClient: "00-analysis/plan.md",
+  approval: "00-analysis/approval.json",
+  approvals: "00-analysis/approvals.jsonl",
+  specFolder: "01-spec",
+  specInput: "01-spec/input.json",
+  spec: "01-spec/spec.json",
+  specMd: "01-spec/output.md",
+  specMeta: "01-spec/meta.json",
+  build: (incrementId: string, attempt: number) => `02-build/${incrementId}-a${attempt}`,
+  verify: (incrementId: string, attempt: number) => `03-verify/${incrementId}-a${attempt}`,
+};

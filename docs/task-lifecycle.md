@@ -18,6 +18,7 @@ type Task = {
   requestedBy: string;      // who asked for it (for audit and permissions)
   budgetUsd: number;        // spend cap for the whole task
   previews: PreviewConfig;  // see previews.md; default depends on kind
+  language: "es" | "en";    // requester's language for questionnaires and client plans (default "en")
   createdAt: string;
 };
 ```
@@ -55,6 +56,7 @@ stateDiagram-v2
     building --> blocked: budget exhausted or round limit
     approving --> blocked: 3 rounds without approval
     blocked --> building: Operator gives instructions
+    blocked --> analyzing: Operator gives instructions (no approved plan yet)
     blocked --> cancelled
     done --> [*]
     cancelled --> [*]
@@ -66,6 +68,8 @@ Notes:
 
 - `awaiting_answers` takes no capacity and spends no budget. Cycle details in [intake-questionnaire.md](intake-questionnaire.md).
 - `previewing` doesn't block the build: preview feedback goes to `analyzing` as "keep refining" without stopping the next increment, unless it changes scope. Details in [previews.md](previews.md).
+- Any active state may go to `blocked` (budget, duration limit, a step that fails twice, the leak filter, a security tripwire), and any state that is not terminal may go to `cancelled`. `blocked` returns to `building` when an approved plan exists and the task was blocked while building or verifying; otherwise it returns to `analyzing` with the Operator's instructions.
+- Milestone 1 ends at `reviewing`: after the last green increment the task parks there with the note `Verified. Ready for review (reviewers arrive in milestone 2). Branch <branch>`. Milestone 2 picks it up from `reviewing` unchanged.
 
 ## When the plan needs human approval
 
@@ -134,5 +138,25 @@ runs/T-0042/
 ```
 
 `meta.json` stores model, prompt version, input and output tokens, cached tokens, cost in USD, duration, and result. With this we can answer "why was this done" and "how much did it cost" for any task.
+
+Refinements in milestone 1, all additive:
+
+```
+runs/T-0042/
+  run.json  cost.json  manifest.jsonl  .lock     resume cursor, cost summary, artifact list with audience, task lock
+  intake/            input.json  output.json  meta.json
+  00-analysis/round-N/  input.json  meta.json  [meta.attempt-K.json]  transcript.jsonl
+  00-analysis/       approvals.jsonl           one line per plan decision
+  01-spec/           spec.json  transcript.jsonl
+  02-build/<Ik>-a<n>/  input.json  build-report.json  transcript.jsonl  meta.json
+  03-verify/<Ik>-a<n>/ ci-report.json  lint.log  types.log  test.log  install.log
+```
+
+- Builds and verifications get one folder per increment and attempt (`I1-a1`, `I1-a2`, ...).
+- `meta.json` holds the final attempt of a step; earlier attempts are `meta.attempt-K.json`. Total spend is the sum over every meta file.
+- `cost.json` keeps the Supervisor's cost on its own line.
+- `manifest.jsonl` records the `audience` (`internal` or `client`) of every file, Markdown included. Only `questionnaire.json` and `plan.md` are client files, and they are written only through the leak filter.
+- Lifecycle state stays in SQLite; `run.json` is the resume cursor for `factory resume`.
+- Task worktrees live in `<APPTORIA_HOME>/worktrees/`, outside every product repo.
 
 In phase 1 the folder stays on the Operator's machine and is included in `factory backup`; `factory cost T-NNNN` prints the cost summary. In phase 2 the events go to Postgres for the dashboard.

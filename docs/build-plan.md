@@ -12,7 +12,7 @@ apptoria/
   docs/                     This documentation
   packages/
     core/                   Types (Task, Review, Verdict, Risk), zod schemas, config
-    machines/               One folder per machine: prompt.md, schema.ts, run.ts
+    machines/               One folder per machine: prompt.ts (TypeScript, so no assets to copy), schema.ts
     orchestrator/           State machine, limits, budget, logging
     hooks/                  Agent SDK security hooks
     brain-mcp/              MCP server with brain_search and brain_read

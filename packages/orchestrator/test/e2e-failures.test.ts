@@ -1,0 +1,255 @@
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { BuildReportSchema, CiReportSchema, StepMetaSchema } from "@apptoria/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { fakeToolCalls } from "../../adapters/src/index.js";
+import { TRIPWIRE_NOTE } from "../src/index.js";
+import {
+  analysis,
+  builderOutput,
+  buildStep,
+  failingFiles,
+  fixFile,
+  git,
+  type Harness,
+  makeHarness,
+  normalized,
+  passingFiles,
+  point,
+  readJson,
+  ref,
+  ScriptedChannel,
+  simpleHandlers,
+  spec,
+  startTask,
+  stateSequence,
+} from "./helpers.js";
+
+describe("end-to-end failures", { timeout: 120_000 }, () => {
+  let h: Harness | undefined;
+  afterEach(async () => {
+    await h?.dispose();
+    h = undefined;
+  });
+
+  it("blocks after CI fails 3 times, with three attempt folders", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers([
+        buildStep(failingFiles(1)),
+        buildStep({ "src/a.mjs": "export const a = 1;\n" }),
+        buildStep({ "src/b.mjs": "export const b = 1;\n" }),
+      ]),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("blocked");
+    expect(record.note).toMatch(/^CI failed 3 times: test: /);
+    for (const n of [1, 2, 3]) {
+      BuildReportSchema.parse(await readJson(h, id, `02-build/I1-a${n}/build-report.json`));
+      const ci = CiReportSchema.parse(await readJson(h, id, `03-verify/I1-a${n}/ci-report.json`));
+      expect(ci.passed).toBe(false);
+      expect(ci.checks.find((c) => c.name === "test")?.status).toBe("failed");
+    }
+    expect(await readJson(h, id, "02-build/I1-a4/build-report.json")).toBeUndefined();
+    // The retry prompt carries the failing output.
+    const retry = h.runner.requests.filter((r) => r.machine === "builder")[1];
+    expect(retry?.prompt).toContain("do not weaken or delete tests");
+    expect(retry?.prompt).toContain("broken 1");
+    expect(h.notifier.notices.some((n) => n.level === "blocked")).toBe(true);
+  });
+
+  it("recovers when CI fails once and then passes", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers([buildStep(failingFiles(1)), buildStep(fixFile(1))]),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("reviewing");
+    expect(await stateSequence(h, id)).toEqual([
+      "queued",
+      "analyzing",
+      "plan_ready",
+      "building",
+      "verifying",
+      "building",
+      "verifying",
+      "reviewing",
+    ]);
+    const events = await h.store.events(h.env.tenantId, id);
+    expect(events.map((e) => e.note)).toContain("CI failed, attempt 1");
+  });
+
+  it("fails the commit check when the builder does not commit", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers([
+        buildStep(passingFiles(1), { commit: false }),
+        async (req) => {
+          execFileSync("git", ["add", "-A"], { cwd: req.cwd });
+          execFileSync("git", ["commit", "-m", "feat: commit it"], {
+            cwd: req.cwd,
+            env: { ...process.env, ...req.env },
+          });
+          return { structuredOutput: builderOutput };
+        },
+      ]),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    const first = CiReportSchema.parse(await readJson(h, id, "03-verify/I1-a1/ci-report.json"));
+    const commit = first.checks.find((c) => c.name === "commit");
+    expect(commit?.status).toBe("failed");
+    expect(commit?.reason).toContain("No commit since this increment started");
+    expect(commit?.reason).toContain("not clean");
+    expect(record.state).toBe("reviewing");
+  });
+
+  it("blocks when a point has no source twice", async () => {
+    const unsourced = analysis([point("P1")]);
+    delete (unsourced.points[0] as { source?: unknown }).source;
+    h = await makeHarness({
+      handlers: {
+        normalizer: () => normalized(),
+        "supervisor:analyze": () => ({ structuredOutput: unsourced }),
+      },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("blocked");
+    expect(record.note).toContain("Analysis round 1 failed (invalid_output)");
+    expect(record.note).toContain("source");
+    expect(h.runner.requests.filter((r) => r.mode === "analyze")).toHaveLength(2);
+    const meta = StepMetaSchema.parse(await readJson(h, id, "00-analysis/round-1/meta.json"));
+    expect(meta.result).toBe("invalid_output");
+  });
+
+  it("blocks when a client-facing statement leaks twice", async () => {
+    h = await makeHarness({
+      handlers: {
+        normalizer: () => normalized(),
+        "supervisor:analyze": () => ({
+          structuredOutput: analysis([
+            point("P1", { statement: "Per brain/decisions/0004-client-app-stack.md we use Expo." }),
+          ]),
+        }),
+      },
+    });
+    const { record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("blocked");
+    expect(record.note).toContain("Analysis round 1 failed (validation)");
+    expect(record.note).toContain("brain_path");
+  });
+
+  it("blocks when the budget runs out in the middle of the build", async () => {
+    h = await makeHarness({
+      handlers: {
+        normalizer: () => normalized(),
+        "supervisor:analyze": () => ({
+          structuredOutput: analysis([
+            point("P1", { source: { kind: "user", quote: "greeting" } }),
+          ]),
+        }),
+        "supervisor:plan": () => ({ structuredOutput: spec(2) }),
+        builder: [buildStep(passingFiles(1), { costUsd: 0.5 }), buildStep(passingFiles(2))],
+      },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper", { budgetUsd: 0.53 });
+    expect(record.state).toBe("blocked");
+    expect(record.note).toBe("Budget exhausted: spent $0.53 of $0.53");
+    expect(h.runner.requests.filter((r) => r.machine === "builder")).toHaveLength(1);
+    const run = (await readJson(h, id, "run.json")) as {
+      blockedFrom: string;
+      incrementIndex: number;
+    };
+    expect(run.blockedFrom).toBe("building");
+    expect(run.incrementIndex).toBe(1);
+  });
+
+  it("denies git push and brain writes through the builder guard", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers(async (req) => {
+        const { allowed, denied } = await fakeToolCalls(req, [
+          { tool: "Bash", input: { command: "git push origin main" } },
+          { tool: "Write", input: { file_path: "brain/decisions/0009-x.md", content: "x" } },
+          { tool: "Bash", input: { command: "git status" } },
+        ]);
+        expect(allowed.map((c) => c.tool)).toEqual(["Bash"]);
+        expect(denied).toHaveLength(2);
+        return buildStep(passingFiles(1))(req, 0);
+      }),
+    });
+    const mainBefore = git(h.repo, "rev-parse", "main");
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("reviewing");
+    const meta = StepMetaSchema.parse(await readJson(h, id, "02-build/I1-a1/meta.json"));
+    expect(meta.deniedToolCalls).toBe(2);
+    const events = ((await h.runLog.readText(ref(h, id), "events.jsonl")) ?? "")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { type: string; data?: { ruleId?: string } });
+    const denied = events.filter((e) => e.type === "hook_denied");
+    expect(denied).toHaveLength(2);
+    expect(git(h.repo, "rev-parse", "main")).toBe(mainBefore);
+    expect(existsSync(`${h.repo}/brain`)).toBe(false);
+  });
+
+  it("blocks through the tripwire when the default branch moves during a build", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers(async (req) => {
+        await buildStep(passingFiles(1))(req, 0);
+        execFileSync("git", ["update-ref", "refs/heads/main", "HEAD"], { cwd: req.cwd });
+        return { structuredOutput: builderOutput };
+      }),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("blocked");
+    expect(record.note).toBe(TRIPWIRE_NOTE);
+    expect(await readJson(h, id, "02-build/I1-a1/build-report.json")).toBeUndefined();
+    const events = (await h.runLog.readText(ref(h, id), "events.jsonl")) ?? "";
+    expect(events).toContain("tripwire_default_branch");
+  });
+
+  it("unblocks with instructions back to building and passes them to the builder", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers([
+        buildStep(passingFiles(1), {
+          output: {
+            ...builderOutput,
+            status: "needs_clarification",
+            scopeQuestions: ["Which locale?"],
+          },
+        }),
+        buildStep(passingFiles(2)),
+      ]),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("blocked");
+    expect(record.note).toBe("Builder needs clarification: Which locale?");
+    await h.orchestrator.unblock(h.env.tenantId, id, "Use en-US everywhere.");
+    expect((await h.store.get(h.env.tenantId, id))?.state).toBe("building");
+    const final = await h.orchestrator.run(h.env.tenantId, id);
+    expect(final.state).toBe("reviewing");
+    const builder = h.runner.requests.filter((r) => r.machine === "builder");
+    expect(builder).toHaveLength(2);
+    expect(builder[1]?.prompt).toContain("Use en-US everywhere.");
+    // The next attempt cycle gets a fresh folder.
+    BuildReportSchema.parse(await readJson(h, id, "02-build/I1-a4/build-report.json"));
+  });
+
+  it("cancels from plan review and removes the worktree", async () => {
+    h = await makeHarness({
+      channel: new ScriptedChannel([], [{ kind: "decided", decision: "cancelled" }]),
+      handlers: {
+        normalizer: () => normalized(),
+        "supervisor:analyze": () => ({
+          structuredOutput: analysis([
+            point("P1", { source: { kind: "user", quote: "greeting" }, areas: ["payments"] }),
+          ]),
+        }),
+        "supervisor:plan": () => ({ structuredOutput: spec(1) }),
+      },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("cancelled");
+    const run = (await readJson(h, id, "run.json")) as {
+      workspace: { path: string; branch: string };
+    };
+    expect(existsSync(run.workspace.path)).toBe(false);
+    expect(git(h.repo, "branch", "--list", run.workspace.branch)).toBe("");
+  });
+});
