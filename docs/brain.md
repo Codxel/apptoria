@@ -79,7 +79,7 @@ Decisions are never deleted. If they change, a new one is written that marks the
 
 | Layer | Where it lives | Examples |
 |---|---|---|
-| Factory | `brain/` in `codxel/apptoria` | Default stack, how specs are written, universal security rules |
+| Factory | `brain/` in `codxel/apptoria` | Default stack, stack profiles, how specs are written, universal security rules |
 | Client | Private `brain-<client>` repo, never shared with the Client | Client persona, brand, language, integrations they use (WhatsApp, invoicing) |
 | Project | `brain/` in the app's repo | Decisions for that specific app |
 

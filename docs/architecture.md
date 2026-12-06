@@ -95,7 +95,7 @@ There are three kinds of step, as in the video: **code** (deterministic), **agen
 | # | Machine | Kind | Model | Input | Output (validated) | Success criterion |
 |---|---|---|---|---|---|---|
 | 1 | Normalizer | Code + agent | Haiku 5.5 | CLI text (phase 1); issue or Sentry event (phase 2+) | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
-| 2 | Product Supervisor | Agent | Fable 5.2 | `Task` + brain + standards + repo code (read-only) + previous answers and feedback | **Analyze mode:** `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json`. **Plan mode:** `spec.md` with goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table, which the Client never sees | No point without a source; only asks what changes what gets built; every criterion is checkable by a test or a screenshot; does not contradict the brain. See [intake-questionnaire.md](intake-questionnaire.md) and section 4.2 |
+| 2 | Product Supervisor | Agent | Fable 5.2 | `Task` + brain + standards + repo code (read-only) + previous answers and feedback | **Analyze mode:** `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json`. **Plan mode:** `spec.md` with the chosen stack, goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table, which the Client never sees | No point without a source; only asks what changes what gets built; every criterion is checkable by a test or a screenshot; does not contradict the brain. See [intake-questionnaire.md](intake-questionnaire.md) and section 4.2 |
 | 2b | Requester answers | Human | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
 | 3 | Builder | Agent | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
 | 4 | Verification | Code | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
@@ -130,7 +130,7 @@ The Supervisor is the agent that owns each product in the factory. There is one 
 | Mode | When | What it does |
 |---|---|---|
 | Analyze | A new task arrives, or answers or feedback come back | Breaks the requirement into points, resolves each with a source, and writes the questionnaire for whatever is still ambiguous |
-| Plan | No ambiguous points remain | Writes the spec: scope, acceptance criteria, and usable increments, in the internal and client versions |
+| Plan | No ambiguous points remain | Writes the spec: stack (with its reason), scope, acceptance criteria, and usable increments, in the internal and client versions |
 
 **What the Supervisor decides (within the rules):**
 
@@ -186,7 +186,7 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 | Error intake | Sentry webhook to the normalizer (phase 2+) | Products only reach production in phase 2, so error intake starts there. |
 | Notifications | Terminal output and `factory status` in phase 1; channel deferred to phase 2+ | Behind the `Notifier` interface, so adding Slack, Telegram, WhatsApp, or email later changes no machine. |
 | Audit | `runs/<task-id>/` in the factory's local data folder + JSON events (phase 1); `events` table in Postgres (phase 2+) | Every step records input, output, model, tokens, cost, and duration. |
-| Default stack for Client apps | Next.js + TypeScript + Postgres + Tailwind | A single stack for the commerce and logistics niche (inventory, orders, deliveries, reports) lets the brain and templates be reused. Hosting is deferred to phase 2+. Recorded as a proposed decision in the brain. |
+| Stack for products | Chosen per product by the Product Supervisor; default for web apps: Next.js + TypeScript + Postgres + Tailwind | The factory builds any type of software (decision 0014). The default covers the common web case and is a starting point, not a restriction (decision 0004). The brain keeps one stack profile per stack used (conventions, test tooling, preview recipe, security checklist). Hosting is deferred to phase 2+. |
 
 Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console, stored in the Operator's local environment or keychain, never in a repo. Create it with a monthly spend limit.
 

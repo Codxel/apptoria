@@ -83,7 +83,7 @@ Every milestone closes with a mandatory review: does what we built force a redes
 ### Milestone 5. Learning and templates (2 to 3 days)
 
 - Brain writer after every merge.
-- Brain templates for a new commerce and logistics project (`factory new <project>`).
+- Brain stack profiles and templates for a new project (`factory new <project> --stack <profile>`), starting with the default web stack; other stacks are added as products need them.
 - `IntakeChannel` interface ready for GitHub issues and Sentry (implemented in phase 2, when products reach production).
 
 **Done when:** a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.

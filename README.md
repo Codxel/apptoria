@@ -5,7 +5,7 @@ An autonomous software factory. A natural-language task goes in (GitHub issues a
 Roadmap:
 
 1. **Personal development tool** (now): runs locally on the Operator's machine; products are local projects published to GitHub at will.
-2. **Services and software sales:** turnkey custom apps for commerce and logistics, in Spanish and English, with the Operator as the Client's intermediary.
+2. **Services and software sales:** turnkey custom software of any type, in Spanish and English, with the Operator as the Client's intermediary.
 3. **Self-service:** the User describes their app and receives it.
 
 ## Documentation
