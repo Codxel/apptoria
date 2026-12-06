@@ -5,6 +5,7 @@ export {
   buildQueryOptions,
   ClaudeAgentRunner,
   type ClaudeAgentRunnerOptions,
+  engineSchema,
   MISSING_API_KEY_MESSAGE,
 } from "./claude/claude-agent-runner.js";
 export {

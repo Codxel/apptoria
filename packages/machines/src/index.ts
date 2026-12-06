@@ -15,6 +15,7 @@ export {
   MIN_BUDGET_USD,
   RETRY_HEADING,
   runMachine,
+  wireJsonSchema,
   withRetryFeedback,
 } from "./run-machine.js";
 export {

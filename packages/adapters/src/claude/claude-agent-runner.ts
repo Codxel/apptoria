@@ -105,7 +105,7 @@ export function buildQueryOptions(
     permissionPrompts: "none",
     // No matcher, so the hook sees every tool. A throwing hook blocks the call.
     hooks: { PreToolUse: [{ hooks: [deps.hook], onFailure: "block" }] },
-    outputFormat: { type: "json_schema", schema: request.outputSchema },
+    outputFormat: { type: "json_schema", schema: engineSchema(request.outputSchema) },
     systemPrompt,
     settingSources: [],
     strictMcpConfig: true,
@@ -113,6 +113,16 @@ export function buildQueryOptions(
     env: deps.env,
     abortController: deps.abortController,
   };
+}
+
+/**
+ * The Claude Code process validates the schema before the first call and rejects any `$schema`
+ * dialect URL it does not bundle (2020-12 included). The dialect line adds nothing for the model,
+ * so it is dropped at the top level; nested schemas never carry one.
+ */
+export function engineSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const { $schema: _dialect, ...rest } = schema;
+  return rest;
 }
 
 function redact(text: string, secret: string): string {

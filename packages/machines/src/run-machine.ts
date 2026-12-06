@@ -97,6 +97,14 @@ function errorResult(model: string, message: string): AgentRunResult {
   };
 }
 
+/**
+ * The JSON Schema sent to the engine. Draft 7 is the widest-supported dialect for engines that
+ * validate the schema locally before the first call.
+ */
+export function wireJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  return z.toJSONSchema(schema, { target: "draft-7" }) as Record<string, unknown>;
+}
+
 type Attempt =
   | { kind: "ok"; output: unknown }
   | { kind: "invalid"; reason: "invalid_output" | "validation"; errors: string[] }
@@ -113,7 +121,7 @@ export async function runMachine<T>(
 ): Promise<MachineResult<T>> {
   const now = ctx.now ?? (() => new Date());
   const machineConfig = ctx.config.machines[call.machine];
-  const outputSchema = z.toJSONSchema(call.wireSchema) as Record<string, unknown>;
+  const outputSchema = wireJsonSchema(call.wireSchema);
   const metas: StepMeta[] = [];
   let spent = 0;
   let invalidAttempts = 0;
