@@ -57,7 +57,7 @@ flowchart TD
 | 4 | **Risk classifier** | Code + agent | Sets low, medium, or high risk; the highest of rules and model wins. | Lower a risk the rules raised |
 | 4 | **Brain writer** | Agent, Sonnet 5.5 | Proposes new brain entries after each merge. | Accept its own decisions or security changes |
 | | **Client** | Human, phase 2 | Commissions an app; answers and approves through the Operator. | Talk to the factory directly, see internal information |
-| | **User** | Human, phase 3 | Requests and approves their own app through the platform. | See internal information, override levels 1 and 2 |
+| | **User** | Human, phase 3 | Requests and approves their own app through the platform, and answers the intake questionnaire directly (client version). | See internal information, override levels 1 and 2 |
 
 ## How a task moves and where it escalates
 

@@ -4,6 +4,8 @@
 
 The factory's expensive work (building, testing, reviewing) must not start on assumptions. Before building, the Product Supervisor analyzes the requirement and separates what it already knows from what it cannot know. What it cannot know becomes a questionnaire for the requester. Only when nothing ambiguous remains is a plan delivered for final approval.
 
+The questionnaire applies in all three phases. Who answers changes: the Operator in phase 1, the Operator on the Client's behalf in phase 2, and the User directly in phase 3, always with the client version (no source labels).
+
 ## The flow
 
 ```mermaid
