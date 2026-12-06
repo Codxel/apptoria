@@ -1,0 +1,204 @@
+# ApptorIA factory architecture
+
+Version 0.1, December 5, 2026. Status: proposal for Operator review.
+
+## 1. What it is and what problem it solves
+
+ApptorIA is an autonomous software factory. Work enters through a single entry point (a natural-language task, a GitHub issue, or a production error), moves through a chain of machines (code steps, AI agents, and human approvals), and comes out as a tested, reviewed, and deployed change. The goal is for the founder to stop being the bottleneck: they only step in when a change is risky enough to deserve it.
+
+The whole architecture rests on two conditions every factory must meet:
+
+1. **Repeatable.** The same kind of task always follows the same path. The path is written in code (the orchestrator), not left to the model's judgment.
+2. **Auditable.** Every step leaves a trace: what went in, what came out, which model did it, what it cost, and why each decision was made. When something fails, you know which machine failed.
+
+And on a third piece that makes it work over time: the **brain**, the persistent memory of decisions that every agent consults before acting (see [brain.md](brain.md)).
+
+## 2. Design principles
+
+| Principle | What it means in practice |
+|---|---|
+| The orchestrator is code, agents are steps | Sequencing, retries, limits, and risk rules live in TypeScript. Agents decide *how* to do a step, never *which step comes next*. |
+| Every agent has a contract | Defined input, JSON output validated against a schema, a success criterion, and a maximum budget. Invalid output is a failed step, not text to be interpreted. |
+| Clean context for review | Reviewers never see the builder's conversation. They only see the spec, the diff, the brain, and test results, so they don't inherit its biases. |
+| Critical rules are enforced in code | Agent SDK hooks, GitHub branch protection, and a required check (`risk-gate`) block what an agent must not do, even if the agent "wants" to. |
+| Ask before building | Ambiguity is cleared up with a questionnaire before the expensive work starts. Anything resolved with the brain is stated explicitly in the internal plan; sources are never shown to Clients or phase 3 Users. |
+| Show usable progress | Optional previews during the build, at a frequency the requester chooses. |
+| One task, one branch, one worktree | Tasks run in parallel without stepping on each other. Each has its own ID, its own `factory/<id>` branch, and its own log. |
+| Design for all 3 phases, build incrementally | Every piece is designed with all three phases in mind (personal tool, services with the Operator as intermediary, self-service), but only what the current phase needs gets built. No decision may close the door on a later phase. See section 8.1. |
+
+## 3. Overview
+
+```mermaid
+flowchart TD
+    subgraph Intake["1. Single intake"]
+        A1[Natural-language task<br/>CLI, chat, voice]
+        A2[GitHub issue]
+        A3[Production error<br/>Sentry]
+    end
+
+    A1 & A2 & A3 --> N["Normalizer (code + Haiku 5.5)<br/>creates a Task with id, kind, and target repo"]
+    N --> Q[(Task queue<br/>Phase 1: labeled issues<br/>Phase 2+: Postgres)]
+
+    Q --> S["Spec writer (Opus 5.5)<br/>requirements analysis<br/>consults brain and standards"]
+    B[(Brain<br/>decisions, architecture,<br/>conventions, persona)] -.consults.-> S
+
+    S --> AMB{Ambiguous points?}
+    AMB -- yes --> CQ[Questionnaire to requester]
+    CQ --> RESP[Answers] --> S
+    AMB -- no --> PL["Ready plan: spec.md<br/>with the source of each decision<br/>and usable increments"]
+
+    PL --> GS{Plan needs<br/>human approval?}
+    GS -- "yes (new project,<br/>scope change)" --> HS{Human}
+    HS -- approves --> BU
+    HS -- "keep refining" --> S
+    GS -- no --> BU
+
+    BU["Builder (Opus 5.5) in its own worktree and branch<br/>TDD: red test, code, green test"]
+    B -.consults.-> BU
+    BU --> CI["Deterministic verification (code)<br/>lint, types, tests, build, coverage,<br/>secret and dependency scanning"]
+    CI -- fails --> BU
+
+    CI -- "passes, usable increment" --> PVQ{Preview due?}
+    PVQ -- yes --> PV["Preview<br/>URL from the branch + what to test"]
+    PV -.feedback.-> S
+    PVQ & PV --> BU2[Next increment or done]
+    BU2 -- increments left --> BU
+    BU2 -- done --> R{{"Parallel reviewers, clean context"}}
+    R --> R1["Security<br/>Opus 5.5 + another model family (optional)"]
+    R --> R2["UX<br/>Sonnet 5.5"]
+    R --> R3["UI<br/>Opus 5.5 with Playwright screenshots"]
+    R --> R4["Code and architecture<br/>Sonnet 5.5"]
+    B -.consults.-> R1 & R2 & R3 & R4
+
+    R1 & R2 & R3 & R4 --> AP["Approver (Opus 5.5)<br/>consolidates findings"]
+    AP -- "changes requested<br/>(max 3 rounds)" --> BU
+    AP -- approved --> RC["Risk classifier<br/>code rules + Opus 5.5<br/>highest level wins"]
+
+    RC -- low --> AM["PR with auto-merge<br/>after green checks"]
+    RC -- "medium / high" --> HP["PR assigned to the Operator<br/>notification with summary"]
+    HP --> M[Merge to main]
+    AM --> M
+    M --> D["Deploy (project CI/CD)"]
+    D --> BW["Brain writer (Sonnet 5.5)<br/>records new decisions"]
+    BW --> B
+
+    AP -- "3 rounds without approval" --> ESC[Escalate to human<br/>task blocked]
+
+    L[(Audit log<br/>events, costs, outputs)] -.every step writes.-> L
+```
+
+## 4. The machines
+
+There are three kinds of step, as in the video: **code** (deterministic), **agent** (reasons), and **human** (approves). The table summarizes each machine and its contract.
+
+| # | Machine | Kind | Model | Input | Output (validated) | Success criterion |
+|---|---|---|---|---|---|---|
+| 1 | Normalizer | Code + agent | Haiku 5.5 | Text, issue, or Sentry event | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
+| 2a | Requirements analyst (spec writer) | Agent | Opus 5.5 | `Task` + brain + standards + repo code (read-only) + previous answers | `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json` | No point without a source; only asks what changes what gets built. See [intake-questionnaire.md](intake-questionnaire.md) |
+| 2b | Human answers | Human | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
+| 2c | Spec writer (plan) | Agent | Opus 5.5 | Analysis with no open questions | `spec.md` with goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table (what was resolved with the brain, with links), which the Client never sees | Every criterion is checkable by a test or a screenshot; does not contradict the brain |
+| 3 | Builder | Agent | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
+| 4 | Verification | Code | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
+| 4b | Preview publisher (optional) | Code + agent | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Protected URL, `what-to-test.md` | Sample data, no real data, deployed from the branch and never from `main`. See [previews.md](previews.md) |
+| 5a | Security reviewer | Agent | Opus 5.5 (optionally another family) | Diff + spec + brain (security section) | `review.json` with findings (severity, file, line, suggested fix) | No open critical or high findings |
+| 5b | UX reviewer | Agent | Sonnet 5.5 | Spec + described flow + screenshots + client persona from the brain | `review.json` | Flow is understandable for the persona, minimal steps, copy in the right language |
+| 5c | UI reviewer | Agent | Opus 5.5 (vision) | Playwright screenshots on mobile and desktop + visual guide from the brain | `review.json` | Visual consistency, basic accessibility, nothing broken on screen |
+| 5d | Code reviewer | Agent | Sonnet 5.5 | Diff + brain conventions | `review.json` | Follows architecture and conventions, no obvious duplication |
+| 6 | Approver | Agent | Opus 5.5 | The four `review.json` + `ci-report.json` + spec | `verdict.json`: `approve` or `changes_requested` with a prioritized list | Decides based on the findings, not on its own opinion of the code |
+| 7 | Risk classifier | Code + agent | Rules + Opus 5.5 | Diff, touched paths, spec | `risk.json`: `low`, `medium`, or `high` with reasons | Final level is the maximum of rules and model; the model can never lower what the rules raise |
+| 8 | Merge and deploy | Code / human | None | PR | Merge and deploy | Green checks; human approval if risk is not low |
+| 9 | Brain writer | Agent | Sonnet 5.5 | Spec, merged diff, PR decisions | Small PR to `brain/` (or a direct entry for a low-risk note) | Records only new decisions; never rewrites history |
+
+### 4.1 Why these models
+
+Reference prices as of December 5, 2026, per million input / output tokens: Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50, Fable 5.2 $8 / $40.
+
+- **Opus 5.5** is the default wherever a mistake is expensive: spec, builder, approver, risk classifier, security, and UI (for its vision). It is cheaper than Opus 5 and has a 1M context window.
+- **Sonnet 5.5** for reviews that follow written rules (code, UX) and for the brain writer. It costs half as much and is a different model from the builder, which reduces the "reviewing yourself" bias the video mentions.
+- **Haiku 5.5** to normalize and classify intake: nearly free, and the task is simple.
+- **Fable 5.2** remains an option for full Client project specs (phase 2), where a bad spec wastes weeks of work. Not used by default because of its price.
+- **Another model family** (for example, an OpenAI or Google model) as a second security reviewer. The video recommends it to avoid family bias. It is designed as an optional adapter (`ReviewerProvider`) so we don't depend on it from day one. Decided: not used in phase 1 (section 9).
+
+Each machine's model lives in `factory.config.ts`, not in the machine's code, so it can change without touching anything else.
+
+## 5. Chosen stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Orchestrator language | TypeScript (Node 22+) | Same language as the web apps we sell, first-class official SDK, types for the contracts. |
+| Agent engine | [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) (`@anthropic-ai/claude-agent-sdk`) | Claude Code as a library: file and bash tools, subagents, hooks, permissions, sessions, skills, and MCP out of the box. Building this by hand would take months. |
+| Non-negotiable rules | Agent SDK hooks with `onFailure: "block"` | Block dangerous commands (`git push` to `main`, deleting migrations, reading secrets) even if the agent tries, and fail closed if the hook itself fails. |
+| Phase 1 execution | GitHub Actions (one workflow run per task) | Zero servers, natural parallelism, logs kept by GitHub, managed secrets. The target repo already lives there. |
+| Phase 2+ execution | Container workers (Fly.io or Railway) or Anthropic [Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview) | Once there are Clients: long tasks without the 6-hour Actions limit, per-client isolation, own queue. Decided when we get there, with cost data. |
+| Phase 1 queue and state | GitHub issues and labels (`factory:queued`, `factory:building`, ...) | State is visible in GitHub without building a dashboard. |
+| Phase 2+ queue and state | Postgres (Neon or Supabase) | Multi-tenant, cost queries, web dashboard. |
+| Brain | Versioned Markdown in the repo's `brain/` + search index | Auditable with git, readable by humans and agents, reviewable in PRs. See [brain.md](brain.md). |
+| UI testing | Playwright (mobile and desktop screenshots) | Feeds the UI reviewer real evidence, not guesses. |
+| Error intake | Sentry webhook to the normalizer | Production errors come in on their own, as in the video. |
+| Notifications | GitHub comments and, later, Slack, Telegram, or WhatsApp | GitHub already notifies by email and mobile app with nothing to build. |
+| Audit | `runs/<task-id>/` as an Actions artifact + JSON events (phase 1); `events` table in Postgres (phase 2+) | Every step records input, output, model, tokens, cost, and duration. |
+| Default stack for Client apps | Next.js + TypeScript + Postgres (Supabase) + Tailwind, deployed on Vercel | A single stack for the commerce and logistics niche (inventory, orders, deliveries, reports) lets the brain and templates be reused. Recorded as a proposed decision in the brain. |
+
+Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console. Create one with a monthly spend limit.
+
+## 6. Parallelism and isolation
+
+- Each task has a short ID (`T-0042`) and a `factory/T-0042-description` branch.
+- In phase 1 each task is an independent GitHub Actions run, so ten tasks are ten runners in parallel. A per-task concurrency group prevents two runs of the same task.
+- The builder works in its own worktree and never touches `main`.
+- Conflicts: if `main` moves ahead, the builder rebases before requesting review. If two tasks touch the same files, the second waits until the first is merged (the orchestrator detects this by comparing the paths in each spec's plan).
+- Configurable limit on concurrent tasks (default 5) to control spend.
+
+## 7. Security and cost control
+
+- **Agent permissions:** a per-machine tool allowlist. Reviewers are read-only. The builder writes in its worktree and runs commands from an allowlist.
+- **Mandatory hooks:** block `git push` to `main`, `--force`, access to `.env` and credential folders, disallowed network commands, and changes to `brain/decisions/` by anything other than the brain writer.
+- **GitHub branch protection:** `main` requires the `risk-gate` check and, for medium or high risk, the Operator's review (CODEOWNERS). This holds even if all of the factory's code failed.
+- **Per-task budget:** each machine has a token and dollar cap (`maxBudgetUsd`). If a task exceeds its budget, it stops and escalates.
+- **Client secrets:** never enter the model's context. In phase 2 they live in each app's hosting provider secret manager.
+- **Internal information:** source labels, brain paths, and machine and model names only appear in `audience: internal` artifacts. Anything a Client sees is generated by code without those fields and passes a leak filter before publishing (see [intake-questionnaire.md](intake-questionnaire.md#visibility-sources-are-internal-only)).
+- **Production data:** agents have no access to production databases. To debug a Sentry error they see the stack trace and context, not Client data.
+
+## 8. Evolution toward multi-tenant
+
+| Aspect | Phase 1: personal tool | Phase 2: services and sales | Phase 3: self-service |
+|---|---|---|---|
+| Relationship with the requester | The Operator requests and approves | The Operator is the Client's intermediary: relays the questionnaire, plan, and previews, and brings back the answers | The User deals with the factory directly |
+| Intake | CLI `factory task "..."`, issues, Sentry | Same; the Operator enters the Client's requirements | Public web app where the User describes their app |
+| Execution | GitHub Actions | Container workers or Managed Agents | Same, with autoscaling and per-tenant quotas |
+| State | Issues and labels | Postgres with `tenant_id` on every table | Same + usage-based billing |
+| Brain | `brain/` per repo + global factory brain | Global brain + per-client and per-project brains | Same; vertical templates as base brains |
+| Human approval | The Operator on everything medium or high risk | The Operator approves, after confirming the initial plan with the Client | The User approves their plan; the factory decides the rest based on its quality track record |
+| Billing | None | Manual (prices from the business document) | International payment gateway, plans, and usage metering |
+
+The machines don't change between phases. What grows is the control plane around them (intake, queue, state, dashboard, and billing). That is why `tenant_id` and `project_id` are part of the `Task` type from phase 1, even with a single value.
+
+### 8.1 How we grow without redesigning
+
+Rule for every design decision: **design for all 3 phases, build only what the current phase needs.** What makes that possible from phase 1:
+
+| Mechanism | In phase 1 | What it enables later |
+|---|---|---|
+| Interfaces (ports) for every external dependency: `TaskQueue`, `TaskStore`, `Runner`, `Notifier`, `PreviewHost`, `ReviewerProvider`, `IntakeChannel` | One simple implementation: issues and labels, GitHub Actions, GitHub comments | Switch to Postgres, own workers, a portal, or Managed Agents by implementing the same interface, without touching the machines |
+| `tenantId` and `projectId` on `Task` and every record | A single value | Multi-tenant without migrating data |
+| `audience` field (`internal` / `client`) on every artifact | Everything is internal except public repos | The Operator forwards to the Client (phase 2) and the User sees their own (phase 3) without manual filtering |
+| Roles instead of people: Operator, Client, User | One Operator | Multiple Operators, Clients through an intermediary, direct Users |
+| Layered brain (factory, client, project) | Factory and project only | Per-client brains and vertical templates |
+| Versioned JSON machine contracts | v1 | Evolve with compatible versions instead of rewriting |
+
+Before closing each milestone of the build plan, we ask: **does what we built force a redesign in phase 2 or 3?** If the answer is yes, we fix it before moving on.
+
+## 9. Open decisions for the Operator
+
+1. ~~**Other model families.**~~ Decided on December 5, 2026: Claude models only in phase 1. The `ReviewerProvider` adapter stays ready to add another family later (see `brain/decisions/0006`).
+2. **Hosting for Client apps.** The proposal is Vercel + Supabase. Decided with the first real app (step 4).
+3. **Notification channel** besides GitHub (Telegram, WhatsApp, or Slack). Does not block phase 1.
+
+## 10. Related documents
+
+- [brain.md](brain.md): persistent memory design.
+- [intake-questionnaire.md](intake-questionnaire.md): requirements analysis, questionnaire, and ready plan.
+- [previews.md](previews.md): usable mini versions during development.
+- [task-lifecycle.md](task-lifecycle.md): task states, retries, and audit log.
+- [build-plan.md](build-plan.md): phased plan to build the minimum version (step 3).
+- [../brain/](../brain/): the factory's own initial brain, with this document's decisions already recorded.

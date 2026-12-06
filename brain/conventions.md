@@ -1,0 +1,16 @@
+# Conventions
+
+## Language
+
+- **Repository language is US English:** code, comments, docs, brain entries, file names, commit messages, PR titles and descriptions, and issue text written by the factory.
+- **Client-facing content** (app UI copy, questionnaires, plans and previews shared with a Client or User) is written in Spanish or English depending on the client. Apps are bilingual by default.
+- No em dashes in any writing.
+
+## Code
+
+- Strict TypeScript, ESM, Node 22 or later, pnpm.
+- Tests with Vitest. TDD: failing test first, then minimal code, then refactor.
+- Commits follow Conventional Commits with the task ID: `feat(T-0042): ...`.
+- One PR per task. Description links to the spec and summarizes the reviews.
+- No secrets in code or logs.
+- Refer to people by role (Operator, Client, User), never by name (see [glossary.md](glossary.md)).
