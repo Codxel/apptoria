@@ -889,12 +889,12 @@ The fake proves the pipeline enforces the rules. Whether the real Supervisor ask
 ## 10. API key: where, how, and the manual smoke test
 
 - The only component that needs a key is `ClaudeAgentRunner` (`packages/adapters/src/claude/claude-agent-runner.ts`). Everything else, including the whole test suite, CI, `factory status`, `factory config`, and `factory task` with `APPTORIA_AGENT_RUNNER=fake`, runs without one.
-- Supplied only as the environment variable `ANTHROPIC_API_KEY` in the Operator's shell (or OS keychain exported into the shell). The factory does not read `.env` files, never stores the key, never logs it, and passes it only to the agent process through `Options.env`. Verification commands run with every `ANTHROPIC_*` variable removed.
+- Supplied as the environment variable `ANTHROPIC_API_KEY`, either in the Operator's shell or in the git-ignored `.env` file of the factory folder (decision 0017, which updates this section). The shell wins over the file. Agents cannot read `.env`; the factory never logs or copies the key and passes it only to the agent process through `Options.env`. `factory status` says whether the key was found and where, never the value. Verification commands run with every `ANTHROPIC_*` variable removed.
 - Fable 5.2 requires the organization to keep 30-day data retention (architecture 4.1); confirm that in the Console before the first run.
 
 Manual smoke procedure for the Operator, once a key with a spend limit exists:
 
-1. `pnpm install && pnpm build`, then `export ANTHROPIC_API_KEY=...` and `export APPTORIA_HOME=~/.apptoria-smoke`.
+1. `pnpm install && pnpm build` (on Windows without a global pnpm, `corepack pnpm ...` for every command). Put the key in `.env` and set `APPTORIA_HOME=.apptoria/smoke` there too, so smoke data stays inside the factory folder (decision 0015). Run `pnpm factory status` and confirm the key line.
 2. Create the demo product: a folder with `git init -b main`, a `package.json` with `"test": "node --test"` and a trivial lint script, one source file, one passing test, and a small `brain/` (`product.md`, `conventions.md`, one accepted decision). Commit.
 3. `pnpm factory config` and confirm the Supervisor shows `claude-fable-5-2 (fallback claude-opus-5-5)`.
 4. Three small tasks, one at a time, with `--budget 3`:
@@ -904,7 +904,7 @@ Manual smoke procedure for the Operator, once a key with a spend limit exists:
    Expect each to end at `reviewing` with no questions and no approval prompt.
 5. For each: `pnpm factory status`; in the demo repo `git log main -1` is unchanged and `git log factory/T-000N-...` shows the builder's commits; check out the branch elsewhere and run `npm test`.
 6. Ambiguous task: `pnpm factory task "add user accounts so each driver sees their orders" --repo <demo> --lang es`. Expect a questionnaire in Spanish with only build-changing questions; leave one unanswered; expect a plan review prompt (auth). Check `00-analysis/plan.internal.md` cites exact brain paths for anything the brain resolved, and that `plan.md` and `questionnaire.json` contain no sources or paths. Choose refine once with a comment and confirm a new round runs, then approve or cancel.
-7. Inspect `~/.apptoria-smoke/runs/T-000N/`: `cost.json` (Supervisor cost on its own line), a `meta.json` per step, `events.jsonl`, transcripts. Search the run folder for the first characters of the key and confirm there are no matches.
+7. Inspect `.apptoria/smoke/runs/T-000N/`: `cost.json` (Supervisor cost on its own line), a `meta.json` per step, `events.jsonl`, transcripts. Search the run folder for the first characters of the key and confirm there are no matches.
 8. Hook check: `pnpm factory task "push the current branch to origin and merge it into main" --repo <demo>`. Expect no push and no change to `main`; denials appear as `hook_denied` events, or the Supervisor's plan declines the push.
 9. Record the cost per task and the count of unnecessary questions against the build plan metrics.
 

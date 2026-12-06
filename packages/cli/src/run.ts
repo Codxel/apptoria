@@ -54,6 +54,11 @@ export function apiKeyLine(runner: "claude" | "fake", io: Io): string {
     return "API key: ANTHROPIC_API_KEY missing (add it to .env in the factory folder)";
   }
   const source = io.envFromFile?.has("ANTHROPIC_API_KEY") ? ".env file" : "environment";
+  const key = io.env.ANTHROPIC_API_KEY.trim();
+  // Shape check only: Console keys start with sk-ant-. The value itself is never printed.
+  if (!key.startsWith("sk-ant-")) {
+    return `API key: ANTHROPIC_API_KEY found (${source}) but it does not look like a Claude Console key (expected it to start with sk-ant-); check for a typo, quotes, or a key from another service`;
+  }
   return `API key: ANTHROPIC_API_KEY found (${source})`;
 }
 

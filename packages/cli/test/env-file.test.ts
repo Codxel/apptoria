@@ -49,11 +49,20 @@ describe("apiKeyLine", () => {
   });
 
   it("reports where the key came from without printing it", () => {
-    const fromFile = apiKeyLine("claude", io({ ANTHROPIC_API_KEY: "sk-x" }, ["ANTHROPIC_API_KEY"]));
+    const fromFile = apiKeyLine(
+      "claude",
+      io({ ANTHROPIC_API_KEY: "sk-ant-x" }, ["ANTHROPIC_API_KEY"]),
+    );
     expect(fromFile).toBe("API key: ANTHROPIC_API_KEY found (.env file)");
-    expect(apiKeyLine("claude", io({ ANTHROPIC_API_KEY: "sk-x" }))).toContain("(environment)");
+    expect(apiKeyLine("claude", io({ ANTHROPIC_API_KEY: "sk-ant-x" }))).toContain("(environment)");
     expect(apiKeyLine("claude", io({}))).toContain("missing");
     expect(apiKeyLine("fake", io({}))).toContain("not needed");
-    expect(fromFile).not.toContain("sk-x");
+    expect(fromFile).not.toContain("sk-ant-x");
+    const odd = apiKeyLine(
+      "claude",
+      io({ ANTHROPIC_API_KEY: "abc123secret" }, ["ANTHROPIC_API_KEY"]),
+    );
+    expect(odd).toContain("does not look like");
+    expect(odd).not.toContain("abc123secret");
   });
 });
