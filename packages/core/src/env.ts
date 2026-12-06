@@ -25,7 +25,7 @@ type Env = Record<string, string | undefined>;
 
 function absolute(path: string, homeDir: string): string {
   if (path === "~") return homeDir;
-  if (path.startsWith("~/")) return join(homeDir, path.slice(2));
+  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homeDir, path.slice(2));
   return isAbsolute(path) ? path : resolve(path);
 }
 

@@ -10,8 +10,16 @@ permissions:
 
 jobs:
   check:
-    name: lint, types, tests
-    runs-on: ubuntu-latest
+    name: lint, types, tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Phase 1 runs on the Operator's machine, which may be Windows.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       # actions/checkout initializes SHA-1 repositories; this repository uses SHA-256 objects.
       - name: checkout (sha256)

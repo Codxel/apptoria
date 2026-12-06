@@ -1,40 +1,53 @@
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadRuntimeEnv } from "../src/env.js";
 
 describe("loadRuntimeEnv", () => {
   it("uses local defaults under the home folder", () => {
-    const env = loadRuntimeEnv({}, "/home/op");
+    const homeDir = resolve("/home/op");
+    const env = loadRuntimeEnv({}, homeDir);
     expect(env).toEqual({
-      home: "/home/op/.apptoria",
-      dbPath: "/home/op/.apptoria/factory.db",
-      runsDir: "/home/op/.apptoria/runs",
-      projectsDir: "/home/op/apptoria-projects",
+      home: join(homeDir, ".apptoria"),
+      dbPath: join(homeDir, ".apptoria", "factory.db"),
+      runsDir: join(homeDir, ".apptoria", "runs"),
+      projectsDir: join(homeDir, "apptoria-projects"),
       tenantId: "local",
       operator: "operator",
     });
   });
 
   it("reads every setting from environment variables", () => {
+    const homeDir = resolve("/home/op");
+    const data = resolve("/data");
+    const work = resolve("/work");
+    const config = resolve("/etc/apptoria/config.js");
     const env = loadRuntimeEnv(
       {
-        APPTORIA_HOME: "/data",
+        APPTORIA_HOME: data,
         APPTORIA_DB_PATH: "~/db/f.db",
-        APPTORIA_PROJECTS_DIR: "/work",
+        APPTORIA_PROJECTS_DIR: work,
         APPTORIA_TENANT_ID: "acme",
         APPTORIA_OPERATOR: "ops",
-        APPTORIA_CONFIG: "/etc/apptoria/config.js",
+        APPTORIA_CONFIG: config,
       },
-      "/home/op",
+      homeDir,
     );
     expect(env).toEqual({
-      home: "/data",
-      dbPath: "/home/op/db/f.db",
-      runsDir: "/data/runs",
-      projectsDir: "/work",
+      home: data,
+      dbPath: join(homeDir, "db", "f.db"),
+      runsDir: join(data, "runs"),
+      projectsDir: work,
       tenantId: "acme",
       operator: "ops",
-      configPath: "/etc/apptoria/config.js",
+      configPath: config,
     });
+  });
+
+  it("expands a Windows-style home prefix", () => {
+    const homeDir = resolve("/home/op");
+    expect(loadRuntimeEnv({ APPTORIA_HOME: "~\\factory" }, homeDir).home).toBe(
+      join(homeDir, "factory"),
+    );
   });
 
   it("ignores blank values", () => {
