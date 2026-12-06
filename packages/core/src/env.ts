@@ -1,7 +1,8 @@
 import { isAbsolute, join, resolve } from "node:path";
 
 /**
- * Runtime settings. They come only from environment variables (decision 0013), so the same
+ * Runtime settings. They come only from environment variables (decision 0013; the CLI adds
+ * a local `.env` file, decision 0017), so the same
  * code runs on the Operator's machine and in a container. Every default lives inside the
  * factory folder (the clone), so a local install writes nothing elsewhere (decision 0015).
  */

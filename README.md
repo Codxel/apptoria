@@ -38,7 +38,7 @@ Everything the factory and pnpm write stays inside this folder, in git-ignored f
 
 To have `factory` on your path, run `pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
 
-Configuration comes only from environment variables; see [.env.example](.env.example). The Claude Console API key goes in `ANTHROPIC_API_KEY` in your shell or keychain, never in a file in this repo. Create it with a monthly spend limit.
+Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit.
 
 ### Running a task
 
@@ -58,7 +58,7 @@ A task goes through analysis (with questions when something is ambiguous), a pla
    pnpm factory task "add a health endpoint that returns status ok" --repo ../demo-app --budget 3
    ```
 
-   `ANTHROPIC_API_KEY` is read only from the environment of the shell that runs the command (export it from your keychain). The factory never reads `.env` files, never stores the key, and removes every `ANTHROPIC_*` variable before running the product's lint, types, and test commands.
+   `ANTHROPIC_API_KEY` comes from your shell or from `.env` in this folder. The factory never logs or copies the key, agents cannot read `.env`, and every `ANTHROPIC_*` variable is removed before the product's lint, types, and test commands run.
 
 Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `factory resume T-NNNN` continues it later. A blocked task needs `factory resume T-NNNN --instructions "<what to do>"`; `factory cancel T-NNNN` removes its worktree. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
 

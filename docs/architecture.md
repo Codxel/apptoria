@@ -188,7 +188,7 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 | Audit | `runs/<task-id>/` in the factory's local data folder + JSON events (phase 1); `events` table in Postgres (phase 2+) | Every step records input, output, model, tokens, cost, and duration. |
 | Stack for products | Chosen per product by the Product Supervisor; default for web apps: Next.js + TypeScript + Postgres + Tailwind | The factory builds any type of software (decision 0014). The default covers the common web case and is a starting point, not a restriction (decision 0004). The brain keeps one stack profile per stack used (conventions, test tooling, preview recipe, security checklist). Hosting is deferred to phase 2+. |
 
-Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console, stored in the Operator's local environment or keychain, never in a repo. Create it with a monthly spend limit.
+Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console, stored in the Operator's local environment or in the git-ignored `.env` file of the factory folder (decision 0017), never committed to a repo. Create it with a monthly spend limit.
 
 ## 6. Parallelism and isolation
 

@@ -45,7 +45,7 @@ Environment:
   APPTORIA_BRAIN_DIR     Factory brain folder (default the brain/ folder of this install)
   APPTORIA_AGENT_RUNNER  claude (default) or fake for a key-free dry run
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
-  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (read only from the environment)`;
+  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (environment or .env in this folder)`;
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });

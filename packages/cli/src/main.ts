@@ -1,7 +1,11 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
+import { envFilePath, withEnvFile } from "./env-file.js";
+import { defaultIo, FACTORY_ROOT } from "./io.js";
 import { run } from "./run.js";
 
-run(process.argv.slice(2)).then(
+const io = { ...defaultIo, env: withEnvFile(process.env, envFilePath(FACTORY_ROOT)) };
+
+run(process.argv.slice(2), io).then(
   (code) => {
     process.exitCode = code;
   },
