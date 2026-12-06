@@ -59,6 +59,16 @@ flowchart TD
 | | **Client** | Human, phase 2 | Commissions an app; answers and approves through the Operator. | Talk to the factory directly, see internal information |
 | | **User** | Human, phase 3 | Requests and approves their own app through the platform, and answers the intake questionnaire directly (client version). | See internal information, override levels 1 and 2 |
 
+## The questionnaire in all 3 phases
+
+The intake questionnaire exists in every phase. The Product Supervisor always writes it and the orchestrator always delivers it; what changes is who answers.
+
+| Phase | Who answers | Version they see | How it arrives |
+|---|---|---|---|
+| 1. Personal tool | Operator | Internal, with the source of each point | Comment on the task's issue |
+| 2. Services | Client, through the Operator | The Operator sees the internal version; the Client gets the client version, with no sources | The Operator forwards it through their own channel (email, WhatsApp, or a call) and enters the answers |
+| 3. Self-service | User, directly | Client version only, with no sources | Form in the platform, with options and a free-text field |
+
 ## How a task moves and where it escalates
 
 ```mermaid
