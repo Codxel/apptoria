@@ -14,5 +14,7 @@ export default defineConfig({
     environment: "node",
     execArgv: ["--disable-warning=ExperimentalWarning"],
     env: { TMPDIR: tempDir, TEMP: tempDir, TMP: tempDir },
+    // Git-heavy tests can pass 5 s on a loaded Windows runner.
+    testTimeout: 30_000,
   },
 });
