@@ -1,0 +1,227 @@
+import { readFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import type { AgentRunner, AgentRunRequest, AgentRunResult } from "@apptoria/core";
+import { git } from "../git/git.js";
+
+export type FakeResult = Partial<AgentRunResult> & { structuredOutput?: unknown };
+
+/** `callIndex` counts earlier calls with the same handler key, from 0. */
+export type FakeHandler = (
+  request: AgentRunRequest,
+  callIndex: number,
+) => FakeResult | Promise<FakeResult>;
+
+/** Keyed by `machine` or `machine:mode` (the more specific key wins). */
+export type FakeHandlers = Record<string, FakeHandler | FakeHandler[]>;
+
+export type FakeAgentRunnerOptions = {
+  handlers: FakeHandlers;
+  /** Cost reported when a handler does not set one. Default 0.01. */
+  defaultCostUsd?: number;
+};
+
+type Denial = AgentRunResult["deniedToolCalls"][number];
+
+/** Denials recorded by `fakeToolCalls` during a run, merged into the result by the runner. */
+const recordedDenials = new WeakMap<AgentRunRequest, Denial[]>();
+
+export type FakeToolCall = { tool: string; input: unknown };
+
+/**
+ * Runs simulated tool calls through `request.guard`, the same guard the real runner wires into
+ * the PreToolUse hook. Returns the calls the guard allowed (the handler applies those) and the
+ * denials, which are also recorded so the runner reports them in `deniedToolCalls`. A guard that
+ * throws counts as a deny (fail closed).
+ */
+export async function fakeToolCalls(
+  request: AgentRunRequest,
+  calls: FakeToolCall[],
+): Promise<{ allowed: FakeToolCall[]; denied: Denial[] }> {
+  const allowed: FakeToolCall[] = [];
+  const denied: Denial[] = [];
+  for (const call of calls) {
+    let denial: Denial | undefined;
+    try {
+      const decision = await request.guard({
+        tool: call.tool,
+        input: call.input,
+        cwd: request.cwd,
+      });
+      if (decision.decision === "deny") {
+        denial = { tool: call.tool, ruleId: decision.ruleId, reason: decision.reason };
+      }
+    } catch (error) {
+      denial = {
+        tool: call.tool,
+        ruleId: "guard_error",
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+    if (denial) denied.push(denial);
+    else allowed.push(call);
+  }
+  const list = recordedDenials.get(request);
+  if (list) list.push(...denied);
+  return { allowed, denied };
+}
+
+/** Scripted `AgentRunner` for tests and key-free dry runs (design section 4.4). */
+export class FakeAgentRunner implements AgentRunner {
+  readonly requests: AgentRunRequest[] = [];
+  private readonly handlers: FakeHandlers;
+  private readonly defaultCostUsd: number;
+  private readonly calls = new Map<string, number>();
+
+  constructor(options: FakeAgentRunnerOptions) {
+    this.handlers = options.handlers;
+    this.defaultCostUsd = options.defaultCostUsd ?? 0.01;
+  }
+
+  async run(request: AgentRunRequest): Promise<AgentRunResult> {
+    this.requests.push(request);
+    const specific = request.mode ? `${request.machine}:${request.mode}` : undefined;
+    const key = specific && specific in this.handlers ? specific : request.machine;
+    const entry = this.handlers[key];
+    if (!entry) {
+      throw new Error(`FakeAgentRunner has no handler for ${specific ?? request.machine}`);
+    }
+    const callIndex = this.calls.get(key) ?? 0;
+    this.calls.set(key, callIndex + 1);
+    let handler: FakeHandler;
+    if (Array.isArray(entry)) {
+      const next = entry[callIndex];
+      if (!next) {
+        throw new Error(
+          `FakeAgentRunner handler ${key} has ${entry.length} scripted calls, call ${callIndex + 1} was not scripted`,
+        );
+      }
+      handler = next;
+    } else {
+      handler = entry;
+    }
+    const denials: Denial[] = [];
+    recordedDenials.set(request, denials);
+    let partial: FakeResult;
+    try {
+      partial = await handler(request, callIndex);
+    } finally {
+      recordedDenials.delete(request);
+    }
+    return {
+      outcome: "success",
+      costUsd: this.defaultCostUsd,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+      requestedModel: request.model,
+      modelsUsed: [request.model],
+      durationMs: 1,
+      numTurns: 1,
+      errors: [],
+      ...partial,
+      deniedToolCalls: partial.deniedToolCalls ?? denials,
+    };
+  }
+
+  /** Builds a runner from the JSON script format (`APPTORIA_FAKE_SCRIPT`). */
+  static fromScriptFile(path: string, options: { defaultCostUsd?: number } = {}): FakeAgentRunner {
+    let script: unknown;
+    try {
+      script = JSON.parse(readFileSync(path, "utf8"));
+    } catch (error) {
+      throw new Error(
+        `Cannot read the fake runner script ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return FakeAgentRunner.fromScript(script, options);
+  }
+
+  /** Builds a runner from an already parsed script object. */
+  static fromScript(script: unknown, options: { defaultCostUsd?: number } = {}): FakeAgentRunner {
+    if (typeof script !== "object" || script === null || Array.isArray(script)) {
+      throw new Error("The fake runner script must be a JSON object");
+    }
+    const handlers: FakeHandlers = {};
+    for (const [key, value] of Object.entries(script)) {
+      if (!SCRIPT_KEYS.includes(key)) {
+        throw new Error(
+          `Unknown key ${JSON.stringify(key)} in the fake runner script (allowed: ${SCRIPT_KEYS.join(", ")})`,
+        );
+      }
+      if (!Array.isArray(value)) throw new Error(`Fake runner script key ${key} must be an array`);
+      handlers[key] =
+        key === "builder"
+          ? value.map((step, i) => builderHandler(parseBuilderStep(step, i)))
+          : value.map((output) => () => ({ structuredOutput: output }));
+    }
+    return new FakeAgentRunner({
+      handlers,
+      ...(options.defaultCostUsd !== undefined ? { defaultCostUsd: options.defaultCostUsd } : {}),
+    });
+  }
+}
+
+const SCRIPT_KEYS = ["normalizer", "supervisor:analyze", "supervisor:plan", "builder"];
+
+type BuilderStep = { files: Record<string, string>; commit?: string; output?: unknown };
+
+function parseBuilderStep(step: unknown, index: number): BuilderStep {
+  const where = `builder[${index}]`;
+  if (typeof step !== "object" || step === null || Array.isArray(step)) {
+    throw new Error(`${where} must be an object`);
+  }
+  const record = step as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!["files", "commit", "output"].includes(key)) {
+      throw new Error(`${where} has unknown key ${JSON.stringify(key)}`);
+    }
+  }
+  const files: Record<string, string> = {};
+  if (record.files !== undefined) {
+    if (typeof record.files !== "object" || record.files === null || Array.isArray(record.files)) {
+      throw new Error(`${where}.files must be an object of path to content`);
+    }
+    for (const [rel, content] of Object.entries(record.files)) {
+      if (typeof content !== "string") throw new Error(`${where}.files[${rel}] must be a string`);
+      files[rel] = content;
+    }
+  }
+  if (record.commit !== undefined && typeof record.commit !== "string") {
+    throw new Error(`${where}.commit must be a string`);
+  }
+  return {
+    files,
+    ...(typeof record.commit === "string" ? { commit: record.commit } : {}),
+    ...("output" in record ? { output: record.output } : {}),
+  };
+}
+
+function insideCwd(cwd: string, rel: string): string {
+  if (isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) {
+    throw new Error(`Fake builder file path must be relative: ${rel}`);
+  }
+  const root = resolve(cwd);
+  const abs = resolve(root, rel);
+  const back = relative(root, abs);
+  if (back === "" || back === ".." || back.startsWith(`..${sep}`) || isAbsolute(back)) {
+    throw new Error(`Fake builder file path escapes the workspace: ${rel}`);
+  }
+  return abs;
+}
+
+function builderHandler(step: BuilderStep): FakeHandler {
+  return async (request) => {
+    const writes = Object.entries(step.files).map(
+      ([rel, content]) => [insideCwd(request.cwd, rel), content] as const,
+    );
+    for (const [abs, content] of writes) {
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, content, "utf8");
+    }
+    if (step.commit !== undefined) {
+      const env = request.env ?? {};
+      await git(["add", "-A"], { cwd: request.cwd, env });
+      await git(["commit", "-m", step.commit], { cwd: request.cwd, env });
+    }
+    return "output" in step ? { structuredOutput: step.output } : {};
+  };
+}

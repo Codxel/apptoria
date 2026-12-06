@@ -1,6 +1,4 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   formatTaskId,
   type NewTask,
@@ -13,7 +11,7 @@ import {
   type TaskStore,
   WAITING_STATES,
 } from "@apptoria/core";
-import { MIGRATIONS } from "./schema.js";
+import { inTransaction, openDatabase, schemaVersionOf } from "./open.js";
 
 type TaskRow = {
   payload: string;
@@ -43,42 +41,17 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
   private readonly now: () => Date;
 
   constructor(options: SqliteOptions) {
-    if (options.path !== ":memory:") {
-      mkdirSync(dirname(options.path), { recursive: true });
-    }
-    this.db = new DatabaseSync(options.path);
+    this.db = openDatabase(options.path);
     this.now = options.now ?? (() => new Date());
-    this.db.exec(
-      "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
-    );
-    this.migrate();
   }
 
   /** Schema version after migrations. */
   get schemaVersion(): number {
-    const row = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
-    return row.user_version;
-  }
-
-  private migrate(): void {
-    for (let v = this.schemaVersion; v < MIGRATIONS.length; v++) {
-      this.inTransaction(() => {
-        this.db.exec(MIGRATIONS[v] as string);
-        this.db.exec(`PRAGMA user_version = ${v + 1}`);
-      });
-    }
+    return schemaVersionOf(this.db);
   }
 
   private inTransaction<T>(fn: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = fn();
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    return inTransaction(this.db, fn);
   }
 
   private toRecord(row: TaskRow): TaskRecord {

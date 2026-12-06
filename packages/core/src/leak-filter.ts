@@ -103,7 +103,8 @@ export function findLeaks(text: string, options: LeakOptions = {}): Leak[] {
   const modelLeaks: Leak[] = [];
   for (const pattern of modelPatterns) scan(text, "model_name", pattern, modelLeaks);
   for (const leak of modelLeaks) {
-    if (!requester.includes(leak.match.toLowerCase())) leaks.push(leak);
+    const word = new RegExp(`(^|[^a-z0-9])${escapeRegExp(leak.match.toLowerCase())}($|[^a-z0-9])`);
+    if (!word.test(requester)) leaks.push(leak);
   }
   return leaks;
 }
@@ -117,7 +118,7 @@ function collect(
   if (typeof value === "string") {
     out.push({ path, text: value });
   } else if (Array.isArray(value)) {
-    value.forEach((v, i) => collect(v, `${path}[${i}]`, out, keys));
+    for (const [i, v] of value.entries()) collect(v, `${path}[${i}]`, out, keys);
   } else if (value && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
       if (INTERNAL_KEYS.has(k)) keys.push(`${path}.${k}`);

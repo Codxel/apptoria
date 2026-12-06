@@ -34,4 +34,13 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX task_events_by_task ON task_events (tenant_id, task_id, seq);
   `,
+  `
+  CREATE TABLE projects (
+    tenant_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    location TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, project_id)
+  );
+  `,
 ];

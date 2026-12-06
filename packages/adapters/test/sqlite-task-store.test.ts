@@ -34,7 +34,7 @@ describe("SqliteTaskStore", () => {
 
   it("starts empty and migrated", async () => {
     store = new SqliteTaskStore({ path: ":memory:", now });
-    expect(store.schemaVersion).toBe(1);
+    expect(store.schemaVersion).toBe(2);
     expect(await store.list("local")).toEqual([]);
   });
 

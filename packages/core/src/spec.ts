@@ -52,6 +52,10 @@ export function validateSpec(spec: Pick<Spec, "acceptanceCriteria" | "increments
   if (new Set(incrementIds).size !== incrementIds.length) {
     problems.push("increment ids must be unique");
   }
+  const numbers = incrementIds.map((id) => Number(id.slice(1)));
+  if (numbers.some((n, i) => i > 0 && n <= (numbers[i - 1] ?? 0))) {
+    problems.push("increment ids must be in build order (I1, I2, ...)");
+  }
   const covered = new Set<string>();
   for (const increment of spec.increments) {
     for (const id of increment.criteria) {
