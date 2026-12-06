@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LanguageSchema } from "./analysis.js";
 import { TASK_ID_PATTERN } from "./ids.js";
 
 /** Every state a task can be in. See docs/task-lifecycle.md. */
@@ -73,6 +74,8 @@ export const TaskSchema = z.object({
   requestedBy: z.string().min(1),
   budgetUsd: z.number().positive(),
   previews: PreviewConfigSchema,
+  /** Language of the requester, for questionnaires and client plans. */
+  language: LanguageSchema.default("en"),
   createdAt: z.iso.datetime(),
 });
 export type Task = z.infer<typeof TaskSchema>;

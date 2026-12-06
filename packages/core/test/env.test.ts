@@ -13,6 +13,8 @@ describe("loadRuntimeEnv", () => {
       projectsDir: join(homeDir, "apptoria-projects"),
       tenantId: "local",
       operator: "operator",
+      worktreesDir: join(homeDir, ".apptoria", "worktrees"),
+      agentRunner: "claude",
     });
   });
 
@@ -40,6 +42,8 @@ describe("loadRuntimeEnv", () => {
       tenantId: "acme",
       operator: "ops",
       configPath: config,
+      worktreesDir: join(data, "worktrees"),
+      agentRunner: "claude",
     });
   });
 
@@ -48,6 +52,22 @@ describe("loadRuntimeEnv", () => {
     expect(loadRuntimeEnv({ APPTORIA_HOME: "~\\factory" }, homeDir).home).toBe(
       join(homeDir, "factory"),
     );
+  });
+
+  it("selects the fake runner and its script", () => {
+    const homeDir = resolve("/home/op");
+    const env = loadRuntimeEnv(
+      {
+        APPTORIA_AGENT_RUNNER: "fake",
+        APPTORIA_FAKE_SCRIPT: "~/s.json",
+        APPTORIA_BRAIN_DIR: "~/b",
+      },
+      homeDir,
+    );
+    expect(env.agentRunner).toBe("fake");
+    expect(env.fakeScriptPath).toBe(join(homeDir, "s.json"));
+    expect(env.factoryBrainDir).toBe(join(homeDir, "b"));
+    expect(() => loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "gpt" }, homeDir)).toThrow();
   });
 
   it("ignores blank values", () => {

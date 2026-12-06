@@ -19,6 +19,14 @@ export type RuntimeEnv = {
   operator: string;
   /** Optional path to a compiled factory config module. `APPTORIA_CONFIG`. */
   configPath?: string;
+  /** Task worktrees, outside every product repo. Always `<home>/worktrees`. */
+  worktreesDir: string;
+  /** Factory brain folder. `APPTORIA_BRAIN_DIR`; when unset the CLI uses the installed `brain/`. */
+  factoryBrainDir?: string;
+  /** Agent engine. `APPTORIA_AGENT_RUNNER`: `claude` (default) or `fake` for key-free dry runs. */
+  agentRunner: "claude" | "fake";
+  /** Script for the fake runner. `APPTORIA_FAKE_SCRIPT`. */
+  fakeScriptPath?: string;
 };
 
 type Env = Record<string, string | undefined>;
@@ -36,6 +44,12 @@ export function loadRuntimeEnv(env: Env, homeDir: string): RuntimeEnv {
   };
   const home = absolute(value("APPTORIA_HOME") ?? "~/.apptoria", homeDir);
   const configPath = value("APPTORIA_CONFIG");
+  const brainDir = value("APPTORIA_BRAIN_DIR");
+  const fakeScript = value("APPTORIA_FAKE_SCRIPT");
+  const runner = value("APPTORIA_AGENT_RUNNER") ?? "claude";
+  if (runner !== "claude" && runner !== "fake") {
+    throw new Error(`APPTORIA_AGENT_RUNNER must be "claude" or "fake", got "${runner}"`);
+  }
   return {
     home,
     dbPath: absolute(value("APPTORIA_DB_PATH") ?? join(home, "factory.db"), homeDir),
@@ -44,5 +58,9 @@ export function loadRuntimeEnv(env: Env, homeDir: string): RuntimeEnv {
     tenantId: value("APPTORIA_TENANT_ID") ?? "local",
     operator: value("APPTORIA_OPERATOR") ?? "operator",
     ...(configPath ? { configPath: absolute(configPath, homeDir) } : {}),
+    worktreesDir: join(home, "worktrees"),
+    ...(brainDir ? { factoryBrainDir: absolute(brainDir, homeDir) } : {}),
+    agentRunner: runner,
+    ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
   };
 }

@@ -50,6 +50,7 @@ describe("renderStatus", () => {
       requestedBy: "operator",
       budgetUsd: 10,
       previews: { mode: "off" },
+      language: "en",
       createdAt: "2026-12-06T00:00:00.000Z",
     };
     const text = renderStatus([

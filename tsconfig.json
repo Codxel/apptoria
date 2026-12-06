@@ -1,9 +1,26 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/core" },
-    { "path": "packages/adapters" },
-    { "path": "packages/cli" },
-    { "path": "tsconfig.config.json" }
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/hooks"
+    },
+    {
+      "path": "packages/machines"
+    },
+    {
+      "path": "packages/orchestrator"
+    },
+    {
+      "path": "packages/adapters"
+    },
+    {
+      "path": "packages/cli"
+    },
+    {
+      "path": "tsconfig.config.json"
+    }
   ]
 }

@@ -18,6 +18,7 @@ function newTask(overrides: Partial<NewTask> = {}): NewTask {
     requestedBy: "operator",
     budgetUsd: 10,
     previews: { mode: "off" },
+    language: "en",
     ...overrides,
   };
 }

@@ -1,0 +1,132 @@
+import { z } from "zod";
+import { AudienceSchema } from "./audience.js";
+import { MachineSchema } from "./config.js";
+import { TaskStateSchema } from "./task.js";
+
+export const StepSchema = z.enum(["normalize", "analyze", "plan", "build"]);
+export type Step = z.infer<typeof StepSchema>;
+
+export const TokensSchema = z.strictObject({
+  input: z.number().int().min(0),
+  output: z.number().int().min(0),
+  cacheRead: z.number().int().min(0),
+  cacheCreation: z.number().int().min(0),
+});
+export type Tokens = z.infer<typeof TokensSchema>;
+
+export const StepResultSchema = z.enum([
+  "success",
+  "invalid_output",
+  "refusal",
+  "budget_exceeded",
+  "max_turns",
+  "error",
+]);
+export type StepResult = z.infer<typeof StepResultSchema>;
+
+export const FallbackSchema = z.strictObject({
+  from: z.string(),
+  to: z.string(),
+  reason: z.enum(["refusal", "unavailable"]),
+  category: z.string().optional(),
+});
+
+/** `meta.json`: one per agent step attempt. */
+export const StepMetaSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  taskId: z.string(),
+  tenantId: z.string(),
+  projectId: z.string(),
+  step: StepSchema,
+  machine: MachineSchema,
+  mode: z.string().optional(),
+  round: z.number().int().optional(),
+  incrementId: z.string().optional(),
+  attempt: z.number().int().min(1),
+  model: z.string(),
+  modelsUsed: z.array(z.string()),
+  fallback: FallbackSchema.optional(),
+  promptVersion: z.string(),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime(),
+  durationMs: z.number().int().min(0),
+  tokens: TokensSchema,
+  costUsd: z.number().min(0),
+  numTurns: z.number().int().min(0),
+  result: StepResultSchema,
+  error: z.string().optional(),
+  deniedToolCalls: z.number().int().min(0),
+});
+export type StepMeta = z.infer<typeof StepMetaSchema>;
+
+/** One line of `events.jsonl`. */
+export const RunEventSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  at: z.iso.datetime(),
+  taskId: z.string(),
+  tenantId: z.string(),
+  projectId: z.string(),
+  type: z.enum(["transition", "step_started", "step_finished", "hook_denied", "notice"]),
+  from: TaskStateSchema.nullable().optional(),
+  to: TaskStateSchema.optional(),
+  step: z.string().optional(),
+  machine: MachineSchema.optional(),
+  costUsd: z.number().optional(),
+  note: z.string().optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+export type RunEvent = z.infer<typeof RunEventSchema>;
+
+/** `run.json`: the resume cursor. Lifecycle state itself lives in the task store. */
+export const RunStateSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  taskId: z.string(),
+  tenantId: z.string(),
+  projectId: z.string(),
+  workspace: z
+    .strictObject({
+      path: z.string(),
+      branch: z.string(),
+      baseRef: z.string(),
+      baseSha: z.string(),
+    })
+    .optional(),
+  /** Last started analysis round, 0 before the first. */
+  round: z.number().int().min(0),
+  roundStatus: z.enum(["none", "open", "analyzed", "answered", "planned"]),
+  /** 0 until the first plan. */
+  planVersion: z.number().int().min(0),
+  /** Refinement comments or Operator instructions not yet consumed by the analysis. */
+  pendingFeedback: z.string().optional(),
+  /** Instructions for the builder after an unblock. */
+  operatorInstructions: z.string().optional(),
+  incrementIndex: z.number().int().min(0),
+  attempt: z.number().int().min(1),
+  /** Run-log path of the CI report the next builder attempt must fix. */
+  lastCiFailure: z.string().optional(),
+  blockedFrom: TaskStateSchema.optional(),
+});
+export type RunState = z.infer<typeof RunStateSchema>;
+
+/** `cost.json`, rewritten after every agent step. */
+export const CostSummarySchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  taskId: z.string(),
+  budgetUsd: z.number(),
+  totalUsd: z.number(),
+  /** Tracked separately because the Supervisor runs on the most expensive model (decision 0012). */
+  supervisorUsd: z.number(),
+  byMachine: z.record(z.string(), z.number()),
+  activeDurationMs: z.number().int().min(0),
+});
+export type CostSummary = z.infer<typeof CostSummarySchema>;
+
+/** One line of `manifest.jsonl`: how every artifact, Markdown included, carries its audience. */
+export const ArtifactEntrySchema = z.strictObject({
+  path: z.string(),
+  audience: AudienceSchema,
+  sha256: z.string(),
+  bytes: z.number().int().min(0),
+  createdAt: z.iso.datetime(),
+});
+export type ArtifactEntry = z.infer<typeof ArtifactEntrySchema>;
