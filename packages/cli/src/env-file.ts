@@ -15,8 +15,9 @@ export function envFilePath(factoryRoot: string): string {
 export function withEnvFile(
   env: Record<string, string | undefined>,
   path: string,
-): Record<string, string | undefined> {
-  if (!existsSync(path)) return env;
+): { env: Record<string, string | undefined>; fromFile: ReadonlySet<string> } {
+  const fromFileKeys = new Set<string>();
+  if (!existsSync(path)) return { env, fromFile: fromFileKeys };
   const text = readFileSync(path, "utf8").replace(/^﻿/, "");
   const fromFile = parseEnv(text);
   const merged: Record<string, string | undefined> = { ...env };
@@ -28,7 +29,8 @@ export function withEnvFile(
       value.trim() !== ""
     ) {
       merged[key] = value;
+      fromFileKeys.add(key);
     }
   }
-  return merged;
+  return { env: merged, fromFile: fromFileKeys };
 }

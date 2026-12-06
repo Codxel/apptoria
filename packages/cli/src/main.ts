@@ -3,7 +3,8 @@ import { envFilePath, withEnvFile } from "./env-file.js";
 import { defaultIo, FACTORY_ROOT } from "./io.js";
 import { run } from "./run.js";
 
-const io = { ...defaultIo, env: withEnvFile(process.env, envFilePath(FACTORY_ROOT)) };
+const loaded = withEnvFile(process.env, envFilePath(FACTORY_ROOT));
+const io = { ...defaultIo, env: loaded.env, envFromFile: loaded.fromFile };
 
 run(process.argv.slice(2), io).then(
   (code) => {

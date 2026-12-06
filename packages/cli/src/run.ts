@@ -47,6 +47,16 @@ Environment:
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
   ANTHROPIC_API_KEY      Claude Console API key with a spend limit (environment or .env in this folder)`;
 
+/** Says whether the key is set and where it came from, never its value. */
+export function apiKeyLine(runner: "claude" | "fake", io: Io): string {
+  if (runner === "fake") return "API key: not needed (fake runner)";
+  if (!io.env.ANTHROPIC_API_KEY?.trim()) {
+    return "API key: ANTHROPIC_API_KEY missing (add it to .env in the factory folder)";
+  }
+  const source = io.envFromFile?.has("ANTHROPIC_API_KEY") ? ".env file" : "environment";
+  return `API key: ANTHROPIC_API_KEY found (${source})`;
+}
+
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });
   const details: StatusDetails = new Map();
@@ -84,6 +94,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       try {
         const records = await store.list(env.tenantId);
         io.out(`Factory data: ${env.home}  (tenant ${env.tenantId})`);
+        io.out(apiKeyLine(env.agentRunner, io));
         io.out(renderStatus(records, await statusDetails(env.runsDir, records)));
       } finally {
         await store.close();

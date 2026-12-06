@@ -14,6 +14,8 @@ export type Io = {
   homeDir: string;
   /** The factory folder. Default data locations live inside it. */
   factoryRoot: string;
+  /** Variables that came from the `.env` file, for `status` (never their values). */
+  envFromFile?: ReadonlySet<string>;
   /** Input for questionnaires and plan review. Default `process.stdin`. */
   stdin?: NodeJS.ReadableStream;
   /** Whether `stdin` is an interactive terminal. Default `process.stdin.isTTY`. */

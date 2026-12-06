@@ -25,7 +25,7 @@ Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in plac
 
 ## Getting started
 
-Requirements: Node 22.13 or later and pnpm 10 (`corepack enable`).
+Requirements: Node 22.13 or later and pnpm 10. Corepack ships with Node and runs the pinned pnpm without installing it globally: write `corepack pnpm` wherever this README says `pnpm` (for example `corepack pnpm build`). `corepack enable` adds a global `pnpm` command instead; it is optional.
 
 ```sh
 pnpm install
