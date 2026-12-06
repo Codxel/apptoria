@@ -1,0 +1,11 @@
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  resolve: { conditions: ["development"] },
+  ssr: { resolve: { conditions: ["development"] } },
+  test: {
+    include: ["packages/*/test/**/*.test.ts"],
+    environment: "node",
+    execArgv: ["--disable-warning=ExperimentalWarning"],
+  },
+});
