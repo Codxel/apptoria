@@ -1,0 +1,91 @@
+import { z } from "zod";
+import { TASK_ID_PATTERN } from "./ids.js";
+
+/** Every state a task can be in. See docs/task-lifecycle.md. */
+export const TASK_STATES = [
+  "queued",
+  "analyzing",
+  "awaiting_answers",
+  "plan_ready",
+  "plan_review",
+  "building",
+  "verifying",
+  "previewing",
+  "reviewing",
+  "approving",
+  "risk",
+  "human_review",
+  "automerge",
+  "merged",
+  "learning",
+  "done",
+  "blocked",
+  "cancelled",
+] as const;
+export const TaskStateSchema = z.enum(TASK_STATES);
+export type TaskState = z.infer<typeof TaskStateSchema>;
+
+export const TERMINAL_STATES: ReadonlySet<TaskState> = new Set(["done", "cancelled"]);
+
+/** States that wait on a human and take no factory capacity. */
+export const WAITING_STATES: ReadonlySet<TaskState> = new Set([
+  "awaiting_answers",
+  "plan_review",
+  "human_review",
+  "blocked",
+]);
+
+export const TaskSourceSchema = z.enum([
+  "manual",
+  "github_issue",
+  "sentry",
+  "brain",
+  "preview_feedback",
+]);
+export const TaskKindSchema = z.enum(["feature", "bugfix", "chore", "new_project", "brain"]);
+export const TaskPrioritySchema = z.enum(["low", "normal", "urgent"]);
+
+/** Preview frequency chosen by the requester. See docs/previews.md. */
+export const PreviewConfigSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("off") }),
+  z.object({ mode: z.literal("per_milestone") }),
+  z.object({ mode: z.literal("every_n_tasks"), n: z.number().int().min(1) }),
+  z.object({ mode: z.literal("daily") }),
+  z.object({ mode: z.literal("on_demand") }),
+]);
+export type PreviewConfig = z.infer<typeof PreviewConfigSchema>;
+
+/** Default previews: `per_milestone` for new projects, `off` for everything else. */
+export function defaultPreviewConfig(kind: TaskKind): PreviewConfig {
+  return kind === "new_project" ? { mode: "per_milestone" } : { mode: "off" };
+}
+
+export const TaskSchema = z.object({
+  id: z.string().regex(TASK_ID_PATTERN),
+  tenantId: z.string().min(1),
+  projectId: z.string().min(1),
+  source: TaskSourceSchema,
+  kind: TaskKindSchema,
+  title: z.string().min(1).max(200),
+  description: z.string(),
+  attachments: z.array(z.string()),
+  priority: TaskPrioritySchema,
+  requestedBy: z.string().min(1),
+  budgetUsd: z.number().positive(),
+  previews: PreviewConfigSchema,
+  createdAt: z.iso.datetime(),
+});
+export type Task = z.infer<typeof TaskSchema>;
+export type TaskKind = z.infer<typeof TaskKindSchema>;
+export type TaskSource = z.infer<typeof TaskSourceSchema>;
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+/** A task plus where it is in its lifecycle. */
+export const TaskRecordSchema = z.object({
+  task: TaskSchema,
+  state: TaskStateSchema,
+  updatedAt: z.iso.datetime(),
+  /** Why the task is blocked or what it waits for, shown in `factory status`. */
+  note: z.string().optional(),
+});
+export type TaskRecord = z.infer<typeof TaskRecordSchema>;

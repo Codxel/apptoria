@@ -21,7 +21,37 @@ Roadmap:
 
 ## Status
 
-Design (step 2 of 4). No code yet.
+Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. See the [build plan](docs/build-plan.md).
+
+## Getting started
+
+Requirements: Node 22.13 or later and pnpm 10 (`corepack enable`).
+
+```sh
+pnpm install
+pnpm build
+pnpm factory status        # task board (creates ~/.apptoria/factory.db on first run)
+pnpm factory config        # models, budgets, and limits in use
+```
+
+To have `factory` on your path, run `pnpm link --global` inside `packages/cli`.
+
+Configuration comes only from environment variables; see [.env.example](.env.example). The Claude Console API key goes in `ANTHROPIC_API_KEY` in your shell or keychain, never in a file in this repo. Create it with a monthly spend limit.
+
+### Development
+
+```sh
+pnpm lint        # Biome, plus a check that rejects em dashes
+pnpm typecheck   # tsc project references, including tests
+pnpm test        # Vitest
+docker build -t apptoria-orchestrator . && docker run --rm apptoria-orchestrator status
+```
+
+| Package | Contents |
+|---|---|
+| `packages/core` | Types and zod schemas (`Task`, `Spec`, `Review`, `Verdict`, `Risk`), factory config schema, runtime environment, and the `TaskStore` and `TaskQueue` ports |
+| `packages/adapters` | Port implementations. Phase 1: SQLite (`node:sqlite`, no native build) |
+| `packages/cli` | The `factory` command |
 
 ## Language
 
