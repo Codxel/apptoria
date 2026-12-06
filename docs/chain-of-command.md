@@ -1,0 +1,112 @@
+# Chain of command
+
+Who decides what in the factory, how the roles interact, and where problems escalate. Authority flows down; escalations flow up. A lower level can never override a higher one.
+
+## Authority levels and functions
+
+```mermaid
+flowchart TD
+    subgraph EXT["Outside the factory"]
+        CL["Client (phase 2)<br/>commissions an app<br/>never talks to the factory"]
+        US["User (phase 3)<br/>self-service requester"]
+    end
+
+    OP["1. OPERATOR (human)<br/>final authority<br/>approves plans, risky PRs, brain decisions<br/>stops, cancels, redirects any task<br/>Client's intermediary in phase 2"]
+
+    subgraph L2["2. FACTORY CONTROL (code)"]
+        RU["Factory rules<br/>hooks, branch protection, risk-gate,<br/>security.md, budgets, limits"]
+        OR["Orchestrator<br/>runs the sequence, retries, limits,<br/>state, concurrency<br/>only thing that starts machines"]
+    end
+
+    PS["3. PRODUCT SUPERVISOR (Fable 5.2)<br/>one per product<br/>analysis, questionnaire, spec,<br/>scope, priorities, acceptance criteria,<br/>in-scope answers for other agents"]
+
+    subgraph L4["4. EXECUTION AGENTS"]
+        BU["Builder (Opus 5.5)<br/>TDD code on task branch"]
+        RV["Reviewers<br/>security, UX, UI, code"]
+        AP["Approver (Opus 5.5)<br/>consolidates reviews"]
+        RC["Risk classifier<br/>rules + Opus 5.5"]
+        BW["Brain writer (Sonnet 5.5)<br/>proposes brain entries"]
+    end
+
+    CL <-->|"requirements, answers,<br/>approval, feedback"| OP
+    US -->|"requirements, answers,<br/>approval, feedback (phase 3)"| OR
+
+    OP -->|"tasks, answers, approvals,<br/>instructions"| OR
+    RU -.->|"constrains"| OR
+    RU -.->|"constrains"| PS
+    RU -.->|"constrains"| L4
+    OR -->|"starts, with task context"| PS
+    OR -->|"starts, with approved spec"| BU
+    OR --> RV
+    OR --> AP
+    OR --> RC
+    OR --> BW
+    PS -->|"spec, increments,<br/>acceptance criteria"| BU
+    PS -->|"spec to review against"| RV
+```
+
+| Level | Role | Kind | Main functions | Cannot |
+|---|---|---|---|---|
+| 1 | **Operator** | Human | Final say on everything. Approves plans that need a human, medium- and high-risk PRs, and brain decisions. Relays between the Client and the factory in phase 2. | |
+| 2 | **Factory rules** | Code and config | Hooks, branch protection, `risk-gate`, `brain/security.md`, budgets, and loop limits. Hold even if every agent is wrong. | Be changed by any agent |
+| 2 | **Orchestrator** | Code | Moves each task through the machines, enforces limits and budgets, keeps state, and is the only component that starts agents. | Make product decisions |
+| 3 | **Product Supervisor** | Agent, Fable 5.2 | Owns one product: analyzes requirements, writes the questionnaire and the spec, sets scope, priorities, acceptance criteria, and increments. Answers in-scope questions from execution agents and decides whether out-of-scope findings become new tasks. | Write code, approve or merge PRs, lower risk, approve its own plan when a human is required, override levels 1 and 2 |
+| 4 | **Builder** | Agent, Opus 5.5 | Implements the spec with TDD on the task branch. | Push to `main`, change scope, edit `brain/` |
+| 4 | **Reviewers** | Agents | Review security, UX, UI, and code with clean context against the spec and the brain. | Edit code, see the builder's conversation |
+| 4 | **Approver** | Agent, Opus 5.5 | Consolidates the four reviews into approve or changes requested. | Merge, override the risk classifier |
+| 4 | **Risk classifier** | Code + agent | Sets low, medium, or high risk; the highest of rules and model wins. | Lower a risk the rules raised |
+| 4 | **Brain writer** | Agent, Sonnet 5.5 | Proposes new brain entries after each merge. | Accept its own decisions or security changes |
+| | **Client** | Human, phase 2 | Commissions an app; answers and approves through the Operator. | Talk to the factory directly, see internal information |
+| | **User** | Human, phase 3 | Requests and approves their own app through the platform. | See internal information, override levels 1 and 2 |
+
+## How a task moves and where it escalates
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as Requester<br/>(Operator, or User in phase 3)
+    participant O as Orchestrator
+    participant S as Product Supervisor
+    participant B as Builder
+    participant V as Reviewers + Approver
+    participant K as Risk classifier
+
+    R->>O: New task
+    O->>S: Analyze
+    S-->>O: Questionnaire
+    O-->>R: Questions (client version)
+    R->>O: Answers
+    O->>S: Re-analyze, then plan
+    S-->>O: Spec + increments
+    O-->>R: Plan for approval (if rules require it)
+    R->>O: Approve
+    O->>B: Build increment N
+    B-->>O: Scope question
+    O->>S: Question
+    S-->>O: Answer (within approved plan)
+    O->>B: Continue
+    B-->>O: Increment done, CI green
+    O->>V: Review
+    V-->>O: Changes requested (max 3 rounds)
+    O->>B: Fix
+    V-->>O: Approved
+    O->>K: Classify risk
+    K-->>O: Low: auto-merge / Medium-High: human
+    O-->>R: PR for approval (medium or high risk)
+```
+
+## Escalation paths
+
+| Situation | Goes to | What happens |
+|---|---|---|
+| An execution agent has a scope question | Product Supervisor (via the orchestrator) | Answered if the approved plan or the brain covers it; otherwise escalated |
+| The answer would change the approved scope | Operator (phase 2: who checks with the Client) or User (phase 3) | The Supervisor updates the plan and the task returns to plan review |
+| A reviewer finding is out of scope | Product Supervisor | Becomes a new task in the product backlog |
+| CI fails 3 times, or 3 review rounds without approval | Operator | Task goes to `blocked` with the last error or findings |
+| Budget or time limit reached | Operator | The orchestrator stops the current machine; task `blocked` |
+| A hook blocks an action | Orchestrator, then Operator | The step fails; repeated blocks put the task in `blocked` |
+| Medium or high risk | Operator | PR waits for human approval; `risk-gate` enforces it |
+| Questionnaire unanswered for 14 days | Operator | Task goes to `blocked` |
+| The Supervisor's request is refused by the model | Orchestrator | Automatic fallback to Opus 5.5 |
+
+The Operator can intervene at any point: stop, cancel, answer, or redirect a task. Nothing below level 1 can do that to the Operator's decisions.

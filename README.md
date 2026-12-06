@@ -11,6 +11,7 @@ Roadmap:
 ## Documentation
 
 - [Architecture](docs/architecture.md): diagram, machines, models, stack, and evolution.
+- [Chain of command](docs/chain-of-command.md): who decides what, how roles interact, and escalation.
 - [Intake questionnaire](docs/intake-questionnaire.md): requirements analysis, questions, and ready plan.
 - [Previews](docs/previews.md): usable mini versions during development.
 - [Brain](docs/brain.md): persistent memory of decisions.

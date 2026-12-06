@@ -67,7 +67,7 @@ Decisions are never deleted. If they change, a new one is written that marks the
 
 ## How it's written
 
-- **Product Manager:** proposes entries for its product (`product.md`, glossary terms, product decisions) when a task or an answer settles something durable.
+- **Product Supervisor:** proposes entries for its product (`product.md`, glossary terms, product decisions) when a task or an answer settles something durable.
 - **Humans:** the Operator edits the brain directly or asks the factory to "record that..." (a task of kind `brain`).
 - **Questionnaire answers:** answers that apply beyond one task (for example, "drivers only see their own orders") are proposed as brain entries so they aren't asked again.
 - **Factory:** after each merge, the brain writer (Sonnet 5.5) compares the spec, the diff, and the PR conversation, and proposes only what's new: a decision, a convention, or a lesson. It proposes it in a small PR to `brain/`.
