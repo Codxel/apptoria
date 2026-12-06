@@ -33,7 +33,8 @@ Commands:
   config                        Show the models, budgets, and limits in use
   help                          Show this help
 
-Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error.
+Exit codes for task and resume: 0 parked or ready for review, 2 blocked, 3 cancelled.
+Other commands: 0 success. Any command: 1 usage or internal error.
 
 Environment:
   APPTORIA_HOME          Factory data folder (default .apptoria in this install)

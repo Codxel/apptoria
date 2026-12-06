@@ -229,12 +229,12 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toContain("$0.05 of $2.00");
   });
 
-  it("parks without a terminal and cancels with exit code 3", async () => {
+  it("parks without a terminal and cancels with exit code 0", async () => {
     const parked = io({ tty: false });
     expect(await run(["task", "add a health endpoint", "--repo", repo], parked.io)).toBe(0);
     expect(parked.text()).toContain("T-0003 is awaiting_answers");
     const c = io();
-    expect(await run(["cancel", "T-0003"], c.io)).toBe(3);
+    expect(await run(["cancel", "T-0003"], c.io)).toBe(0);
     expect(c.text()).toContain("T-0003 is cancelled: Cancelled by operator");
     const again = io();
     expect(await run(["cancel", "T-0003"], again.io)).toBe(1);

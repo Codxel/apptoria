@@ -235,7 +235,10 @@ export async function cancelCommand(argv: string[], io: Io): Promise<number> {
     }
     await app.orchestrator.cancel(env.tenantId, id, env.operator);
     const after = await app.store.get(env.tenantId, id);
-    return report(after ?? record, io);
+    report(after ?? record, io);
+    // The Operator asked for the cancel and it worked, so it is a success (exit code 3 is for
+    // a task or resume run that ends cancelled).
+    return 0;
   } finally {
     await app.close();
   }
