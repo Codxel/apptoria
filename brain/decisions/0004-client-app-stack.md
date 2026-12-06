@@ -10,7 +10,7 @@
 A single stack for every app in the niche lets the brain, templates, and reviewers be reused.
 
 ## Decision
-Next.js + TypeScript + Postgres (Supabase) + Tailwind, deployed on Vercel.
+Next.js + TypeScript + Postgres + Tailwind. Hosting (for example Vercel + Supabase) is deferred to phase 2+, decision 0013.
 
 ## Consequences
 Confirmed or changed with the first real app (plan step 4). Until then it remains proposed.

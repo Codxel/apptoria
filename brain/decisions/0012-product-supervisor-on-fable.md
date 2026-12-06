@@ -15,4 +15,4 @@ Merge them into one machine, the Product Supervisor, with two modes: analyze (an
 Order of authority: Operator, then factory rules and orchestrator, then the Supervisor, then every other agent. A lower level never overrides a higher one.
 
 ## Consequences
-The Supervisor's tools are read-only; it cannot write code, approve or merge PRs, lower risk, or approve its own plan when the rules require a human. It amends decision 0002 for the spec step only. The Supervisor is the most expensive model in the factory, so its cost per task is tracked separately in `meta.json`. Details in sections 4.2 and 4.3 of `docs/architecture.md` and in `docs/chain-of-command.md`.
+The Supervisor's tools are read-only; it cannot write code, approve or merge changes, lower risk, or approve its own plan when the rules require a human. It amends decision 0002 for the spec step only. The Supervisor is the most expensive model in the factory, so its cost per task is tracked separately in `meta.json`. Details in sections 4.2 and 4.3 of `docs/architecture.md` and in `docs/chain-of-command.md`.

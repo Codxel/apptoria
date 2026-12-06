@@ -1,6 +1,6 @@
 # 0003. Phase 1 runs entirely on GitHub
 
-- Status: accepted
+- Status: superseded by 0013
 - Date: 2026-12-05
 - Author: Operator (plan step 2)
 - Scope: factory

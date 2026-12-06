@@ -11,10 +11,10 @@ flowchart TD
         US["User (phase 3)<br/>self-service requester"]
     end
 
-    OP["1. OPERATOR (human)<br/>final authority<br/>approves plans, risky PRs, brain decisions<br/>stops, cancels, redirects any task<br/>Client's intermediary in phase 2"]
+    OP["1. OPERATOR (human)<br/>final authority<br/>approves plans, risky merges, brain decisions<br/>stops, cancels, redirects any task<br/>Client's intermediary in phase 2"]
 
     subgraph L2["2. FACTORY CONTROL (code)"]
-        RU["Factory rules<br/>hooks, branch protection, risk-gate,<br/>security.md, budgets, limits"]
+        RU["Factory rules<br/>hooks, risk-gate merge gate,<br/>security.md, budgets, limits"]
         OR["Orchestrator<br/>runs the sequence, retries, limits,<br/>state, concurrency<br/>only thing that starts machines"]
     end
 
@@ -47,10 +47,10 @@ flowchart TD
 
 | Level | Role | Kind | Main functions | Cannot |
 |---|---|---|---|---|
-| 1 | **Operator** | Human | Final say on everything. Approves plans that need a human, medium- and high-risk PRs, and brain decisions. Relays between the Client and the factory in phase 2. | |
-| 2 | **Factory rules** | Code and config | Hooks, branch protection, `risk-gate`, `brain/security.md`, budgets, and loop limits. Hold even if every agent is wrong. | Be changed by any agent |
+| 1 | **Operator** | Human | Final say on everything. Approves plans that need a human, medium- and high-risk merges, and brain decisions. Relays between the Client and the factory in phase 2. | |
+| 2 | **Factory rules** | Code and config | Hooks, the `risk-gate` merge gate (plus branch protection once a product is on GitHub), `brain/security.md`, budgets, and loop limits. Hold even if every agent is wrong. | Be changed by any agent |
 | 2 | **Orchestrator** | Code | Moves each task through the machines, enforces limits and budgets, keeps state, and is the only component that starts agents. | Make product decisions |
-| 3 | **Product Supervisor** | Agent, Fable 5.2 | Owns one product: analyzes requirements, writes the questionnaire and the spec, sets scope, priorities, acceptance criteria, and increments. Answers in-scope questions from execution agents and decides whether out-of-scope findings become new tasks. | Write code, approve or merge PRs, lower risk, approve its own plan when a human is required, override levels 1 and 2 |
+| 3 | **Product Supervisor** | Agent, Fable 5.2 | Owns one product: analyzes requirements, writes the questionnaire and the spec, sets scope, priorities, acceptance criteria, and increments. Answers in-scope questions from execution agents and decides whether out-of-scope findings become new tasks. | Write code, approve or merge changes, lower risk, approve its own plan when a human is required, override levels 1 and 2 |
 | 4 | **Builder** | Agent, Opus 5.5 | Implements the spec with TDD on the task branch. | Push to `main`, change scope, edit `brain/` |
 | 4 | **Reviewers** | Agents | Review security, UX, UI, and code with clean context against the spec and the brain. | Edit code, see the builder's conversation |
 | 4 | **Approver** | Agent, Opus 5.5 | Consolidates the four reviews into approve or changes requested. | Merge, override the risk classifier |
@@ -65,7 +65,7 @@ The intake questionnaire exists in every phase. The Product Supervisor always wr
 
 | Phase | Who answers | Version they see | How it arrives |
 |---|---|---|---|
-| 1. Personal tool | Operator | Internal, with the source of each point | Comment on the task's issue |
+| 1. Personal tool | Operator | Internal, with the source of each point | In the terminal (`factory answer`) or a Markdown file |
 | 2. Services | Client, through the Operator | The Operator sees the internal version; the Client gets the client version, with no sources | The Operator forwards it through their own channel (email, WhatsApp, or a call) and enters the answers |
 | 3. Self-service | User, directly | Client version only, with no sources | Form in the platform, with options and a free-text field |
 
@@ -102,7 +102,8 @@ sequenceDiagram
     V-->>O: Approved
     O->>K: Classify risk
     K-->>O: Low: auto-merge / Medium-High: human
-    O-->>R: PR for approval (medium or high risk)
+    O-->>R: Review request (medium or high risk)
+    R->>O: factory approve (phase 2+: PR approval)
 ```
 
 ## Escalation paths
@@ -115,7 +116,7 @@ sequenceDiagram
 | CI fails 3 times, or 3 review rounds without approval | Operator | Task goes to `blocked` with the last error or findings |
 | Budget or time limit reached | Operator | The orchestrator stops the current machine; task `blocked` |
 | A hook blocks an action | Orchestrator, then Operator | The step fails; repeated blocks put the task in `blocked` |
-| Medium or high risk | Operator | PR waits for human approval; `risk-gate` enforces it |
+| Medium or high risk | Operator | The merge waits for `factory approve` (a PR approval in phase 2+); `risk-gate` enforces it |
 | Questionnaire unanswered for 14 days | Operator | Task goes to `blocked` |
 | The Supervisor's request is refused by the model | Orchestrator | Automatic fallback to Opus 5.5 |
 

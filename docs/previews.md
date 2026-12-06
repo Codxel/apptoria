@@ -47,7 +47,7 @@ flowchart LR
 
 - **Actually usable:** sample data loaded (fictional products, orders, customers) and test users with the plan's roles, so it can be explored without setting anything up.
 - **Fake data only:** never real client data or production secrets.
-- **Protected:** password or private-link access.
+- **Protected:** local only in phase 1; password or private-link access once hosted (phase 2+).
 - **Temporary:** deleted when the task merges or after 14 days.
 - **Labeled:** a visible "Preview, not the final version" banner with the task ID and date.
 
@@ -55,8 +55,8 @@ flowchart LR
 
 | Phase | How |
 |---|---|
-| 1 (personal tool) | The app hosting provider's preview deployments from the task's branch. With the proposed stack (`brain/decisions/0004`): Vercel Preview Deployments + a Supabase database branch with sample data. |
-| 2 (clients) | Same. The URL and the "what to test" note go to the Operator, who decides whether and when to share them with the Client and enters the Client's feedback in the task. |
+| 1 (personal tool) | Local: the orchestrator starts the app from the task's worktree on a free port (for example `http://localhost:4317`) with a local database seeded with sample data, and stops it when the task merges. `factory preview T-NNNN` opens it. Nothing is deployed to the internet. |
+| 2 (clients) | Hosted preview deployments (provider decided in phase 2, behind the `PreviewHost` interface). The URL and the "what to test" note go to the Operator, who decides whether and when to share them with the Client and enters the Client's feedback in the task. |
 | 3 (self-service) | The preview is shown inside the platform, next to the chat with the User, who comments directly. |
 
 The publishing machine is code (`preview-publisher`), not an agent. The "what to test" note is written by Sonnet 5.5 from the increment and its acceptance criteria.

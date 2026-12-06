@@ -1,6 +1,6 @@
 # 0008. Optional previews during development
 
-- Status: accepted
+- Status: accepted (local previews in phase 1, per 0013)
 - Date: 2026-12-06
 - Author: Operator
 - Scope: factory

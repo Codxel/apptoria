@@ -1,10 +1,10 @@
 # ApptorIA
 
-An autonomous software factory. A natural-language task, a GitHub issue, or a production error goes in; a change comes out that is specified, built with TDD, reviewed by independent agents, and merged, or a PR waiting for human approval if the change is risky.
+An autonomous software factory. A natural-language task goes in (GitHub issues and production errors join in phase 2); a change comes out that is specified, built with TDD, reviewed by independent agents, and merged, or a PR waiting for human approval if the change is risky.
 
 Roadmap:
 
-1. **Personal development tool** (now).
+1. **Personal development tool** (now): runs locally on the Operator's machine; products are local projects published to GitHub at will.
 2. **Services and software sales:** turnkey custom apps for commerce and logistics, in Spanish and English, with the Operator as the Client's intermediary.
 3. **Self-service:** the User describes their app and receives it.
 

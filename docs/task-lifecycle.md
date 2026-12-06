@@ -8,12 +8,12 @@ Everything that enters the factory becomes a `Task`. It is the only format the m
 type Task = {
   id: string;               // "T-0042"
   tenantId: string;         // "codxel" in phase 1; a client in phase 2+
-  projectId: string;        // target repo, e.g. "codxel/inventory-demo"
+  projectId: string;        // target product, e.g. "inventory-demo" (a local repo in phase 1)
   source: "manual" | "github_issue" | "sentry" | "brain" | "preview_feedback";
   kind: "feature" | "bugfix" | "chore" | "new_project" | "brain";
   title: string;
   description: string;      // clean text, in the original language
-  attachments: string[];    // URLs of traces, screenshots, issues
+  attachments: string[];    // paths or URLs of traces, screenshots, issues
   priority: "low" | "normal" | "urgent";
   requestedBy: string;      // who asked for it (for audit and permissions)
   budgetUsd: number;        // spend cap for the whole task
@@ -47,7 +47,7 @@ stateDiagram-v2
     approving --> risk: approved
     risk --> automerge: low risk
     risk --> human_review: medium or high risk
-    human_review --> merged: Operator approves the PR
+    human_review --> merged: Operator approves (factory approve)
     human_review --> building: Operator requests changes
     automerge --> merged: green checks
     merged --> learning: brain writer
@@ -60,7 +60,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-In phase 1 each state is a label on the task's issue (`factory:building`, `factory:blocked`, ...), so the GitHub project board shows the factory in real time with no dashboard to build.
+In phase 1 each state is a row in the local SQLite database, and `factory status` shows every task and its state in the terminal. In phase 2 the same states live in Postgres and feed a web dashboard.
 
 Notes:
 
@@ -77,7 +77,7 @@ By rule (code, not model):
 - The task comes from someone other than the Operator (phase 3, self-service).
 - The analysis ended with unanswered assumptions on medium- or high-risk points.
 
-In all other cases the spec is posted as a comment on the issue and the build continues without waiting.
+In all other cases the spec is saved with the task and shown in `factory status`, and the build continues without waiting.
 
 ## Risk classification
 
@@ -93,13 +93,15 @@ The final level is the **maximum** of the rules and the model. The model can rai
 | Infrastructure, CI/CD, environment variables | Public API changes (routes, contracts) |
 | `brain/decisions/`, `brain/security.md` | Any other backend file |
 | Deletion of code or test files | |
-| Files marked critical in `CODEOWNERS` | |
+| Files listed as critical in the product brain | |
 
 A change to copy, styles, or UI components only, with green tests and no new dependencies, is low risk: it merges on its own, like the green button example in the video.
 
 **Model (Opus 5.5):** reads the spec and the diff and answers `low | medium | high` with reasons in JSON. It catches what paths miss, for example a new SQL query inside a component.
 
-**Enforcement:** the `risk-gate` action posts the result as a required check on the PR. With low risk it passes and enables auto-merge. With medium or high, the check passes only once the Operator approves. Branch protection on `main` requires the check, so no agent can bypass it.
+**Enforcement (phase 1, local):** only the orchestrator merges into a product's local `main`, and it does so only if `risk.json` is low or the Operator ran `factory approve T-NNNN`. Agents cannot merge or push (hooks block it), and a git `pre-merge-commit` hook in each product repo refuses merges that lack a valid gate record. To review, the Operator runs `factory review T-NNNN` (summary, diff, reviews, and risk reasons) and then `factory approve` or `factory reject` with comments.
+
+**Enforcement (phase 2+, on GitHub):** the same result is posted as the required `risk-gate` check on the PR, and branch protection plus CODEOWNERS require the Operator's approval for medium or high risk.
 
 ## Loops and limits
 
@@ -108,13 +110,13 @@ A change to copy, styles, or UI components only, with green tests and no new dep
 | Builder vs. CI | 3 attempts | `blocked`, with the last error |
 | Builder vs. approver | 3 rounds | `blocked`, with the pending findings |
 | Task budget | `budgetUsd` (default $10 in phase 1) | The current machine stops and the task goes to `blocked` |
-| Total duration | 5 h (the Actions limit is 6 h) | `blocked` |
+| Total duration | 5 h by default (configurable) | `blocked` |
 
-A blocked task is never silently dropped: it leaves a comment on its issue saying what happened and what it needs.
+A blocked task is never silently dropped: it stays in `factory status` with what happened and what it needs, and the terminal notifies the Operator.
 
 ## Audit log
 
-Every machine writes to `runs/<task-id>/`:
+Every machine writes to `runs/<task-id>/`, in the factory's local data folder (`~/.apptoria/runs/`) in phase 1, never inside the product repo:
 
 ```
 runs/T-0042/
@@ -133,4 +135,4 @@ runs/T-0042/
 
 `meta.json` stores model, prompt version, input and output tokens, cached tokens, cost in USD, duration, and result. With this we can answer "why was this done" and "how much did it cost" for any task.
 
-In phase 1 the folder is uploaded as a GitHub Actions artifact and linked from the issue; the cost summary is posted as a comment. In phase 2 the events go to Postgres for the dashboard.
+In phase 1 the folder stays on the Operator's machine and is included in `factory backup`; `factory cost T-NNNN` prints the cost summary. In phase 2 the events go to Postgres for the dashboard.

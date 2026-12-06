@@ -8,7 +8,7 @@
 - Before building: requirements analysis, a questionnaire if anything is ambiguous, and a plan with the source of each decision (cite the brain when used, in the internal plan only).
 - Optional previews per usable increment, from the task's branch.
 - Agent output is always JSON validated with a zod schema.
-- Phase 1 runs on GitHub Actions; state in issues and labels; audit in `runs/<task-id>/`.
-- `main` is protected: requires the `risk-gate` check; medium or high risk requires Operator approval.
+- Phase 1 runs locally on the Operator's machine (decision 0013): state in SQLite, products as local repos published to GitHub at will with `factory publish`, audit in `~/.apptoria/runs/<task-id>/`, daily `factory backup`. The orchestrator is container-ready for phase 2.
+- Only the orchestrator merges into a product's `main`, through the `risk-gate` merge gate; medium or high risk requires `factory approve` from the Operator (PR approval once on GitHub).
 
 Full document: [docs/architecture.md](../docs/architecture.md).

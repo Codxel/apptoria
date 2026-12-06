@@ -1,8 +1,8 @@
 # Build plan for the minimum version (step 3)
 
-Goal of step 3: a working repo where a task written in natural language produces a spec, a branch, tests, automated review, and a PR that is either ready for approval or merged automatically if it's low risk.
+Goal of step 3: a working repo where a task written in natural language produces a spec, a branch in a local product repo, tests, automated review, and a change that is either waiting for the Operator's approval or merged into the product's local `main` automatically if it's low risk.
 
-Each milestone ends with something usable and is built through small PRs. From milestone 3 on, the factory is used to build itself.
+Each milestone ends with something usable. The factory's own code is built through small PRs on GitHub; from milestone 3 on, the factory is used to build itself.
 
 ## Repo structure when done
 
@@ -17,10 +17,11 @@ apptoria/
     hooks/                  Agent SDK security hooks
     brain-mcp/              MCP server with brain_search and brain_read
     cli/                    The `factory` command
+    adapters/               Interface implementations: sqlite, local-runner, terminal-notifier,
+                            local-preview, local-git (phase 1); postgres, github, etc. later
   .github/workflows/
-    factory-task.yml        Runs a task end to end
-    risk-gate.yml           Required check on every PR
-    intake.yml              New issues and Sentry webhooks into tasks
+    ci.yml                  Lint, types, and tests for the factory's own code
+  Dockerfile                Container image of the orchestrator (ready for phase 2)
   factory.config.ts         Models, budgets, and limits per machine
 ```
 
@@ -33,10 +34,11 @@ Every milestone closes with a mandatory review: does what we built force a redes
 - TypeScript monorepo with pnpm, lint, types, and tests (Vitest).
 - `packages/core`: types and schemas for `Task`, `Spec`, `Review`, `Verdict`, `Risk`.
 - `factory.config.ts` with the models from the architecture table, including Fable 5.2 for the Supervisor with a refusal fallback to Opus 5.5.
-- Claude Console API key with a spend limit, stored as a repo secret.
-- Branch protection on `main`.
+- Claude Console API key with a spend limit, stored in the local environment or keychain.
+- `TaskQueue` and `TaskStore` interfaces with the SQLite adapter; configuration only through environment variables.
+- Branch protection on the factory repo's `main`.
 
-**Done when:** CI is green on an empty PR and the protection check is active.
+**Done when:** CI is green on an empty PR, `factory status` runs against an empty database, and the orchestrator image builds.
 
 ### Milestone 1. Analysis, questionnaire, and builder running locally (4 to 6 days)
 
@@ -61,38 +63,37 @@ Every milestone closes with a mandatory review: does what we built force a redes
 
 **Done when:** a task with a deliberately planted security flaw is rejected by the reviewer and fixed by the builder.
 
-### Milestone 3. In the cloud with GitHub (3 to 4 days)
+### Milestone 3. Background runner and parallel tasks (3 to 4 days)
 
-- `factory-task.yml`: an issue labeled `factory` triggers the full task in Actions.
-- States as labels on the issue; spec and cost summary as comments.
-- Questionnaire as a comment on the issue; answers (`Q1: ...`) resume the task.
-- The builder opens the PR when done.
-- Several issues run in parallel.
+- A local background process that picks up queued tasks and runs up to 3 in parallel, each in its own worktree.
+- `factory status`, `factory answer`, `factory review`, `factory approve`, `factory reject`, `factory cost`.
+- Tasks survive a restart: state in SQLite, resumable from the last completed step.
+- `factory backup` (daily and on demand) and `factory publish <project>` (optional push to GitHub).
 
-**Done when:** you create three issues from your phone and get three PRs without touching your computer.
+**Done when:** you queue three tasks for two local products, close the terminal, come back, and find them finished or waiting for you, with nothing on GitHub until you run `factory publish`.
 
 ### Milestone 4. Risk and auto-merge (2 to 3 days)
 
 - `risk-rules.ts` + Opus 5.5 classifier, with the result as the `risk-gate` check.
-- GitHub auto-merge for low risk; assignment and notification to the Operator for medium or high.
+- Local merge gate: automatic merge into the product's local `main` for low risk; `factory review` and `factory approve` for medium or high, plus the `pre-merge-commit` hook in every product repo.
 - Classifier tests against a set of sample diffs (anything touching migrations, auth, or payments must be marked high).
 
-**Done when:** a copy change merges on its own and a schema change waits for your approval.
+**Done when:** a copy change merges on its own into local `main` and a schema change waits for `factory approve`.
 
-### Milestone 5. Automatic intake and learning (2 to 3 days)
+### Milestone 5. Learning and templates (2 to 3 days)
 
-- Sentry webhook into `intake.yml` (new errors become deduplicated `bugfix` tasks).
 - Brain writer after every merge.
-- Brain templates for a new commerce and logistics project.
+- Brain templates for a new commerce and logistics project (`factory new <project>`).
+- `IntakeChannel` interface ready for GitHub issues and Sentry (implemented in phase 2, when products reach production).
 
-**Done when:** an error thrown on purpose in the demo app produces a PR with the fix.
+**Done when:** a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.
 
 ### Milestone 6. Previews (2 to 3 days)
 
 - `PreviewConfig` in the project brain and per task (`off`, `per_milestone`, `every_n_tasks`, `daily`, `on_demand`).
-- `preview-publisher`: preview deployment from the task's branch with sample data, protected and with a visible banner.
+- `preview-publisher`: local preview on `localhost` from the task's worktree, with sample data and a visible banner.
 - "What to test" note, and feedback that returns to the task as "keep refining".
-- Tested with the demo app; fine-tuned with real clients in step 4, once hosting is chosen.
+- Hosted previews for Clients come in phase 2, behind the same `PreviewHost` interface.
 
 **Done when:** a three-increment task with `per_milestone` publishes three usable URLs and a comment on the second one reaches the analysis.
 
@@ -112,7 +113,8 @@ Total estimate: 4 to 5 weeks of work, with Claude building and the Operator revi
 
 ## Out of scope for step 3
 
-- Web dashboard, Postgres, and multi-tenant (phase 2).
+- Web dashboard, Postgres, multi-tenant, and running the orchestrator in the cloud (phase 2).
+- GitHub issue and Sentry intake, hosting for Client apps, and a notification channel (phase 2+).
 - Voice, Slack, or WhatsApp intake.
 - A reviewer from another model family (the adapter is ready).
-- Deploying Client apps; settled in step 4 with the first real app.
+- Deploying Client apps (phase 2+).

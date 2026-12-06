@@ -7,7 +7,7 @@ If the factory forgets context, every task starts from scratch. The example from
 ## Requirements
 
 1. **Auditable:** we know who wrote each entry, when, and why. That is why it lives in git.
-2. **Human-readable:** the Operator can read it and correct it in a PR.
+2. **Human-readable:** the Operator can read it and correct it directly or through a reviewed change.
 3. **Cheap to query:** an agent doesn't load the whole brain; it loads what's relevant to its task.
 4. **Hard to corrupt:** agents cannot delete or rewrite decisions; they can only propose new entries that supersede them.
 5. **Layered:** what applies to the whole factory, to a client, and to a project is stored separately.
@@ -70,7 +70,7 @@ Decisions are never deleted. If they change, a new one is written that marks the
 - **Product Supervisor:** proposes entries for its product (`product.md`, glossary terms, product decisions) when a task or an answer settles something durable.
 - **Humans:** the Operator edits the brain directly or asks the factory to "record that..." (a task of kind `brain`).
 - **Questionnaire answers:** answers that apply beyond one task (for example, "drivers only see their own orders") are proposed as brain entries so they aren't asked again.
-- **Factory:** after each merge, the brain writer (Sonnet 5.5) compares the spec, the diff, and the PR conversation, and proposes only what's new: a decision, a convention, or a lesson. It proposes it in a small PR to `brain/`.
+- **Factory:** after each merge, the brain writer (Sonnet 5.5) compares the spec, the diff, and the review history, and proposes only what's new: a decision, a convention, or a lesson. It proposes it as a small change to `brain/` on its own branch, through the same merge gate.
   - Lessons and glossary: low risk, merged automatically.
   - Decisions and changes to `architecture.md` or `security.md`: high risk by rule, always approved by the Operator.
 - **Protection hook:** no agent except the brain writer can modify `brain/`. A builder that tries to edit it is blocked by the hook.

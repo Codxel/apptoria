@@ -1,6 +1,6 @@
 # 0005. Final risk is the maximum of rules and model
 
-- Status: accepted
+- Status: accepted (enforcement in phase 1 amended by 0013)
 - Date: 2026-12-05
 - Author: Operator (plan step 2)
 - Scope: factory

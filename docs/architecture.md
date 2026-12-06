@@ -4,7 +4,7 @@ Version 0.2, December 6, 2026. Status: proposal for Operator review.
 
 ## 1. What it is and what problem it solves
 
-ApptorIA is an autonomous software factory. Work enters through a single entry point (a natural-language task, a GitHub issue, or a production error), moves through a chain of machines (code steps, AI agents, and human approvals), and comes out as a tested, reviewed, and deployed change. The goal is for the founder to stop being the bottleneck: they only step in when a change is risky enough to deserve it.
+ApptorIA is an autonomous software factory. Work enters through a single entry point (a natural-language task; GitHub issues and production errors join in phase 2), moves through a chain of machines (code steps, AI agents, and human approvals), and comes out as a tested, reviewed, and deployed change. The goal is for the founder to stop being the bottleneck: they only step in when a change is risky enough to deserve it.
 
 The whole architecture rests on two conditions every factory must meet:
 
@@ -20,9 +20,10 @@ And on a third piece that makes it work over time: the **brain**, the persistent
 | The orchestrator is code, agents are steps | Sequencing, retries, limits, and risk rules live in TypeScript. Agents decide *how* to do a step, never *which step comes next*. |
 | Every agent has a contract | Defined input, JSON output validated against a schema, a success criterion, and a maximum budget. Invalid output is a failed step, not text to be interpreted. |
 | Clean context for review | Reviewers never see the builder's conversation. They only see the spec, the diff, the brain, and test results, so they don't inherit its biases. |
-| Critical rules are enforced in code | Agent SDK hooks, GitHub branch protection, and a required check (`risk-gate`) block what an agent must not do, even if the agent "wants" to. |
+| Critical rules are enforced in code | Agent SDK hooks and the orchestrator's merge gate (`risk-gate`) block what an agent must not do, even if the agent "wants" to. Once a product lives on GitHub (phase 2+), branch protection adds a second lock. |
 | Ask before building | Ambiguity is cleared up with a questionnaire before the expensive work starts. Anything resolved with the brain is stated explicitly in the internal plan; sources are never shown to Clients or phase 3 Users. |
 | Show usable progress | Optional previews during the build, at a frequency the requester chooses. |
+| Local first in phase 1 | The factory's code lives on GitHub, but in phase 1 it runs on the Operator's machine, and products are local projects that the Operator pushes to GitHub whenever they choose. |
 | One task, one branch, one worktree | Tasks run in parallel without stepping on each other. Each has its own ID, its own `factory/<id>` branch, and its own log. |
 | Design for all 3 phases, build incrementally | Every piece is designed with all three phases in mind (personal tool, services with the Operator as intermediary, self-service), but only what the current phase needs gets built. No decision may close the door on a later phase. See section 8.1. |
 
@@ -31,13 +32,13 @@ And on a third piece that makes it work over time: the **brain**, the persistent
 ```mermaid
 flowchart TD
     subgraph Intake["1. Single intake"]
-        A1[Natural-language task<br/>CLI, chat, voice]
-        A2[GitHub issue]
-        A3[Production error<br/>Sentry]
+        A1[Natural-language task<br/>factory CLI]
+        A2[GitHub issue<br/>phase 2+]
+        A3[Production error<br/>Sentry, phase 2+]
     end
 
-    A1 & A2 & A3 --> N["Normalizer (code + Haiku 5.5)<br/>creates a Task with id, kind, and target repo"]
-    N --> Q[(Task queue<br/>Phase 1: labeled issues<br/>Phase 2+: Postgres)]
+    A1 & A2 & A3 --> N["Normalizer (code + Haiku 5.5)<br/>creates a Task with id, kind, and target project"]
+    N --> Q[(Task queue<br/>Phase 1: local SQLite<br/>Phase 2+: Postgres)]
 
     Q --> S["Product Supervisor (Fable 5.2)<br/>analyze mode, then plan mode<br/>consults brain and standards"]
     B[(Brain<br/>decisions, architecture,<br/>conventions, persona)] -.consults.-> S
@@ -59,7 +60,7 @@ flowchart TD
     CI -- fails --> BU
 
     CI -- "passes, usable increment" --> PVQ{Preview due?}
-    PVQ -- yes --> PV["Preview<br/>URL from the branch + what to test"]
+    PVQ -- yes --> PV["Preview<br/>local URL from the task worktree + what to test"]
     PV -.feedback.-> S
     PVQ & PV --> BU2[Next increment or done]
     BU2 -- increments left --> BU
@@ -74,12 +75,12 @@ flowchart TD
     AP -- "changes requested<br/>(max 3 rounds)" --> BU
     AP -- approved --> RC["Risk classifier<br/>code rules + Opus 5.5<br/>highest level wins"]
 
-    RC -- low --> AM["PR with auto-merge<br/>after green checks"]
-    RC -- "medium / high" --> HP["PR assigned to the Operator<br/>notification with summary"]
-    HP --> M[Merge to main]
+    RC -- low --> AM["Auto-merge into the project's<br/>local main after green checks"]
+    RC -- "medium / high" --> HP["Review request to the Operator<br/>factory review T-NNNN"]
+    HP -- approves --> M[Merge into local main]
     AM --> M
-    M --> D["Deploy (project CI/CD)"]
-    D --> BW["Brain writer (Sonnet 5.5)<br/>records new decisions"]
+    M --> D["Phase 1: Operator pushes to GitHub at will<br/>Phase 2+: PR and deploy"]
+    M --> BW["Brain writer (Sonnet 5.5)<br/>records new decisions"]
     BW --> B
 
     AP -- "3 rounds without approval" --> ESC[Escalate to human<br/>task blocked]
@@ -93,20 +94,20 @@ There are three kinds of step, as in the video: **code** (deterministic), **agen
 
 | # | Machine | Kind | Model | Input | Output (validated) | Success criterion |
 |---|---|---|---|---|---|---|
-| 1 | Normalizer | Code + agent | Haiku 5.5 | Text, issue, or Sentry event | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
+| 1 | Normalizer | Code + agent | Haiku 5.5 | CLI text (phase 1); issue or Sentry event (phase 2+) | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
 | 2 | Product Supervisor | Agent | Fable 5.2 | `Task` + brain + standards + repo code (read-only) + previous answers and feedback | **Analyze mode:** `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json`. **Plan mode:** `spec.md` with goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table, which the Client never sees | No point without a source; only asks what changes what gets built; every criterion is checkable by a test or a screenshot; does not contradict the brain. See [intake-questionnaire.md](intake-questionnaire.md) and section 4.2 |
 | 2b | Requester answers | Human | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
 | 3 | Builder | Agent | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
 | 4 | Verification | Code | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
-| 4b | Preview publisher (optional) | Code + agent | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Protected URL, `what-to-test.md` | Sample data, no real data, deployed from the branch and never from `main`. See [previews.md](previews.md) |
+| 4b | Preview publisher (optional) | Code + agent | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Local URL (phase 1) or protected URL (phase 2+), `what-to-test.md` | Sample data, no real data, served from the task worktree and never from `main`. See [previews.md](previews.md) |
 | 5a | Security reviewer | Agent | Opus 5.5 (optionally another family) | Diff + spec + brain (security section) | `review.json` with findings (severity, file, line, suggested fix) | No open critical or high findings |
 | 5b | UX reviewer | Agent | Sonnet 5.5 | Spec + described flow + screenshots + client persona from the brain | `review.json` | Flow is understandable for the persona, minimal steps, copy in the right language |
 | 5c | UI reviewer | Agent | Opus 5.5 (vision) | Playwright screenshots on mobile and desktop + visual guide from the brain | `review.json` | Visual consistency, basic accessibility, nothing broken on screen |
 | 5d | Code reviewer | Agent | Sonnet 5.5 | Diff + brain conventions | `review.json` | Follows architecture and conventions, no obvious duplication |
 | 6 | Approver | Agent | Opus 5.5 | The four `review.json` + `ci-report.json` + spec | `verdict.json`: `approve` or `changes_requested` with a prioritized list | Decides based on the findings, not on its own opinion of the code |
 | 7 | Risk classifier | Code + agent | Rules + Opus 5.5 | Diff, touched paths, spec | `risk.json`: `low`, `medium`, or `high` with reasons | Final level is the maximum of rules and model; the model can never lower what the rules raise |
-| 8 | Merge and deploy | Code / human | None | PR | Merge and deploy | Green checks; human approval if risk is not low |
-| 9 | Brain writer | Agent | Sonnet 5.5 | Spec, merged diff, PR decisions | Small PR to `brain/` (or a direct entry for a low-risk note) | Records only new decisions; never rewrites history |
+| 8 | Merge | Code / human | None | Task branch + `risk.json` | Merge into the project's local `main` (phase 1) or a PR (phase 2+) | Green checks; Operator approval if risk is not low |
+| 9 | Brain writer | Agent | Sonnet 5.5 | Spec, merged diff, review history | A brain change on its own branch, merged through the same gate (or a direct entry for a low-risk note) | Records only new decisions; never rewrites history |
 
 ### 4.1 Why these models
 
@@ -142,7 +143,7 @@ The Supervisor is the agent that owns each product in the factory. There is one 
 **What the Supervisor cannot do:**
 
 - Override the Operator, the orchestrator's sequence, or any factory rule (hooks, branch protection, `risk-gate`, `security.md`).
-- Approve its own plan when the rules require human approval, approve or merge PRs, or lower a risk level.
+- Approve its own plan when the rules require human approval, approve or merge changes, or lower a risk level.
 - Write code or edit the repo; its tools are read-only.
 
 ### 4.3 Authority and where the orchestrator lives
@@ -153,8 +154,8 @@ Order of authority, from highest to lowest. A lower level can never override a h
 
 | Level | Who | What it controls |
 |---|---|---|
-| 1 | **Operator** (human) | Everything: approves plans, risky PRs, and brain decisions; can stop, cancel, or redirect any task |
-| 2 | **Factory rules** (code and configuration) | Hooks, branch protection, the `risk-gate` check, `brain/security.md`, budgets and limits. They hold even if every agent is wrong |
+| 1 | **Operator** (human) | Everything: approves plans, risky merges, and brain decisions; can stop, cancel, or redirect any task |
+| 2 | **Factory rules** (code and configuration) | Hooks, the `risk-gate` merge gate (plus branch protection once on GitHub), `brain/security.md`, budgets and limits. They hold even if every agent is wrong |
 | 2 | **Orchestrator** (code) | The sequence of machines, retries, loop limits, concurrency, and state transitions. It enforces the rules and is the only thing that starts machines |
 | 3 | **Product Supervisor** (Fable 5.2) | The product: scope, priorities, acceptance criteria, and in-scope answers for the other agents |
 | 4 | Other agents | Builder, reviewers, approver, risk classifier, brain writer: each one solves its step under the Supervisor's spec and the rules above |
@@ -163,7 +164,7 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 
 | Phase | Where the orchestrator runs |
 |---|---|
-| 1 | Inside the GitHub Actions workflow of each task (`factory-task.yml`), plus the `factory` CLI on the Operator's machine for local runs. Task state lives in issue labels, so a run can stop and resume (for example while waiting for questionnaire answers) |
+| 1 | On the Operator's machine: the `factory` CLI starts a local background process that runs tasks in parallel. Task state lives in a local SQLite database, so a task can stop and resume (for example while waiting for questionnaire answers or after a restart) |
 | 2 | A long-running service (container worker) that reads the task queue in Postgres and starts machines, using the same code behind the `Runner` and `TaskQueue` interfaces |
 | 3 | The same service, scaled horizontally, with per-tenant quotas |
 
@@ -171,48 +172,52 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 
 | Layer | Choice | Why |
 |---|---|---|
-| Orchestrator language | TypeScript (Node 22+) | Same language as the web apps we sell, first-class official SDK, types for the contracts. |
+| Orchestrator language | TypeScript (Node 22+) | Same language as the web apps we build, first-class official SDK, types for the contracts. |
 | Agent engine | [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) (`@anthropic-ai/claude-agent-sdk`) | Claude Code as a library: file and bash tools, subagents, hooks, permissions, sessions, skills, and MCP out of the box. Building this by hand would take months. |
-| Non-negotiable rules | Agent SDK hooks with `onFailure: "block"` | Block dangerous commands (`git push` to `main`, deleting migrations, reading secrets) even if the agent tries, and fail closed if the hook itself fails. |
-| Phase 1 execution | GitHub Actions (one workflow run per task) | Zero servers, natural parallelism, logs kept by GitHub, managed secrets. The target repo already lives there. |
-| Phase 2+ execution | Container workers (Fly.io or Railway) or Anthropic [Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview) | Once there are Clients: long tasks without the 6-hour Actions limit, per-client isolation, own queue. Decided when we get there, with cost data. |
-| Phase 1 queue and state | GitHub issues and labels (`factory:queued`, `factory:building`, ...) | State is visible in GitHub without building a dashboard. |
+| Non-negotiable rules | Agent SDK hooks with `onFailure: "block"` | Block dangerous commands (merging or pushing, deleting migrations, reading secrets) even if the agent tries, and fail closed if the hook itself fails. |
+| Factory code | GitHub repo `codxel/apptoria` | Versioned and reviewed through PRs. The Operator clones it and runs it locally. |
+| Phase 1 execution | Local: the `factory` CLI and a background process on the Operator's machine | No servers and no hosting cost. Parallel tasks run as local processes, each in its own git worktree. The orchestrator is container-ready from day one (a `Dockerfile`, configuration only through environment variables, no hard-coded local paths), so moving to phase 2 means running the same image in the cloud and switching SQLite for Postgres. |
+| Phase 2+ execution | Container workers (Fly.io or Railway) or Anthropic [Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview) | Once there are Clients: per-client isolation, always-on queue. Decided in phase 2, with cost data. |
+| Phase 1 queue and state | SQLite in the factory's data folder (`~/.apptoria/factory.db`) | One file, no server, same tables as the future Postgres schema. `factory status` shows the board. |
 | Phase 2+ queue and state | Postgres (Neon or Supabase) | Multi-tenant, cost queries, web dashboard. |
-| Brain | Versioned Markdown in the repo's `brain/` + search index | Auditable with git, readable by humans and agents, reviewable in PRs. See [brain.md](brain.md). |
+| Products (phase 1) | Local git repositories in the Operator's workspace (`~/apptoria-projects/<project>`) | Each product has its own repo and `brain/`. Publishing is optional: `factory publish <project>` creates or updates its GitHub repo whenever the Operator chooses, and nothing is created on GitHub automatically. The same risk gate applies before and after publishing. |
+| Brain | Versioned Markdown in each repo's `brain/` + search index | Auditable with git, readable by humans and agents. See [brain.md](brain.md). |
 | UI testing | Playwright (mobile and desktop screenshots) | Feeds the UI reviewer real evidence, not guesses. |
-| Error intake | Sentry webhook to the normalizer | Production errors come in on their own, as in the video. |
-| Notifications | GitHub comments and, later, Slack, Telegram, or WhatsApp | GitHub already notifies by email and mobile app with nothing to build. |
-| Audit | `runs/<task-id>/` as an Actions artifact + JSON events (phase 1); `events` table in Postgres (phase 2+) | Every step records input, output, model, tokens, cost, and duration. |
-| Default stack for Client apps | Next.js + TypeScript + Postgres (Supabase) + Tailwind, deployed on Vercel | A single stack for the commerce and logistics niche (inventory, orders, deliveries, reports) lets the brain and templates be reused. Recorded as a proposed decision in the brain. |
+| Error intake | Sentry webhook to the normalizer (phase 2+) | Products only reach production in phase 2, so error intake starts there. |
+| Notifications | Terminal output and `factory status` in phase 1; channel deferred to phase 2+ | Behind the `Notifier` interface, so adding Slack, Telegram, WhatsApp, or email later changes no machine. |
+| Audit | `runs/<task-id>/` in the factory's local data folder + JSON events (phase 1); `events` table in Postgres (phase 2+) | Every step records input, output, model, tokens, cost, and duration. |
+| Default stack for Client apps | Next.js + TypeScript + Postgres + Tailwind | A single stack for the commerce and logistics niche (inventory, orders, deliveries, reports) lets the brain and templates be reused. Hosting is deferred to phase 2+. Recorded as a proposed decision in the brain. |
 
-Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console. Create one with a monthly spend limit.
+Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console, stored in the Operator's local environment or keychain, never in a repo. Create it with a monthly spend limit.
 
 ## 6. Parallelism and isolation
 
-- Each task has a short ID (`T-0042`) and a `factory/T-0042-description` branch.
-- In phase 1 each task is an independent GitHub Actions run, so ten tasks are ten runners in parallel. A per-task concurrency group prevents two runs of the same task.
-- The builder works in its own worktree and never touches `main`.
+- Each task has a short ID (`T-0042`) and a `factory/T-0042-description` branch in its product's local repo.
+- In phase 1 each task runs as a separate local process with its own git worktree. A lock per task prevents two runs of the same task.
+- The builder works in its own worktree and never touches `main`. Only the orchestrator merges.
 - Conflicts: if `main` moves ahead, the builder rebases before requesting review. If two tasks touch the same files, the second waits until the first is merged (the orchestrator detects this by comparing the paths in each spec's plan).
-- Configurable limit on concurrent tasks (default 5) to control spend.
+- Configurable limit on concurrent tasks (default 3 in phase 1, to fit a single machine and control spend).
 
 ## 7. Security and cost control
 
-- **Agent permissions:** a per-machine tool allowlist. Reviewers are read-only. The builder writes in its worktree and runs commands from an allowlist.
-- **Mandatory hooks:** block `git push` to `main`, `--force`, access to `.env` and credential folders, disallowed network commands, and changes to `brain/decisions/` by anything other than the brain writer.
-- **GitHub branch protection:** `main` requires the `risk-gate` check and, for medium or high risk, the Operator's review (CODEOWNERS). This holds even if all of the factory's code failed.
+- **Agent permissions:** a per-machine tool allowlist. Reviewers are read-only. The builder writes only in its worktree and runs commands from an allowlist.
+- **Mandatory hooks:** block `git merge` and `git push` by any agent, `--force`, access to `.env` and credential folders, disallowed network commands, and changes to `brain/decisions/` by anything other than the brain writer.
+- **Merge gate (`risk-gate`):** in phase 1 the orchestrator is the only component that merges into a product's local `main`, and it refuses to merge medium- or high-risk work without `factory approve T-NNNN` from the Operator. A local git `pre-merge-commit` hook in every product repo enforces the same check. Once a product is on GitHub (phase 2+), branch protection with a required `risk-gate` check and CODEOWNERS adds a second lock.
 - **Per-task budget:** each machine has a token and dollar cap (`maxBudgetUsd`). If a task exceeds its budget, it stops and escalates.
-- **Client secrets:** never enter the model's context. In phase 2 they live in each app's hosting provider secret manager.
+- **Secrets:** never enter the model's context. In phase 1 they live in the Operator's local environment; in phase 2 in each app's hosting provider secret manager.
 - **Internal information:** source labels, brain paths, and machine and model names only appear in `audience: internal` artifacts. Anything a Client sees is generated by code without those fields and passes a leak filter before publishing (see [intake-questionnaire.md](intake-questionnaire.md#visibility-sources-are-internal-only)).
-- **Production data:** agents have no access to production databases. To debug a Sentry error they see the stack trace and context, not Client data.
+- **Backups of local work:** in phase 1 everything lives on one machine, so the factory backs up what can't be rebuilt: `factory backup` copies the SQLite database, the `runs/` folder, and a git bundle of every product repo to a folder the Operator chooses (for example an external drive or a synced cloud folder), and runs automatically once a day. Publishing a product to GitHub is also an off-machine copy of its code.
+- **Production data:** agents have no access to production databases. When error intake starts (phase 2+), they see the stack trace and context, not Client data.
 
 ## 8. Evolution toward multi-tenant
 
 | Aspect | Phase 1: personal tool | Phase 2: services and sales | Phase 3: self-service |
 |---|---|---|---|
 | Relationship with the requester | The Operator requests and approves | The Operator is the Client's intermediary: relays the questionnaire, plan, and previews, and brings back the answers | The User deals with the factory directly |
-| Intake | CLI `factory task "..."`, issues, Sentry | Same; the Operator enters the Client's requirements | Public web app where the User describes their app |
-| Execution | GitHub Actions | Container workers or Managed Agents | Same, with autoscaling and per-tenant quotas |
-| State | Issues and labels | Postgres with `tenant_id` on every table | Same + usage-based billing |
+| Intake | Local CLI `factory task "..."` | CLI plus GitHub issues and Sentry; the Operator enters the Client's requirements | Public web app where the User describes their app |
+| Execution | Local, on the Operator's machine | Container workers or Managed Agents | Same, with autoscaling and per-tenant quotas |
+| State | Local SQLite | Postgres with `tenant_id` on every table | Same + usage-based billing |
+| Products | Local repos, pushed to GitHub at will | Repos on GitHub with PRs, hosting, and deploys | Same, created by the platform |
 | Brain | `brain/` per repo + global factory brain | Global brain + per-client and per-project brains | Same; vertical templates as base brains |
 | Human approval | The Operator on everything medium or high risk | The Operator approves, after confirming the initial plan with the Client | The User approves their plan; the factory decides the rest based on its quality track record |
 | Billing | None | Manual (prices from the business document) | International payment gateway, plans, and usage metering |
@@ -225,9 +230,9 @@ Rule for every design decision: **design for all 3 phases, build only what the c
 
 | Mechanism | In phase 1 | What it enables later |
 |---|---|---|
-| Interfaces (ports) for every external dependency: `TaskQueue`, `TaskStore`, `Runner`, `Notifier`, `PreviewHost`, `ReviewerProvider`, `IntakeChannel` | One simple implementation: issues and labels, GitHub Actions, GitHub comments | Switch to Postgres, own workers, a portal, or Managed Agents by implementing the same interface, without touching the machines |
+| Interfaces (ports) for every external dependency: `TaskQueue`, `TaskStore`, `Runner`, `Notifier`, `PreviewHost`, `ProjectHost`, `ReviewerProvider`, `IntakeChannel` | Local implementations: SQLite, local processes, terminal, localhost previews, local git repos, CLI | Switch to Postgres, workers, GitHub repos and PRs, hosted previews, a portal, or Managed Agents by implementing the same interface, without touching the machines |
 | `tenantId` and `projectId` on `Task` and every record | A single value | Multi-tenant without migrating data |
-| `audience` field (`internal` / `client`) on every artifact | Everything is internal except public repos | The Operator forwards to the Client (phase 2) and the User sees their own (phase 3) without manual filtering |
+| `audience` field (`internal` / `client`) on every artifact | Everything is internal | The Operator forwards to the Client (phase 2) and the User sees their own (phase 3) without manual filtering |
 | Roles instead of people: Operator, Client, User | One Operator | Multiple Operators, Clients through an intermediary, direct Users |
 | Layered brain (factory, client, project) | Factory and project only | Per-client brains and vertical templates |
 | Versioned JSON machine contracts | v1 | Evolve with compatible versions instead of rewriting |
@@ -237,8 +242,9 @@ Before closing each milestone of the build plan, we ask: **does what we built fo
 ## 9. Open decisions for the Operator
 
 1. ~~**Other model families.**~~ Decided on December 5, 2026: Claude models only in phase 1. The `ReviewerProvider` adapter stays ready to add another family later (see `brain/decisions/0006`).
-2. **Hosting for Client apps.** The proposal is Vercel + Supabase. Decided with the first real app (step 4).
-3. **Notification channel** besides GitHub (Telegram, WhatsApp, or Slack). Does not block phase 1.
+2. ~~**Phase 1 execution.**~~ Decided on December 6, 2026: the factory runs locally and products are local projects pushed to GitHub at will (see `brain/decisions/0013`).
+3. **Hosting for Client apps.** Deferred to phase 2+. The current proposal is Vercel + Supabase.
+4. **Notification channel** (Telegram, WhatsApp, Slack, or email). Deferred to phase 2+; phase 1 uses the terminal.
 
 ## 10. Related documents
 

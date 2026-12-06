@@ -11,6 +11,6 @@
 - Strict TypeScript, ESM, Node 22 or later, pnpm.
 - Tests with Vitest. TDD: failing test first, then minimal code, then refactor.
 - Commits follow Conventional Commits with the task ID: `feat(T-0042): ...`.
-- One PR per task. Description links to the spec and summarizes the reviews.
+- One branch and one merge per task; once a product is on GitHub, one PR per task. The merge or PR description links to the spec and summarizes the reviews.
 - No secrets in code or logs.
 - Refer to people by role (Operator, Client, User), never by name (see [glossary.md](glossary.md)).
