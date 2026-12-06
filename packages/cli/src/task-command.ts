@@ -77,7 +77,7 @@ async function setup(
   io: Io,
   interactive: boolean,
 ): Promise<{ env: RuntimeEnv; config: FactoryConfig; app: Composed }> {
-  const env = loadRuntimeEnv(io.env, io.homeDir);
+  const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
   const config = await loadFactoryConfig(env.configPath);
   return { env, config, app: compose(env, config, io, { interactive }) };
 }

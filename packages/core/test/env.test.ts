@@ -2,19 +2,25 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadRuntimeEnv } from "../src/env.js";
 
+const ROOT = resolve("/src/apptoria");
+
 describe("loadRuntimeEnv", () => {
-  it("uses local defaults under the home folder", () => {
+  it("keeps every default inside the factory folder, never the user's home", () => {
     const homeDir = resolve("/home/op");
-    const env = loadRuntimeEnv({}, homeDir);
+    const root = resolve("/src/apptoria");
+    const data = join(root, ".apptoria");
+    const env = loadRuntimeEnv({}, homeDir, root);
     expect(env).toEqual({
-      home: join(homeDir, ".apptoria"),
-      dbPath: join(homeDir, ".apptoria", "factory.db"),
-      runsDir: join(homeDir, ".apptoria", "runs"),
-      projectsDir: join(homeDir, "apptoria-projects"),
+      home: data,
+      dbPath: join(data, "factory.db"),
+      runsDir: join(data, "runs"),
+      projectsDir: join(data, "projects"),
       tenantId: "local",
       operator: "operator",
-      worktreesDir: join(homeDir, ".apptoria", "worktrees"),
+      worktreesDir: join(data, "worktrees"),
       agentRunner: "claude",
+      agentConfigDir: join(data, "claude"),
+      tempDir: join(data, "tmp"),
     });
   });
 
@@ -33,6 +39,7 @@ describe("loadRuntimeEnv", () => {
         APPTORIA_CONFIG: config,
       },
       homeDir,
+      ROOT,
     );
     expect(env).toEqual({
       home: data,
@@ -44,12 +51,14 @@ describe("loadRuntimeEnv", () => {
       configPath: config,
       worktreesDir: join(data, "worktrees"),
       agentRunner: "claude",
+      agentConfigDir: join(data, "claude"),
+      tempDir: join(data, "tmp"),
     });
   });
 
   it("expands a Windows-style home prefix", () => {
     const homeDir = resolve("/home/op");
-    expect(loadRuntimeEnv({ APPTORIA_HOME: "~\\factory" }, homeDir).home).toBe(
+    expect(loadRuntimeEnv({ APPTORIA_HOME: "~\\factory" }, homeDir, ROOT).home).toBe(
       join(homeDir, "factory"),
     );
   });
@@ -63,14 +72,15 @@ describe("loadRuntimeEnv", () => {
         APPTORIA_BRAIN_DIR: "~/b",
       },
       homeDir,
+      ROOT,
     );
     expect(env.agentRunner).toBe("fake");
     expect(env.fakeScriptPath).toBe(join(homeDir, "s.json"));
     expect(env.factoryBrainDir).toBe(join(homeDir, "b"));
-    expect(() => loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "gpt" }, homeDir)).toThrow();
+    expect(() => loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "gpt" }, homeDir, ROOT)).toThrow();
   });
 
   it("ignores blank values", () => {
-    expect(loadRuntimeEnv({ APPTORIA_TENANT_ID: "  " }, "/h").tenantId).toBe("local");
+    expect(loadRuntimeEnv({ APPTORIA_TENANT_ID: "  " }, "/h", ROOT).tenantId).toBe("local");
   });
 });

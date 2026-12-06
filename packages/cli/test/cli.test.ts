@@ -21,7 +21,13 @@ function capture(env: Record<string, string> = {}) {
   return {
     out,
     err,
-    io: { out: (l: string) => out.push(l), err: (l: string) => err.push(l), env, homeDir: "/x" },
+    io: {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      env,
+      homeDir: "/x",
+      factoryRoot: "/x",
+    },
   };
 }
 
@@ -169,6 +175,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
       err: (l) => err.push(l),
       env,
       homeDir: base,
+      factoryRoot: base,
       stdin,
       isTTY: options.tty ?? false,
     };

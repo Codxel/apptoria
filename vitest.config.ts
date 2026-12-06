@@ -1,4 +1,10 @@
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+
+// Test temp files go to <repo>/.tmp, not the system temp folder (decision 0015).
+const tempDir = fileURLToPath(new URL("./.tmp/vitest", import.meta.url));
+mkdirSync(tempDir, { recursive: true });
 
 export default defineConfig({
   resolve: { conditions: ["development"] },
@@ -7,5 +13,6 @@ export default defineConfig({
     include: ["packages/*/test/**/*.test.ts"],
     environment: "node",
     execArgv: ["--disable-warning=ExperimentalWarning"],
+    env: { TMPDIR: tempDir, TEMP: tempDir, TMP: tempDir },
   },
 });

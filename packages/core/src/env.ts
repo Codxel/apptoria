@@ -2,16 +2,17 @@ import { isAbsolute, join, resolve } from "node:path";
 
 /**
  * Runtime settings. They come only from environment variables (decision 0013), so the same
- * code runs on the Operator's machine and in a container.
+ * code runs on the Operator's machine and in a container. Every default lives inside the
+ * factory folder (the clone), so a local install writes nothing elsewhere (decision 0015).
  */
 export type RuntimeEnv = {
-  /** Factory data folder: database, audit log, backups. `APPTORIA_HOME`, default `~/.apptoria`. */
+  /** Factory data folder: database, audit log, backups. `APPTORIA_HOME`, default `<factory>/.apptoria`. */
   home: string;
   /** SQLite database file. `APPTORIA_DB_PATH`, default `<home>/factory.db`. */
   dbPath: string;
   /** Audit log folder. Always `<home>/runs`. */
   runsDir: string;
-  /** Workspace with one git repo per product. `APPTORIA_PROJECTS_DIR`, default `~/apptoria-projects`. */
+  /** Workspace with one git repo per product. `APPTORIA_PROJECTS_DIR`, default `<home>/projects`. */
   projectsDir: string;
   /** Tenant for new tasks. `APPTORIA_TENANT_ID`, default `local` (a single tenant in phase 1). */
   tenantId: string;
@@ -27,6 +28,10 @@ export type RuntimeEnv = {
   agentRunner: "claude" | "fake";
   /** Script for the fake runner. `APPTORIA_FAKE_SCRIPT`. */
   fakeScriptPath?: string;
+  /** Claude agent settings and caches (`CLAUDE_CONFIG_DIR`). Always `<home>/claude`. */
+  agentConfigDir: string;
+  /** Temp folder for agent processes (`TMPDIR`, `TEMP`, `TMP`). Always `<home>/tmp`. */
+  tempDir: string;
 };
 
 type Env = Record<string, string | undefined>;
@@ -37,12 +42,19 @@ function absolute(path: string, homeDir: string): string {
   return isAbsolute(path) ? path : resolve(path);
 }
 
-export function loadRuntimeEnv(env: Env, homeDir: string): RuntimeEnv {
+/**
+ * @param homeDir The user's home folder, used only to expand a `~` the Operator typed.
+ * @param factoryRoot The factory folder (the clone or the image's app folder). Defaults hang
+ *   off it, never off the user's home.
+ */
+export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): RuntimeEnv {
   const value = (key: string) => {
     const v = env[key]?.trim();
     return v ? v : undefined;
   };
-  const home = absolute(value("APPTORIA_HOME") ?? "~/.apptoria", homeDir);
+  const apptoriaHome = value("APPTORIA_HOME");
+  const home = apptoriaHome ? absolute(apptoriaHome, homeDir) : join(factoryRoot, ".apptoria");
+  const projectsDir = value("APPTORIA_PROJECTS_DIR");
   const configPath = value("APPTORIA_CONFIG");
   const brainDir = value("APPTORIA_BRAIN_DIR");
   const fakeScript = value("APPTORIA_FAKE_SCRIPT");
@@ -54,7 +66,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string): RuntimeEnv {
     home,
     dbPath: absolute(value("APPTORIA_DB_PATH") ?? join(home, "factory.db"), homeDir),
     runsDir: join(home, "runs"),
-    projectsDir: absolute(value("APPTORIA_PROJECTS_DIR") ?? "~/apptoria-projects", homeDir),
+    projectsDir: projectsDir ? absolute(projectsDir, homeDir) : join(home, "projects"),
     tenantId: value("APPTORIA_TENANT_ID") ?? "local",
     operator: value("APPTORIA_OPERATOR") ?? "operator",
     ...(configPath ? { configPath: absolute(configPath, homeDir) } : {}),
@@ -62,5 +74,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string): RuntimeEnv {
     ...(brainDir ? { factoryBrainDir: absolute(brainDir, homeDir) } : {}),
     agentRunner: runner,
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
+    agentConfigDir: join(home, "claude"),
+    tempDir: join(home, "tmp"),
   };
 }

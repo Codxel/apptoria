@@ -120,7 +120,7 @@ A blocked task is never silently dropped: it stays in `factory status` with what
 
 ## Audit log
 
-Every machine writes to `runs/<task-id>/`, in the factory's local data folder (`~/.apptoria/runs/`) in phase 1, never inside the product repo:
+Every machine writes to `runs/<task-id>/`, in the factory's local data folder (`.apptoria/runs/` inside the factory folder) in phase 1, never inside the product repo:
 
 ```
 runs/T-0042/

@@ -2,6 +2,7 @@
  * The only module that loads `@anthropic-ai/claude-agent-sdk`, and only inside `run()` through a
  * dynamic import, so tests and CI never load it. Everything else here is type-only.
  */
+import { mkdir } from "node:fs/promises";
 import type { HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRunner, AgentRunRequest, AgentRunResult } from "@apptoria/core";
 import { ClaudeResultMapper, type DeniedToolCall, makePreToolUseHook } from "./map-result.js";
@@ -45,6 +46,10 @@ export function buildAgentEnv(input: {
   apiKey: string;
   extra?: Record<string, string>;
   version?: string;
+  /** Sets `CLAUDE_CONFIG_DIR`, so the agent keeps its settings and caches here. */
+  configDir?: string;
+  /** Sets `TMPDIR`, `TEMP`, and `TMP`, so agent temp files stay here. */
+  tempDir?: string;
 }): Record<string, string> {
   const windows = process.platform === "win32";
   const allowed = new Set(
@@ -57,6 +62,15 @@ export function buildAgentEnv(input: {
   for (const [key, value] of Object.entries(input.extra ?? {})) {
     if (!key.toUpperCase().startsWith("ANTHROPIC_")) env[key] = value;
   }
+  if (input.tempDir !== undefined) {
+    for (const key of ["TMPDIR", "TEMP", "TMP"]) {
+      for (const existing of Object.keys(env)) {
+        if (existing.toUpperCase() === key) delete env[existing];
+      }
+      env[key] = input.tempDir;
+    }
+  }
+  if (input.configDir !== undefined) env.CLAUDE_CONFIG_DIR = input.configDir;
   env.ANTHROPIC_API_KEY = input.apiKey;
   env.CLAUDE_AGENT_SDK_CLIENT_APP = `apptoria/${input.version ?? APPTORIA_CLIENT_VERSION}`;
   return env;
@@ -110,16 +124,24 @@ export type ClaudeAgentRunnerOptions = {
   env?: Record<string, string | undefined>;
   /** Version in the client app tag. */
   version?: string;
+  /** Agent settings and caches (`CLAUDE_CONFIG_DIR`), created on first run. */
+  configDir?: string;
+  /** Agent temp folder (`TMPDIR`, `TEMP`, `TMP`), created on first run. */
+  tempDir?: string;
 };
 
 /** `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
 export class ClaudeAgentRunner implements AgentRunner {
   private readonly env: Record<string, string | undefined> | undefined;
   private readonly version: string;
+  private readonly configDir: string | undefined;
+  private readonly tempDir: string | undefined;
 
   constructor(options: ClaudeAgentRunnerOptions = {}) {
     this.env = options.env;
     this.version = options.version ?? APPTORIA_CLIENT_VERSION;
+    this.configDir = options.configDir;
+    this.tempDir = options.tempDir;
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
@@ -128,6 +150,9 @@ export class ClaudeAgentRunner implements AgentRunner {
     const apiKey = base.ANTHROPIC_API_KEY?.trim();
     if (!apiKey) throw new Error(MISSING_API_KEY_MESSAGE);
 
+    for (const dir of [this.configDir, this.tempDir]) {
+      if (dir !== undefined) await mkdir(dir, { recursive: true });
+    }
     const sdk = await import("@anthropic-ai/claude-agent-sdk");
     const denials: DeniedToolCall[] = [];
     const abortController = new AbortController();
@@ -141,6 +166,8 @@ export class ClaudeAgentRunner implements AgentRunner {
         apiKey,
         ...(request.env !== undefined ? { extra: request.env } : {}),
         version: this.version,
+        ...(this.configDir !== undefined ? { configDir: this.configDir } : {}),
+        ...(this.tempDir !== undefined ? { tempDir: this.tempDir } : {}),
       }),
       hook: makePreToolUseHook(request.guard, denials),
       abortController,

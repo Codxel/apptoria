@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Project, ProjectHost, Workspace } from "@apptoria/core";
@@ -108,6 +108,10 @@ export class LocalGitProjectHost implements ProjectHost {
     if (!existsSync(cwd)) throw fail("folder not found");
     const inside = await git(["rev-parse", "--is-inside-work-tree"], { cwd, allowFailure: true });
     if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") throw fail("not a work tree");
+    // A folder inside another repo (for example under the factory's own clone, where the data
+    // folder lives) would otherwise resolve to that outer repo. Only a repo's root counts.
+    const top = await gitOut(["rev-parse", "--show-toplevel"], { cwd });
+    if (!samePath(top.trim(), cwd)) throw fail(`it is inside the repository at ${top.trim()}`);
     const head = await git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
       cwd,
       allowFailure: true,
@@ -255,4 +259,12 @@ export class LocalGitProjectHost implements ProjectHost {
       await git(["branch", "-D", ws.branch], { cwd });
     }
   }
+}
+
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => {
+    const real = realpathSync.native(resolve(p));
+    return process.platform === "win32" ? real.toLowerCase() : real;
+  };
+  return norm(a) === norm(b);
 }

@@ -64,6 +64,20 @@ describe("ClaudeAgentRunner", () => {
     });
   });
 
+  it("points the agent's config and temp folders inside the factory data folder", () => {
+    const env = buildAgentEnv({
+      base: { PATH: "/bin", TMPDIR: "/tmp", Temp: "C:\\Temp" },
+      apiKey: "sk-test",
+      configDir: "/f/.apptoria/claude",
+      tempDir: "/f/.apptoria/tmp",
+    });
+    expect(env.CLAUDE_CONFIG_DIR).toBe("/f/.apptoria/claude");
+    expect(env.TMPDIR).toBe("/f/.apptoria/tmp");
+    expect(env.TEMP).toBe("/f/.apptoria/tmp");
+    expect(env.TMP).toBe("/f/.apptoria/tmp");
+    expect(Object.values(env)).not.toContain("/tmp");
+  });
+
   it("maps the request to SDK options", () => {
     const hook = async () => ({});
     const abortController = new AbortController();

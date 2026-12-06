@@ -209,7 +209,11 @@ export async function makeHarness(options: {
   mkdirSync(home, { recursive: true });
   const repo = makeProductRepo(base, options.repoFiles);
   const factoryBrainDir = makeFactoryBrain(base);
-  const env = loadRuntimeEnv({ APPTORIA_HOME: home, APPTORIA_BRAIN_DIR: factoryBrainDir }, home);
+  const env = loadRuntimeEnv(
+    { APPTORIA_HOME: home, APPTORIA_BRAIN_DIR: factoryBrainDir },
+    home,
+    base,
+  );
   const config = options.config ?? testConfig();
 
   const build = (

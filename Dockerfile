@@ -31,7 +31,10 @@ COPY packages/machines/package.json packages/machines/
 COPY packages/orchestrator/package.json packages/orchestrator/
 COPY packages/adapters/package.json packages/adapters/
 COPY packages/cli/package.json packages/cli/
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+# pnpm keeps its store in /app (pnpm-workspace.yaml); node_modules holds hard links, so the
+# store itself is dropped to keep the image small.
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts \
+    && rm -rf .pnpm-store .pnpm-cache .pnpm-state
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/hooks/dist packages/hooks/dist
 COPY --from=build /app/packages/machines/dist packages/machines/dist

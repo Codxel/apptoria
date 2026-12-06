@@ -90,7 +90,11 @@ export function createAgentRunner(env: RuntimeEnv, io: Io, runLog: RunLog): Agen
     return ResumableScriptRunner.fromFile(env.fakeScriptPath, runLog);
   }
   // The key is read from the environment at call time, never from a file.
-  return new ClaudeAgentRunner({ env: io.env });
+  return new ClaudeAgentRunner({
+    env: io.env,
+    configDir: env.agentConfigDir,
+    tempDir: env.tempDir,
+  });
 }
 
 /** Builds the orchestrator from the runtime environment (design section 2, `compose.ts`). */

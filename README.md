@@ -30,11 +30,13 @@ Requirements: Node 22.13 or later and pnpm 10 (`corepack enable`).
 ```sh
 pnpm install
 pnpm build
-pnpm factory status        # task board (creates ~/.apptoria/factory.db on first run)
+pnpm factory status        # task board (creates .apptoria/factory.db on first run)
 pnpm factory config        # models, budgets, and limits in use
 ```
 
-To have `factory` on your path, run `pnpm link --global` inside `packages/cli`.
+Everything the factory and pnpm write stays inside this folder, in git-ignored folders (`.apptoria/`, `.pnpm-store/`, `.pnpm-cache/`, `.pnpm-state/`, `.tmp/`); see decision 0015. Run pnpm from this folder.
+
+To have `factory` on your path, run `pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
 
 Configuration comes only from environment variables; see [.env.example](.env.example). The Claude Console API key goes in `ANTHROPIC_API_KEY` in your shell or keychain, never in a file in this repo. Create it with a monthly spend limit.
 

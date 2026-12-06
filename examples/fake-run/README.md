@@ -12,18 +12,20 @@ What the script does for the task "add a health endpoint":
 
 ## 1. Create the demo repo
 
-Run these one at a time, from the folder that contains your `apptoria` checkout. They work the same in PowerShell, cmd, bash, and zsh (git needs your name and email configured, as for any commit):
+Everything lives inside your `apptoria` checkout, under the git-ignored `.apptoria/dry-run/` folder, so nothing is written elsewhere. Run these one at a time from the `apptoria` folder. They work the same in PowerShell, cmd, bash, and zsh (git needs your name and email configured, as for any commit):
 
 ```sh
-mkdir demo-app
-cd demo-app
+mkdir -p .apptoria/dry-run/projects/demo-app
+cd .apptoria/dry-run/projects/demo-app
 git init -b main
 npm init -y
 npm pkg set scripts.test="node --test"
 git add -A
 git commit -m "chore: init"
-cd ..
+cd ../../../..
 ```
+
+In cmd, use `mkdir .apptoria\dry-run\projects\demo-app` (no `-p`) and backslashes in `cd`.
 
 ## 2. Run the task
 
@@ -32,18 +34,18 @@ Build once (`pnpm install` and `pnpm build`), then from the `apptoria` folder se
 PowerShell:
 
 ```powershell
-$env:APPTORIA_HOME = "$HOME\apptoria-dry-run"
+$env:APPTORIA_HOME = ".apptoria\dry-run"
 $env:APPTORIA_AGENT_RUNNER = "fake"
 $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
-pnpm factory task "add a health endpoint" --repo ../demo-app
+pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
 pnpm factory status
 ```
 
 bash or zsh:
 
 ```sh
-export APPTORIA_HOME=~/apptoria-dry-run APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json
-pnpm factory task "add a health endpoint" --repo ../demo-app
+export APPTORIA_HOME=.apptoria/dry-run APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json
+pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
 pnpm factory status
 ```
 
@@ -53,8 +55,8 @@ To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`
 
 ## 3. Look at what happened
 
-- `git -C ../demo-app log main..factory/T-0001-add-a-health-endpoint` shows the builder's commit; `main` is unchanged.
+- `git -C .apptoria/dry-run/projects/demo-app log main..factory/T-0001-add-a-health-endpoint` shows the builder's commit; `main` is unchanged.
 - The worktree is under `$APPTORIA_HOME/worktrees/`, never inside the demo repo.
 - `$APPTORIA_HOME/runs/T-0001/` has the audit log: `00-analysis/plan.internal.md` (with the sources table, including the factory brain entry it cites), `00-analysis/plan.md` (the client version), `cost.json`, `events.jsonl`, and a `meta.json` per step. Costs are fake ($0.01 per step).
 
-Delete `$APPTORIA_HOME` and the demo repo when you are done. The script cites `brain/conventions.md` in the factory brain, so leave `APPTORIA_BRAIN_DIR` unset.
+Delete `.apptoria/dry-run` when you are done; it holds the demo repo too. The script cites `brain/conventions.md` in the factory brain, so leave `APPTORIA_BRAIN_DIR` unset.

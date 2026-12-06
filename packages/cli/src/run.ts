@@ -36,9 +36,9 @@ Commands:
 Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error.
 
 Environment:
-  APPTORIA_HOME          Factory data folder (default ~/.apptoria)
+  APPTORIA_HOME          Factory data folder (default .apptoria in this install)
   APPTORIA_DB_PATH       SQLite database (default <home>/factory.db)
-  APPTORIA_PROJECTS_DIR  Product workspace (default ~/apptoria-projects)
+  APPTORIA_PROJECTS_DIR  Product workspace (default <home>/projects)
   APPTORIA_TENANT_ID     Tenant for new tasks (default local)
   APPTORIA_OPERATOR      Recorded as requestedBy (default operator)
   APPTORIA_CONFIG        Path to a compiled factory config module
@@ -79,7 +79,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
     case "cancel":
       return cancelCommand(rest, io);
     case "status": {
-      const env = loadRuntimeEnv(io.env, io.homeDir);
+      const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const store = new SqliteTaskStore({ path: env.dbPath });
       try {
         const records = await store.list(env.tenantId);
@@ -91,7 +91,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return 0;
     }
     case "config": {
-      const env = loadRuntimeEnv(io.env, io.homeDir);
+      const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const config = await loadFactoryConfig(env.configPath);
       for (const machine of MACHINES) {
         const m = config.machines[machine];

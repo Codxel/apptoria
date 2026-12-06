@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Project } from "@apptoria/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -53,6 +53,14 @@ describe("LocalGitProjectHost", () => {
     await expect(host.inspect({ ...project, location: empty })).rejects.toThrow(/no commits/);
     await expect(host.inspect({ ...project, location: join(base, "missing") })).rejects.toThrow(
       /not a git repository/,
+    );
+  });
+
+  it("rejects a plain folder inside another repo instead of using the outer repo", async () => {
+    const nested = join(repo, "sub");
+    mkdirSync(nested, { recursive: true });
+    await expect(host.inspect({ ...project, location: nested })).rejects.toThrow(
+      /inside the repository/,
     );
   });
 

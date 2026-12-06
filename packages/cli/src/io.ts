@@ -1,12 +1,19 @@
 import { homedir } from "node:os";
 import { Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
+
+/** The factory folder (the clone, or `/app` in the image): three levels up from this file. */
+export const FACTORY_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 /** Everything the CLI touches outside itself, injectable for tests. */
 export type Io = {
   out: (line: string) => void;
   err: (line: string) => void;
   env: Record<string, string | undefined>;
+  /** The user's home folder, used only to expand a `~` in a setting. */
   homeDir: string;
+  /** The factory folder. Default data locations live inside it. */
+  factoryRoot: string;
   /** Input for questionnaires and plan review. Default `process.stdin`. */
   stdin?: NodeJS.ReadableStream;
   /** Whether `stdin` is an interactive terminal. Default `process.stdin.isTTY`. */
@@ -20,6 +27,7 @@ export const defaultIo: Io = {
   err: (line) => process.stderr.write(`${line}\n`),
   env: process.env,
   homeDir: homedir(),
+  factoryRoot: FACTORY_ROOT,
   stdin: process.stdin,
   isTTY: Boolean(process.stdin.isTTY),
   stdout: process.stdout,
