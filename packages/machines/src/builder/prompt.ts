@@ -20,6 +20,8 @@ const APPEND = {
     "Commit your work on the current branch before you finish, using Conventional Commits that include the task id, for example `feat({taskId}): add order list`. Leave the working tree clean: nothing uncommitted.",
   never:
     "Never push, merge, rebase, switch or create branches, or touch the default branch. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.",
+  shell:
+    'The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with `git commit -m "<subject>"` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.',
   commands:
     "The factory will run these exact commands after you finish. Run them yourself first and make them pass:",
   output:
@@ -77,6 +79,7 @@ export function builderCall(input: {
     `- ${APPEND.tdd}`,
     `- ${fill(APPEND.commit, { taskId: input.task.id })}`,
     `- ${APPEND.never}`,
+    `- ${APPEND.shell}`,
     `- ${APPEND.commands}`,
     ...commands.map((c) => `  ${c}`),
     `- ${APPEND.output}`,
