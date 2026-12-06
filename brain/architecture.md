@@ -1,7 +1,8 @@
 # Architecture (summary for agents)
 
 - Guiding principle: design for all 3 phases and build only what the current phase needs, without closing doors (decision 0010). Every external dependency sits behind an interface.
-- Orchestrator in TypeScript; the sequence of steps is code, agents only solve one step.
+- Orchestrator in TypeScript (`packages/orchestrator`), not an agent; the sequence of steps is code, agents only solve one step.
+- Authority: Operator > factory rules and orchestrator > Product Manager (Fable 5.2) > other agents (decision 0012).
 - Agents built on the Claude Agent SDK. Per-machine models in `factory.config.ts`.
 - Each task: ID `T-NNNN`, branch `factory/T-NNNN-description`, its own worktree.
 - Before building: requirements analysis, a questionnaire if anything is ambiguous, and a plan with the source of each decision (cite the brain when used, in the internal plan only).

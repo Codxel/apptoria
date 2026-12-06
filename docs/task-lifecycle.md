@@ -27,10 +27,10 @@ type Task = {
 ```mermaid
 stateDiagram-v2
     [*] --> queued: normalizer creates the task
-    queued --> analyzing: capacity available
+    queued --> analyzing: capacity available (PM, analyze mode)
     analyzing --> awaiting_answers: ambiguous points (questionnaire)
     awaiting_answers --> analyzing: requester answers
-    analyzing --> plan_ready: no ambiguous points
+    analyzing --> plan_ready: no ambiguous points (PM, plan mode)
     plan_ready --> plan_review: needs human approval
     plan_review --> building: Operator approves (phase 2: after checking with the Client)
     plan_review --> analyzing: keep refining

@@ -39,7 +39,7 @@ flowchart TD
     A1 & A2 & A3 --> N["Normalizer (code + Haiku 5.5)<br/>creates a Task with id, kind, and target repo"]
     N --> Q[(Task queue<br/>Phase 1: labeled issues<br/>Phase 2+: Postgres)]
 
-    Q --> S["Spec writer (Opus 5.5)<br/>requirements analysis<br/>consults brain and standards"]
+    Q --> S["Product Manager, PM (Fable 5.2)<br/>analyze mode, then plan mode<br/>consults brain and standards"]
     B[(Brain<br/>decisions, architecture,<br/>conventions, persona)] -.consults.-> S
 
     S --> AMB{Ambiguous points?}
@@ -94,9 +94,8 @@ There are three kinds of step, as in the video: **code** (deterministic), **agen
 | # | Machine | Kind | Model | Input | Output (validated) | Success criterion |
 |---|---|---|---|---|---|---|
 | 1 | Normalizer | Code + agent | Haiku 5.5 | Text, issue, or Sentry event | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
-| 2a | Requirements analyst (spec writer) | Agent | Opus 5.5 | `Task` + brain + standards + repo code (read-only) + previous answers | `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json` | No point without a source; only asks what changes what gets built. See [intake-questionnaire.md](intake-questionnaire.md) |
-| 2b | Human answers | Human | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
-| 2c | Spec writer (plan) | Agent | Opus 5.5 | Analysis with no open questions | `spec.md` with goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table (what was resolved with the brain, with links), which the Client never sees | Every criterion is checkable by a test or a screenshot; does not contradict the brain |
+| 2 | Product Manager (PM) | Agent | Fable 5.2 | `Task` + brain + standards + repo code (read-only) + previous answers and feedback | **Analyze mode:** `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json`. **Plan mode:** `spec.md` with goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table, which the Client never sees | No point without a source; only asks what changes what gets built; every criterion is checkable by a test or a screenshot; does not contradict the brain. See [intake-questionnaire.md](intake-questionnaire.md) and section 4.2 |
+| 2b | Requester answers | Human | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
 | 3 | Builder | Agent | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
 | 4 | Verification | Code | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
 | 4b | Preview publisher (optional) | Code + agent | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Protected URL, `what-to-test.md` | Sample data, no real data, deployed from the branch and never from `main`. See [previews.md](previews.md) |
@@ -113,13 +112,58 @@ There are three kinds of step, as in the video: **code** (deterministic), **agen
 
 Reference prices as of December 5, 2026, per million input / output tokens: Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50, Fable 5.2 $8 / $40.
 
-- **Opus 5.5** is the default wherever a mistake is expensive: spec, builder, approver, risk classifier, security, and UI (for its vision). It is cheaper than Opus 5 and has a 1M context window.
+- **Fable 5.2** for the Product Manager, authorized by the Operator. It is Anthropic's most capable widely released model, and the PM's analysis and spec decide whether everything downstream is worth building. It is the most expensive model in the factory, but it runs once per task (plus questionnaire rounds), not in loops. A refusal fallback to Opus 5.5 is configured so a task never stalls.
+- **Opus 5.5** is the default wherever a mistake is expensive: builder, approver, risk classifier, security, and UI (for its vision). It is cheaper than Opus 5 and has a 1M context window.
 - **Sonnet 5.5** for reviews that follow written rules (code, UX) and for the brain writer. It costs half as much and is a different model from the builder, which reduces the "reviewing yourself" bias the video mentions.
 - **Haiku 5.5** to normalize and classify intake: nearly free, and the task is simple.
-- **Fable 5.2** remains an option for full Client project specs (phase 2), where a bad spec wastes weeks of work. Not used by default because of its price.
 - **Another model family** (for example, an OpenAI or Google model) as a second security reviewer. The video recommends it to avoid family bias. It is designed as an optional adapter (`ReviewerProvider`) so we don't depend on it from day one. Decided: not used in phase 1 (section 9).
 
 Each machine's model lives in `factory.config.ts`, not in the machine's code, so it can change without touching anything else.
+
+### 4.2 The Product Manager
+
+The PM is the agent that owns each product in the factory. There is one PM role per product (project), loaded with that product's brain, so it carries the product's context from task to task.
+
+**Two modes, one machine:**
+
+| Mode | When | What it does |
+|---|---|---|
+| Analyze | A new task arrives, or answers or feedback come back | Breaks the requirement into points, resolves each with a source, and writes the questionnaire for whatever is still ambiguous |
+| Plan | No ambiguous points remain | Writes the spec: scope, acceptance criteria, and usable increments, in the internal and client versions |
+
+**What the PM decides (within the rules):**
+
+- The product's scope, priorities, and acceptance criteria.
+- How a plan is split into usable increments and in what order.
+- Answers to scope questions raised by the builder or reviewers during a task, without restarting the questionnaire, as long as the answer is already covered by the approved plan or the brain.
+- Whether reviewer findings that change scope are in or out of the current task (out-of-scope items become new tasks in the product backlog).
+- Proposals for the product brain (`product.md`, glossary, and decisions), which still go through the brain writer and Operator approval.
+
+**What the PM cannot do:**
+
+- Override the Operator, the orchestrator's sequence, or any factory rule (hooks, branch protection, `risk-gate`, `security.md`).
+- Approve its own plan when the rules require human approval, approve or merge PRs, or lower a risk level.
+- Write code or edit the repo; its tools are read-only.
+
+### 4.3 Authority and where the orchestrator lives
+
+Order of authority, from highest to lowest. A lower level can never override a higher one:
+
+| Level | Who | What it controls |
+|---|---|---|
+| 1 | **Operator** (human) | Everything: approves plans, risky PRs, and brain decisions; can stop, cancel, or redirect any task |
+| 2 | **Factory rules** (code and configuration) | Hooks, branch protection, the `risk-gate` check, `brain/security.md`, budgets and limits. They hold even if every agent is wrong |
+| 2 | **Orchestrator** (code) | The sequence of machines, retries, loop limits, concurrency, and state transitions. It enforces the rules and is the only thing that starts machines |
+| 3 | **Product Manager** (Fable 5.2) | The product: scope, priorities, acceptance criteria, and in-scope answers for the other agents |
+| 4 | Other agents | Builder, reviewers, approver, risk classifier, brain writer: each one solves its step under the PM's spec and the rules above |
+
+The **orchestrator is not an agent**: it is TypeScript code in `packages/orchestrator`. It appears in the overview diagram as the arrows and decisions between machines, not as a box, because it is what moves a task from one machine to the next. Where it runs:
+
+| Phase | Where the orchestrator runs |
+|---|---|
+| 1 | Inside the GitHub Actions workflow of each task (`factory-task.yml`), plus the `factory` CLI on the Operator's machine for local runs. Task state lives in issue labels, so a run can stop and resume (for example while waiting for questionnaire answers) |
+| 2 | A long-running service (container worker) that reads the task queue in Postgres and starts machines, using the same code behind the `Runner` and `TaskQueue` interfaces |
+| 3 | The same service, scaled horizontally, with per-tenant quotas |
 
 ## 5. Chosen stack
 

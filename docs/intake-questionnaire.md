@@ -2,13 +2,13 @@
 
 ## What it's for
 
-The factory's expensive work (building, testing, reviewing) must not start on assumptions. Before building, the spec writer analyzes the requirement and separates what it already knows from what it cannot know. What it cannot know becomes a questionnaire for the requester. Only when nothing ambiguous remains is a plan delivered for final approval.
+The factory's expensive work (building, testing, reviewing) must not start on assumptions. Before building, the Product Manager (PM) analyzes the requirement and separates what it already knows from what it cannot know. What it cannot know becomes a questionnaire for the requester. Only when nothing ambiguous remains is a plan delivered for final approval.
 
 ## The flow
 
 ```mermaid
 flowchart TD
-    E[Requester input] --> A["Requirements analysis<br/>(spec writer, Opus 5.5)"]
+    E[Requester input] --> A["Requirements analysis<br/>(PM, Fable 5.2, analyze mode)"]
     B[(Brain)] -.consults.-> A
     ST[(Factory standards)] -.consults.-> A
     A --> D{Ambiguous points<br/>left?}
@@ -23,7 +23,7 @@ flowchart TD
 ```
 
 1. **Input:** the initial requirement, in natural language, with any attachments.
-2. **Analysis:** the spec writer breaks the requirement into concrete points (screens, data, roles, integrations, business rules, copy, deadlines) and resolves each point with the best available source.
+2. **Analysis:** the PM breaks the requirement into concrete points (screens, data, roles, integrations, business rules, copy, deadlines) and resolves each point with the best available source.
 3. **Questionnaire:** for the points that can't be resolved. It has as many questions as needed, and not one more.
 4. **Answers:** the requester answers. They may leave questions unanswered and accept the suggested assumption.
 5. **Repeat the analysis** with the answers. If the answers open new ambiguities, a new, shorter questionnaire goes out with only what's new.
@@ -64,7 +64,7 @@ How it's guaranteed (code, not model judgment):
 
 ## What deserves a question
 
-The spec writer only asks if all three conditions hold:
+The PM only asks if all three conditions hold:
 
 1. The requester, the brain, and the factory's standards don't resolve it.
 2. The answer changes what gets built (data, screens, permissions, integrations, cost, or timeline).
@@ -136,7 +136,7 @@ If the analysis finds no questions and the task doesn't need plan approval under
 
 ## Limits
 
-- No hard limit on rounds, because the requester decides when to keep refining. From the third questionnaire round on, the spec writer must propose closing with explicit assumptions so the wait doesn't drag on.
+- No hard limit on rounds, because the requester decides when to keep refining. From the third questionnaire round on, the PM must propose closing with explicit assumptions so the wait doesn't drag on.
 - A task waiting for answers consumes no budget or factory capacity. After 7 days without an answer a reminder is sent, and after 14 days it goes to `blocked`.
 
 ## Where answers happen

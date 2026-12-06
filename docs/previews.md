@@ -25,11 +25,11 @@ The intake questionnaire includes the frequency question when the task is `new_p
 
 ## How it fits the flow
 
-1. When writing the plan, the spec writer splits it into **usable increments**: each one can be opened and tried on its own (for example, "1. login and product catalog", "2. create orders", "3. assign deliveries").
+1. When writing the plan, the PM splits it into **usable increments**: each one can be opened and tried on its own (for example, "1. login and product catalog", "2. create orders", "3. assign deliveries").
 2. When an increment passes deterministic verification (tests, build) and a quick security review, and a preview is due per the frequency, the orchestrator publishes it.
 3. The preview is deployed from the task's branch, **never from `main`**, and skips the risk classifier because nothing is merged.
 4. The factory posts the URL with a "what to test" note and known limitations (what doesn't work yet).
-5. Feedback on the preview goes back to the same task as analysis input (keep refining). If it changes scope, the spec writer updates the plan and flags it for approval.
+5. Feedback on the preview goes back to the same task as analysis input (keep refining). If it changes scope, the PM updates the plan and flags it for approval.
 6. The build doesn't stop to wait for feedback: it moves on to the next increment.
 
 ```mermaid

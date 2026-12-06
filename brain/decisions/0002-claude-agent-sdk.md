@@ -1,6 +1,6 @@
 # 0002. Claude Agent SDK as the agent engine
 
-- Status: accepted
+- Status: accepted (model for the spec step amended by 0012)
 - Date: 2026-12-05
 - Author: Operator (plan step 2)
 - Scope: factory
