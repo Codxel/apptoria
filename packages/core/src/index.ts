@@ -7,6 +7,7 @@ export * from "./build.js";
 export * from "./config.js";
 export * from "./engine.js";
 export * from "./env.js";
+export * from "./failure.js";
 export * from "./ids.js";
 export * from "./leak-filter.js";
 export * from "./plan.js";

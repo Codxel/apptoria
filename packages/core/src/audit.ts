@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AudienceSchema } from "./audience.js";
 import { MachineSchema } from "./config.js";
+import { FailureCauseSchema } from "./failure.js";
 import { TaskStateSchema } from "./task.js";
 
 export const StepSchema = z.enum(["normalize", "analyze", "plan", "build"]);
@@ -58,6 +59,13 @@ export const StepMetaSchema = z.strictObject({
   result: StepResultSchema,
   error: z.string().optional(),
   deniedToolCalls: z.number().int().min(0),
+  /** Why the attempt failed. Absent on success and in milestone 1 run folders. */
+  cause: FailureCauseSchema.optional(),
+  /** The refused tool calls of this attempt, by tool and rule (first 20). */
+  denied: z
+    .array(z.strictObject({ tool: z.string(), ruleId: z.string() }))
+    .max(20)
+    .optional(),
 });
 export type StepMeta = z.infer<typeof StepMetaSchema>;
 
@@ -107,6 +115,20 @@ export const RunStateSchema = z.strictObject({
   /** Run-log path of the CI report the next builder attempt must fix. */
   lastCiFailure: z.string().optional(),
   blockedFrom: TaskStateSchema.optional(),
+  /** The step failure that last blocked the task; cleared by a successful run of that step. */
+  lastFailure: z
+    .strictObject({
+      step: StepSchema,
+      machine: MachineSchema,
+      cause: FailureCauseSchema,
+      /** sha256 of the first error with digits removed. */
+      fingerprint: z.string(),
+      /** Consecutive times this exact failure blocked the task. */
+      count: z.number().int().min(1),
+      /** Spent on those failures. */
+      costUsd: z.number().min(0),
+    })
+    .optional(),
 });
 export type RunState = z.infer<typeof RunStateSchema>;
 

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -380,6 +380,57 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(await run(["resume", id, "--no-input"], again.io)).toBe(0);
     expect(again.text()).toContain(`Retrying ${id}.`);
     expect(again.text()).toContain(`${id} is awaiting_answers`);
+  });
+
+  it("refuses a plain resume after two identical non-retryable failures and spends nothing", async () => {
+    const full = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8"));
+    const broken = join(base, "refused-script.json");
+    writeFileSync(
+      broken,
+      JSON.stringify({ normalizer: full.normalizer, "supervisor:analyze": [] }),
+    );
+    const first = io();
+    first.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+    expect(await run(["task", "refuse me", "--repo", repo, "--no-input"], first.io)).toBe(2);
+    const id = /Created (T-\d{4})/.exec(first.text())?.[1] as string;
+
+    // The fake script cannot produce a refused tool yet, so the run state records two identical
+    // refusals the way the orchestrator does after two blocked attempts.
+    const runDir = join(env.APPTORIA_HOME as string, "runs", id);
+    const runJson = join(runDir, "run.json");
+    const state = JSON.parse(readFileSync(runJson, "utf8"));
+    state.lastFailure = {
+      step: "analyze",
+      machine: "supervisor",
+      cause: "tool_refused",
+      fingerprint: "f",
+      count: 2,
+      costUsd: 0.04,
+    };
+    writeFileSync(runJson, JSON.stringify(state));
+    const metasBefore = readdirSync(join(runDir, "00-analysis", "round-1")).sort();
+
+    for (const tty of [false, true]) {
+      const refused = io({ tty, input: "\n" });
+      refused.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+      expect(await run(["resume", id], refused.io)).toBe(2);
+      expect(refused.text()).toContain(`${id} is blocked: `);
+      expect(refused.text()).toContain(
+        `Retrying will not change this. Fix the cause, then run: factory resume ${id} --force`,
+      );
+      expect(refused.text()).not.toContain(`Retrying ${id}.`);
+    }
+    expect(readdirSync(join(runDir, "00-analysis", "round-1")).sort()).toEqual(metasBefore);
+
+    // --force retries, in probe mode: exactly one more analysis run.
+    const forced = io();
+    forced.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+    expect(await run(["resume", id, "--force", "--no-input"], forced.io)).toBe(2);
+    expect(forced.text()).toContain(`Retrying ${id}.`);
+    const metasAfter = readdirSync(join(runDir, "00-analysis", "round-1")).filter((f) =>
+      f.startsWith("meta"),
+    );
+    expect(metasAfter).toHaveLength(metasBefore.filter((f) => f.startsWith("meta")).length + 1);
   });
 
   it("rejects an unknown or malformed task id on resume", async () => {

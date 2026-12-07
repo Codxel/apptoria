@@ -1,5 +1,12 @@
 import { ALL_CAPABILITIES, type EngineDescriptor } from "@apptoria/core";
 
+/**
+ * The tool Claude Code adds when `outputFormat` is set: the model calls it to hand back the
+ * structured answer. It has no side effects (no files, commands, or network), so the guard does
+ * not see it; denying it leaves every step without output.
+ */
+export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
 const CLAUDE_MODEL = /^claude-[a-z0-9-]+$/;
 
 /** The Claude engine (decision 0016): provider `anthropic`, every capability. */

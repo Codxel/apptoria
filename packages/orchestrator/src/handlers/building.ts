@@ -2,11 +2,12 @@ import {
   type BuilderOutput,
   BuildReportSchema,
   CiReportSchema,
+  NON_RETRYABLE,
   type Spec,
   type Workspace,
 } from "@apptoria/core";
 import { builderPolicy, guardFor, type ToolPolicy } from "@apptoria/hooks";
-import { builderCall } from "@apptoria/machines";
+import { builderCall, type MachineResult } from "@apptoria/machines";
 import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
@@ -20,6 +21,7 @@ import {
   runStep,
   summarize,
 } from "../context.js";
+import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { requireRunState } from "../run-state.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
@@ -94,10 +96,13 @@ async function maybeInstall(ctx: Ctx, ws: Workspace, plan: VerifyPlan): Promise<
   }
 }
 
-function failedOutput(reason: string, errors: string[]): BuilderOutput {
+function failedOutput(
+  result: Extract<MachineResult<unknown>, { ok: false }>,
+  denials: Parameters<typeof stepFailureNote>[2],
+): BuilderOutput {
   return {
     status: "failed",
-    summary: `The builder step failed (${reason}): ${summarize(errors, 400)}`,
+    summary: stepFailureNote("The builder step failed", result, denials),
     testsAdded: [],
     criteriaCovered: [],
     scopeQuestions: [],
@@ -194,7 +199,10 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     tools: [...policy.tools],
     env: { ...BUILDER_GIT_ENV },
   });
-  const { result } = await runStep(ctx, call, { folder, remainingUsd: allowed.remainingUsd });
+  const { result, denials } = await runStep(ctx, call, {
+    folder,
+    remainingUsd: allowed.remainingUsd,
+  });
 
   // Tripwire: an independent check that nothing moved the default branch.
   const mainAfter = await ctx.d.host.branchSha(project, ws.baseRef);
@@ -217,7 +225,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   }
 
   const report = await composeReport(ctx, ws, {
-    output: result.ok ? result.output : failedOutput(result.reason, result.errors),
+    output: result.ok ? result.output : failedOutput(result, denials),
     incrementId: increment.id,
     attempt: state.attempt,
     headShaBefore: before.sha,
@@ -236,6 +244,18 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   }
   if (!result.ok && result.reason === "budget_exceeded") {
     await block(ctx, "building", budgetNote(await computeCost(runLog, ctx.ref, ctx.task)));
+    return "park";
+  }
+  if (!result.ok && NON_RETRYABLE.has(result.cause)) {
+    // Verifying and another builder attempt cannot fix this cause (design 5.3): stop now.
+    const note = await recordStepFailure(
+      ctx,
+      `${increment.id} attempt ${state.attempt}: the builder step failed`,
+      call,
+      result,
+      denials,
+    );
+    await block(ctx, "building", note);
     return "park";
   }
   if (report.status === "needs_clarification") {

@@ -4,6 +4,7 @@ import type {
   AgentRunResult,
   AgentSystemPrompt,
   FactoryConfig,
+  FailureCause,
   Fallback,
   Machine,
   Step,
@@ -12,6 +13,7 @@ import type {
   Task,
   ToolGuard,
 } from "@apptoria/core";
+import { NON_RETRYABLE } from "@apptoria/core";
 import { z } from "zod";
 
 export type MachineContext = {
@@ -23,6 +25,8 @@ export type MachineContext = {
   now?: () => Date;
   /** Transcript sink. */
   onMessage?: (line: string) => void;
+  /** Exactly one engine run, no retry of any kind (the step failed the same way before). */
+  probe?: boolean;
 };
 
 export type MachineCall<T> = {
@@ -53,6 +57,8 @@ export type MachineResult<T> =
       ok: false;
       reason: StepResult | "validation";
       errors: string[];
+      /** Why the last attempt failed. */
+      cause: FailureCause;
       metas: StepMeta[];
       costUsd: number;
     };
@@ -61,6 +67,10 @@ export type MachineResult<T> =
 export const MIN_BUDGET_USD = 0.01;
 /** Attempts per step for invalid output or failed validation. */
 const MAX_INVALID_ATTEMPTS = 2;
+/** Engine runs per step, in any combination of retries and the fallback rerun. */
+export const MAX_RUNS_PER_STEP = 3;
+/** Denied tools recorded per StepMeta. */
+const MAX_DENIED_IN_META = 20;
 
 export const RETRY_HEADING = "## Your previous answer was rejected";
 
@@ -112,8 +122,9 @@ type Attempt =
 
 /**
  * Runs one agent step: builds the request from the factory config, validates the structured
- * output with zod and the call's semantic checks, and applies the retry rule of design 5.5.
- * Returns one StepMeta per attempt.
+ * output with zod and the call's semantic checks, and applies the retry rule of milestone 2
+ * design 5.3: a step is retried only when a retry can change the result. Returns one StepMeta
+ * per attempt.
  */
 export async function runMachine<T>(
   ctx: MachineContext,
@@ -131,10 +142,15 @@ export async function runMachine<T>(
   let onFallback = false;
   let feedback: string[] | undefined;
 
-  const fail = (reason: StepResult | "validation", errors: string[]): MachineResult<T> => ({
+  const fail = (
+    reason: StepResult | "validation",
+    errors: string[],
+    cause: FailureCause,
+  ): MachineResult<T> => ({
     ok: false,
     reason,
     errors,
+    cause,
     metas,
     costUsd: spent,
   });
@@ -142,9 +158,11 @@ export async function runMachine<T>(
   for (;;) {
     const remaining = ctx.remainingBudgetUsd - spent;
     if (remaining < MIN_BUDGET_USD) {
-      return fail("budget_exceeded", [
-        `Budget exhausted: $${Math.max(0, remaining).toFixed(2)} left for this task`,
-      ]);
+      return fail(
+        "budget_exceeded",
+        [`Budget exhausted: $${Math.max(0, remaining).toFixed(2)} left for this task`],
+        metas.at(-1)?.cause ?? "unknown",
+      );
     }
     const engine = onFallback && fallbackRef ? fallbackRef : primary;
     const { provider, model } = engine;
@@ -194,6 +212,10 @@ export async function runMachine<T>(
         ? { from: primary.model, to: fallbackRef.model, reason: "refusal" }
         : undefined);
     const errors = attempt.kind === "ok" ? [] : attempt.errors;
+    const cause = attempt.kind === "ok" ? undefined : causeOf(attempt, result);
+    const denied = result.deniedToolCalls
+      .slice(0, MAX_DENIED_IN_META)
+      .map((d) => ({ tool: d.tool, ruleId: d.ruleId }));
     metas.push({
       schemaVersion: 1,
       taskId: ctx.task.id,
@@ -224,14 +246,23 @@ export async function runMachine<T>(
             : attempt.reason,
       ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
       deniedToolCalls: result.deniedToolCalls.length,
+      ...(cause !== undefined ? { cause } : {}),
+      ...(denied.length > 0 ? { denied } : {}),
     });
 
     if (attempt.kind === "ok") {
       return { ok: true, output: attempt.output as T, metas, costUsd: spent };
     }
+    const failCause = cause ?? "unknown";
+    // Probe mode, a cause no retry can fix, or the run limit: stop here.
+    if (ctx.probe || NON_RETRYABLE.has(failCause) || metas.length >= MAX_RUNS_PER_STEP) {
+      return fail(attempt.reason, attempt.errors, failCause);
+    }
     if (attempt.kind === "invalid") {
       invalidAttempts += 1;
-      if (invalidAttempts >= MAX_INVALID_ATTEMPTS) return fail(attempt.reason, attempt.errors);
+      if (invalidAttempts >= MAX_INVALID_ATTEMPTS) {
+        return fail(attempt.reason, attempt.errors, failCause);
+      }
       feedback = attempt.errors;
       continue;
     }
@@ -245,8 +276,17 @@ export async function runMachine<T>(
       errorRetried = true;
       continue;
     }
-    return fail(attempt.reason, attempt.errors);
+    return fail(attempt.reason, attempt.errors, failCause);
   }
+}
+
+/**
+ * The cause of a failed attempt. The adapter's cause wins; a rejected answer without one is the
+ * model's output, anything else without one (for example a runner that threw) is unknown.
+ */
+function causeOf(attempt: Exclude<Attempt, { kind: "ok" }>, result: AgentRunResult): FailureCause {
+  if (attempt.kind === "invalid" && result.outcome === "success") return "model_output";
+  return result.cause ?? (attempt.kind === "invalid" ? "model_output" : "unknown");
 }
 
 async function evaluate<T>(call: MachineCall<T>, result: AgentRunResult): Promise<Attempt> {

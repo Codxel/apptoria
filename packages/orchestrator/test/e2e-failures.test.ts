@@ -4,8 +4,10 @@ import {
   ALL_CAPABILITIES,
   BuildReportSchema,
   CiReportSchema,
+  ENGINE_PERMISSION_RULE,
   type EngineCatalog,
   EngineConfigError,
+  failureHint,
   StepMetaSchema,
 } from "@apptoria/core";
 import { afterEach, describe, expect, it } from "vitest";
@@ -158,11 +160,120 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
     expect(record.state).toBe("blocked");
-    expect(record.note).toContain("Analysis round 1 failed (invalid_output)");
+    expect(record.note).toContain("Analysis round 1 failed (invalid_output, cause model_output)");
     expect(record.note).toContain("source");
     expect(h.runner.requests.filter((r) => r.mode === "analyze")).toHaveLength(2);
     const meta = StepMetaSchema.parse(await readJson(h, id, "00-analysis/round-1/meta.json"));
     expect(meta.result).toBe("invalid_output");
+  });
+
+  it("stops on a refused tool after one run and probes once after a plain unblock (test 10, analyzing)", async () => {
+    const refusedRun = () => ({
+      outcome: "invalid_output" as const,
+      cause: "tool_refused" as const,
+      structuredOutput: undefined,
+      errors: ["the result has no structured output"],
+      deniedToolCalls: [
+        {
+          tool: "StructuredOutput",
+          ruleId: ENGINE_PERMISSION_RULE,
+          reason: "the engine's permission mode refused this tool",
+        },
+      ],
+    });
+    h = await makeHarness({
+      handlers: { normalizer: () => normalized(), "supervisor:analyze": refusedRun },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    const analyze = () => h?.runner.requests.filter((r) => r.mode === "analyze") ?? [];
+    expect(analyze()).toHaveLength(1);
+    expect(record.state).toBe("blocked");
+    expect(record.note).toContain("Analysis round 1 failed (invalid_output, cause tool_refused)");
+    expect(record.note).toContain("Denied tool calls: StructuredOutput x1 (engine_permission).");
+    expect(record.note).toContain(failureHint("tool_refused"));
+    expect(record.note).not.toContain("Same failure");
+    type Run = { lastFailure?: { count: number; cause: string; step: string; costUsd: number } };
+    const first = (await readJson(h, id, "run.json")) as Run;
+    expect(first.lastFailure).toMatchObject({ count: 1, cause: "tool_refused", step: "analyze" });
+    const meta = StepMetaSchema.parse(await readJson(h, id, "00-analysis/round-1/meta.json"));
+    expect(meta.cause).toBe("tool_refused");
+    expect(meta.denied).toEqual([{ tool: "StructuredOutput", ruleId: ENGINE_PERMISSION_RULE }]);
+
+    await h.orchestrator.unblock(h.env.tenantId, id);
+    const second = await h.orchestrator.run(h.env.tenantId, id);
+    expect(analyze()).toHaveLength(2);
+    expect(second.state).toBe("blocked");
+    expect(second.note).toContain("Same failure 2 times ($0.02 spent on it).");
+    const after = (await readJson(h, id, "run.json")) as Run;
+    expect(after.lastFailure?.count).toBe(2);
+    expect(after.lastFailure?.costUsd).toBeCloseTo(0.02);
+  });
+
+  it("retries an unknown error once, then probes once after the unblock and clears lastFailure on success", async () => {
+    const boom = () => ({
+      outcome: "error" as const,
+      cause: "unknown" as const,
+      errors: ["boom 42"],
+    });
+    h = await makeHarness({
+      handlers: {
+        normalizer: () => normalized(),
+        "supervisor:analyze": [
+          boom,
+          boom,
+          boom,
+          () => ({
+            structuredOutput: analysis([
+              point("P1", { source: { kind: "user", quote: "greeting" } }),
+            ]),
+          }),
+        ],
+        "supervisor:plan": () => ({ structuredOutput: spec(1) }),
+        builder: buildStep(passingFiles(1)),
+      },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    const analyze = () => h?.runner.requests.filter((r) => r.mode === "analyze") ?? [];
+    expect(record.state).toBe("blocked");
+    expect(analyze()).toHaveLength(2);
+    expect(record.note).toContain("(error, cause unknown): boom 42.");
+
+    // Probe: one run, the same failure again.
+    await h.orchestrator.unblock(h.env.tenantId, id);
+    const second = await h.orchestrator.run(h.env.tenantId, id);
+    expect(analyze()).toHaveLength(3);
+    expect(second.note).toContain("Same failure 2 times");
+
+    // Probe succeeds: lastFailure is gone and the task moves on.
+    await h.orchestrator.unblock(h.env.tenantId, id);
+    const third = await h.orchestrator.run(h.env.tenantId, id);
+    expect(analyze()).toHaveLength(4);
+    expect(third.state).toBe("reviewing");
+    const run = (await readJson(h, id, "run.json")) as { lastFailure?: unknown };
+    expect(run.lastFailure).toBeUndefined();
+  });
+
+  it("blocks the build at once on a non-retryable builder failure, without verifying", async () => {
+    h = await makeHarness({
+      handlers: simpleHandlers(() => ({
+        outcome: "error",
+        cause: "auth",
+        structuredOutput: undefined,
+        errors: ["API Error: 401 invalid x-api-key"],
+      })),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("blocked");
+    expect(record.note).toContain("I1 attempt 1: the builder step failed (error, cause auth)");
+    expect(record.note).toContain(failureHint("auth"));
+    expect(h.runner.requests.filter((r) => r.machine === "builder")).toHaveLength(1);
+    expect(await readJson(h, id, "03-verify/I1-a1/ci-report.json")).toBeUndefined();
+    const run = (await readJson(h, id, "run.json")) as {
+      blockedFrom?: string;
+      lastFailure?: { step: string; machine: string };
+    };
+    expect(run.blockedFrom).toBe("building");
+    expect(run.lastFailure).toMatchObject({ step: "build", machine: "builder" });
   });
 
   it("blocks when a client-facing statement leaks twice", async () => {
@@ -178,7 +289,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     });
     const { record } = await startTask(h, "Add a greeting helper");
     expect(record.state).toBe("blocked");
-    expect(record.note).toContain("Analysis round 1 failed (validation)");
+    expect(record.note).toContain("Analysis round 1 failed (validation, cause model_output)");
     expect(record.note).toContain("brain_path");
   });
 

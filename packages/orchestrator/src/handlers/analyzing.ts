@@ -21,8 +21,8 @@ import {
   leakOptions,
   moveTask,
   runStep,
-  summarize,
 } from "../context.js";
+import { recordStepFailure } from "../failure-note.js";
 import { writeClientArtifact } from "../publish.js";
 import { renderPlanClient } from "../render/plan-client.js";
 import { renderPlanInternal } from "../render/plan-internal.js";
@@ -43,10 +43,6 @@ export async function handleQueued(ctx: Ctx): Promise<Outcome> {
 function supervisorTools(ctx: Ctx, ws: Workspace) {
   const policy = supervisorPolicy({ readRoots: [ws.path, ctx.d.factoryBrainDir] });
   return { guard: guardFor(policy), tools: [...policy.tools] };
-}
-
-function failureNote(prefix: string, reason: string, errors: string[]): string {
-  return `${prefix} (${reason}): ${summarize(errors)}`;
 }
 
 /** analyzing (design 5.2): analysis rounds, then plan mode when a round has no questions. */
@@ -92,7 +88,11 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
       const ok = await analyzeRound(ctx, ws, state);
       if (!ok) return "park";
     }
-    state = { ...without(state, "pendingFeedback"), roundStatus: "analyzed" };
+    // Read again: the step may have cleared lastFailure.
+    state = {
+      ...without(await requireRunState(runLog, ctx.ref), "pendingFeedback"),
+      roundStatus: "analyzed",
+    };
     await writeRunState(runLog, ctx.ref, state);
   }
 
@@ -152,13 +152,16 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
       return checked.errors;
     },
   });
-  const { result } = await runStep(ctx, call, { folder, remainingUsd: allowed.remainingUsd });
+  const { result, denials } = await runStep(ctx, call, {
+    folder,
+    remainingUsd: allowed.remainingUsd,
+  });
   if (!result.ok) {
     await finishStep(ctx, folder, call, result);
     const note =
       result.reason === "budget_exceeded"
         ? budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task))
-        : failureNote(`Analysis round ${round} failed`, result.reason, result.errors);
+        : await recordStepFailure(ctx, `Analysis round ${round} failed`, call, result, denials);
     await block(ctx, "analyzing", note);
     return false;
   }
@@ -249,7 +252,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
       }),
       round,
     };
-    const { result } = await runStep(ctx, call, {
+    const { result, denials } = await runStep(ctx, call, {
       folder: paths.specFolder,
       remainingUsd: allowed.remainingUsd,
     });
@@ -258,7 +261,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
       const note =
         result.reason === "budget_exceeded"
           ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
-          : failureNote("Planning failed", result.reason, result.errors);
+          : await recordStepFailure(ctx, "Planning failed", call, result, denials);
       await block(ctx, "analyzing", note);
       return undefined;
     }
@@ -288,7 +291,12 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
     renderPlanInternal({ task: ctx.task, analysis, spec, planVersion, reasons, cost }),
     "internal",
   );
-  const next: RunState = { ...state, planVersion, roundStatus: "planned" };
+  // Read again: the step may have cleared lastFailure.
+  const next: RunState = {
+    ...(await requireRunState(runLog, ctx.ref)),
+    planVersion,
+    roundStatus: "planned",
+  };
   await writeRunState(runLog, ctx.ref, next);
   return next;
 }

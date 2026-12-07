@@ -25,7 +25,7 @@ import type {
 import { taskBranchName } from "@apptoria/core";
 import { type MachineCall, type MachineResult, runMachine } from "@apptoria/machines";
 import { checkLimits, computeCost, writeCost } from "./budget.js";
-import { requireRunState, updateRunState, writeRunState } from "./run-state.js";
+import { requireRunState, updateRunState, without, writeRunState } from "./run-state.js";
 import { appendEvent, type EventInput, move } from "./transitions.js";
 
 /** Everything the orchestrator talks to. Ports only: adapters are chosen by the caller. */
@@ -154,6 +154,10 @@ type Denial = AgentRunResult["deniedToolCalls"][number];
  * Runs one agent step through `runMachine` and records `step_started`, `hook_denied`, and the
  * transcript. Metas are not written here: the caller writes its artifacts first, then calls
  * `finishStep` (resume ordering rule).
+ *
+ * When `lastFailure` in `run.json` names this step and machine, the step runs in probe mode (one
+ * engine run, no retry), so a plain resume after a failure costs at most one run. A successful
+ * run of that step clears `lastFailure` (milestone 2 design 5.4).
  */
 export async function runStep<T>(
   ctx: Ctx,
@@ -175,11 +179,15 @@ export async function runStep<T>(
     const single = line.replace(/\r?\n/g, " ");
     chain = chain.then(() => ctx.d.runLog.appendLine(ctx.ref, transcript, single));
   };
+  const before = await requireRunState(ctx.d.runLog, ctx.ref);
+  const last = before.lastFailure;
+  const probe = last !== undefined && last.step === call.step && last.machine === call.machine;
   await event(ctx, {
     type: "step_started",
     step: call.step,
     machine: call.machine,
     ...(call.mode ? { note: call.mode } : {}),
+    ...(probe ? { data: { probe: true } } : {}),
   });
   const result = await runMachine(
     {
@@ -189,10 +197,14 @@ export async function runStep<T>(
       remainingBudgetUsd: opts.remainingUsd,
       now: ctx.d.now,
       onMessage,
+      ...(probe ? { probe: true } : {}),
     },
     call,
   );
   await chain;
+  if (probe && result.ok) {
+    await updateRunState(ctx.d.runLog, ctx.ref, (s) => without(s, "lastFailure"));
+  }
   for (const denial of denials) {
     await event(ctx, {
       type: "hook_denied",

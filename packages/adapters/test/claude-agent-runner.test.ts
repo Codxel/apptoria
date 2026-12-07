@@ -45,14 +45,12 @@ describe("ClaudeAgentRunner", () => {
     expect(sdkLoaded.value).toBe(false);
   });
 
-  it("throws a clear error before loading the SDK when the key is missing", async () => {
+  it("fails with cause auth and a clear error before loading the SDK when the key is missing", async () => {
     const runner = new ClaudeAgentRunner({ env: { PATH: "/bin", ANTHROPIC_API_KEY: "  " } });
-    const error = await runner.run(request()).then(
-      () => undefined,
-      (e: unknown) => e as Error,
-    );
-    expect(error?.message).toContain("ANTHROPIC_API_KEY");
-    expect(error?.message).toContain("APPTORIA_AGENT_RUNNER=fake");
+    const result = await runner.run(request());
+    expect(result).toMatchObject({ outcome: "error", cause: "auth", costUsd: 0, numTurns: 0 });
+    expect(result.errors.join("\n")).toContain("ANTHROPIC_API_KEY");
+    expect(result.errors.join("\n")).toContain("APPTORIA_AGENT_RUNNER=fake");
     expect(sdkLoaded.value).toBe(false);
   });
 

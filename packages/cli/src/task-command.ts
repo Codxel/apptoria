@@ -6,6 +6,8 @@ import {
   type FactoryConfig,
   type Language,
   loadRuntimeEnv,
+  NON_RETRYABLE,
+  RunStateSchema,
   type RuntimeEnv,
   TASK_ID_PATTERN,
   type TaskKind,
@@ -190,13 +192,31 @@ function requireTaskId(positionals: string[], usage: string): string {
   return id;
 }
 
-/** `factory resume T-NNNN [--instructions "<text>"] [--no-input]; a blocked task without instructions is retried` */
+/**
+ * True when the task was blocked at least twice by the same failure that no retry can fix
+ * (milestone 2 design 5.4): a plain resume would spend money on a known result.
+ */
+async function retryCannotHelp(app: Composed, tenantId: string, taskId: string) {
+  const raw = await app.runLog.readJson({ tenantId, taskId }, "run.json");
+  const parsed = RunStateSchema.safeParse(raw);
+  const last = parsed.success ? parsed.data.lastFailure : undefined;
+  return last !== undefined && last.count >= 2 && NON_RETRYABLE.has(last.cause);
+}
+
+/**
+ * `factory resume T-NNNN [--instructions "<text>"] [--force] [--no-input]`; a blocked task
+ * without instructions is retried, unless the same non-retryable failure blocked it twice.
+ */
 export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
     instructions: { type: "string" },
+    force: { type: "boolean" },
     "no-input": { type: "boolean" },
   });
-  const id = requireTaskId(positionals, 'factory resume T-NNNN [--instructions "<text>"]');
+  const id = requireTaskId(
+    positionals,
+    'factory resume T-NNNN [--instructions "<text>"] [--force]',
+  );
   const interactive = isInteractive(io, values["no-input"] as boolean | undefined);
   const { env, app } = await setup(io, interactive);
   try {
@@ -206,6 +226,13 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     if (record.state === "blocked") {
       let instructions =
         typeof values.instructions === "string" ? values.instructions.trim() : undefined;
+      if (!instructions && !values.force && (await retryCannotHelp(app, env.tenantId, id))) {
+        io.out(`${id} is blocked: ${record.note ?? "no reason recorded"}`);
+        io.out(
+          `Retrying will not change this. Fix the cause, then run: factory resume ${id} --force`,
+        );
+        return EXIT.blocked;
+      }
       if (!instructions && interactive) {
         io.out(`${id} stopped earlier with this error: ${record.note ?? "no reason recorded"}`);
         io.out("If you fixed the cause (for example, updated the factory), press Enter to retry.");

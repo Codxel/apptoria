@@ -32,8 +32,9 @@ Commands:
       --budget <usd>                            Spend cap for the task (default from the config)
       --no-input                                Never prompt: park at questions or plan review
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
-      --instructions "<text>"                   Required for a blocked task
-      --no-input                                Never prompt
+      --instructions "<text>"                   Extra instructions for a blocked task (optional)
+      --force                                   Retry after the same non-retryable failure twice
+      --no-input                               Never prompt
   cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
   status                        Show every task and its state
   config                        Show the provider and model per machine, budgets, and limits

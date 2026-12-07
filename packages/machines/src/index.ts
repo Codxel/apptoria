@@ -9,6 +9,7 @@ export { type NormalizerOutput, NormalizerOutputSchema } from "./normalizer/sche
 export { promptVersion } from "./prompt-version.js";
 export {
   formatZodIssues,
+  MAX_RUNS_PER_STEP,
   type MachineCall,
   type MachineContext,
   type MachineResult,

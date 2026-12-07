@@ -173,7 +173,12 @@ export class ClaudeAgentRunner implements AgentEngine {
     const base = this.env ?? process.env;
     // Read at call time; passed only through Options.env, never logged or written.
     const apiKey = base.ANTHROPIC_API_KEY?.trim();
-    if (!apiKey) throw new Error(MISSING_API_KEY_MESSAGE);
+    if (!apiKey) {
+      // A result, not a throw, so the failure carries its cause (auth) and is not retried.
+      const missing = new ClaudeResultMapper({ requestedModel: request.model });
+      missing.fail(MISSING_API_KEY_MESSAGE);
+      return missing.finish({ deniedToolCalls: [] });
+    }
 
     for (const dir of [this.configDir, this.tempDir]) {
       if (dir !== undefined) await mkdir(dir, { recursive: true });

@@ -1,5 +1,6 @@
 import type { Tokens } from "./audit.js";
 import type { Machine } from "./config.js";
+import type { FailureCause } from "./failure.js";
 
 export type Fallback = {
   from: string;
@@ -78,6 +79,8 @@ export type AgentRunResult = {
   numTurns: number;
   deniedToolCalls: { tool: string; ruleId: string; reason: string }[];
   errors: string[];
+  /** Set by the adapter whenever `outcome !== "success"`; `runMachine` decides retries from it. */
+  cause?: FailureCause;
 };
 
 /**
