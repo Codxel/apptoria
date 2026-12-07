@@ -17,6 +17,7 @@ export * from "./questionnaire.js";
 export * from "./review.js";
 export * from "./review-bundle.js";
 export * from "./risk.js";
+export * from "./runner.js";
 export * from "./scope.js";
 export * from "./spec.js";
 export * from "./task.js";

@@ -83,6 +83,10 @@ export type TaskKind = z.infer<typeof TaskKindSchema>;
 export type TaskSource = z.infer<typeof TaskSourceSchema>;
 export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
 
+/** Who continues a task: the Operator's terminal or the background runner (design 3.1). */
+export const TaskDispatchSchema = z.enum(["manual", "runner"]);
+export type TaskDispatch = z.infer<typeof TaskDispatchSchema>;
+
 /** A task plus where it is in its lifecycle. */
 export const TaskRecordSchema = z.object({
   task: TaskSchema,
@@ -90,5 +94,11 @@ export const TaskRecordSchema = z.object({
   updatedAt: z.iso.datetime(),
   /** Why the task is blocked or what it waits for, shown in `factory status`. */
   note: z.string().optional(),
+  /** Who continues the task: the Operator's terminal (`manual`) or the background runner. */
+  dispatch: TaskDispatchSchema.optional(),
+  /** The runner skips the task until this time. */
+  notBefore: z.iso.datetime().optional(),
+  /** Why `notBefore` is set, shown in `factory status`. */
+  waitReason: z.string().optional(),
 });
 export type TaskRecord = z.infer<typeof TaskRecordSchema>;

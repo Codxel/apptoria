@@ -22,8 +22,26 @@ export function inTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-/** Applies every pending migration in order. Safe to call from several connections. */
+/** The database was written by a newer factory build than this one. */
+export class NewerSchemaError extends Error {
+  readonly found: number;
+  readonly known: number;
+
+  constructor(found: number, known: number) {
+    super("This database was written by a newer factory build. Update and rebuild the factory.");
+    this.name = "NewerSchemaError";
+    this.found = found;
+    this.known = known;
+  }
+}
+
+/**
+ * Applies every pending migration in order. Safe to call from several connections. Throws
+ * `NewerSchemaError` for a database newer than this build.
+ */
 export function migrate(db: DatabaseSync): void {
+  const found = schemaVersionOf(db);
+  if (found > MIGRATIONS.length) throw new NewerSchemaError(found, MIGRATIONS.length);
   for (;;) {
     const applied = inTransaction(db, () => {
       // Re-read inside the write lock so two connections never apply the same migration.
@@ -46,7 +64,12 @@ export function openDatabase(path: string): DatabaseSync {
     mkdirSync(dirname(path), { recursive: true });
   }
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-  migrate(db);
+  try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   return db;
 }

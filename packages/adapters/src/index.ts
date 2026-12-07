@@ -54,6 +54,7 @@ export {
   MAX_OUTPUT_BYTES,
   scrubbedEnv,
 } from "./process/local-command-runner.js";
+export { beforeBoot, bootTime, isAlive } from "./process/pid.js";
 export {
   type DevServer,
   type DevServerStart,
@@ -78,8 +79,10 @@ export {
   type ScreenshotDriver,
   VIEWPORTS,
 } from "./screenshots/playwright-capturer.js";
+export { NewerSchemaError } from "./sqlite/open.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
+export { SystemClock } from "./system/system-clock.js";
 export { TerminalNotifier } from "./terminal/terminal-notifier.js";
 export {
   TerminalRequesterChannel,

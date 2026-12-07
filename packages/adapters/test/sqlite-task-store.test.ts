@@ -34,7 +34,7 @@ describe("SqliteTaskStore", () => {
 
   it("starts empty and migrated", async () => {
     store = new SqliteTaskStore({ path: ":memory:", now });
-    expect(store.schemaVersion).toBe(2);
+    expect(store.schemaVersion).toBe(3);
     expect(await store.list("local")).toEqual([]);
   });
 
@@ -45,6 +45,8 @@ describe("SqliteTaskStore", () => {
     const c = await store.create(newTask({ tenantId: "acme" }));
     expect([a.task.id, b.task.id, c.task.id]).toEqual(["T-0001", "T-0002", "T-0001"]);
     expect(a.state).toBe("queued");
+    expect(a.dispatch).toBe("manual");
+    expect((await store.get("local", a.task.id))?.dispatch).toBe("manual");
     expect(await store.list("local")).toHaveLength(2);
     expect(await store.get("acme", "T-0002")).toBeUndefined();
   });
@@ -74,26 +76,6 @@ describe("SqliteTaskStore", () => {
     expect((await store.list("local", { states: ["queued"] })).map((r) => r.task.id)).toEqual([
       "T-0001",
     ]);
-  });
-
-  it("claims urgent tasks first, then oldest, and never twice", async () => {
-    store = new SqliteTaskStore({ path: ":memory:", now });
-    await store.create(newTask({ title: "first" }));
-    await store.create(newTask({ title: "urgent", priority: "urgent" }));
-    await store.create(newTask({ title: "low", priority: "low" }));
-    const claimed = [];
-    for (let i = 0; i < 4; i++) claimed.push((await store.claimNext("local"))?.task.title);
-    expect(claimed).toEqual(["urgent", "first", "low", undefined]);
-    expect(await store.activeCount("local")).toBe(3);
-  });
-
-  it("does not count tasks waiting on a human as active", async () => {
-    store = new SqliteTaskStore({ path: ":memory:", now });
-    await store.create(newTask());
-    const claimed = await store.claimNext("local");
-    expect(await store.activeCount("local")).toBe(1);
-    await store.transition("local", claimed?.task.id ?? "", "analyzing", "awaiting_answers");
-    expect(await store.activeCount("local")).toBe(0);
   });
 
   it("persists across reopen", async () => {

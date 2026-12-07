@@ -3,6 +3,7 @@ import type { Audience } from "./audience.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
+import type { Lease, LeaseOutcome } from "./runner.js";
 import type { Task, TaskRecord, TaskState } from "./task.js";
 
 /** Data needed to create a task. The store assigns the ID. */
@@ -44,12 +45,68 @@ export interface TaskStore {
   close(): Promise<void>;
 }
 
-/** Hands queued tasks to the orchestrator. One task is never claimed twice. */
+/** Who claims a lease. `pid` is set later by `adopt` when another process does the work. */
+export type ClaimOwner = { kind: "runner" | "cli"; runnerId?: string; host: string; pid?: number };
+export type Claim = { lease: Lease; record: TaskRecord };
+
+/**
+ * Hands tasks to working processes with leases (design 4.1). A task is never leased twice, and
+ * the number of live leases is the only definition of "active". Claiming never changes the task
+ * state: the handlers do that.
+ */
 export interface TaskQueue {
-  /** Atomically moves the oldest queued task (urgent first) to `analyzing` and returns it. */
-  claimNext(tenantId: string): Promise<TaskRecord | undefined>;
-  /** Number of tasks currently taking factory capacity (not waiting on a human). */
+  /** Hands the task to the runner (dispatch = runner) and clears notBefore. */
+  enqueue(tenantId: string, taskId: string): Promise<void>;
+  /** Takes the task back from the runner (dispatch = manual). */
+  hold(tenantId: string, taskId: string): Promise<void>;
+  /** Keeps the task out of the queue until a time, with the reason shown in status. */
+  defer(tenantId: string, taskId: string, notBefore: string, reason: string): Promise<void>;
+  /**
+   * In one transaction: if fewer than maxActive leases are live, lease the first task with
+   * dispatch = runner, a state in runnableStates, no live lease, and notBefore not in the future
+   * (urgent first, then oldest). Does not change the task state.
+   */
+  claimNext(input: {
+    tenantId: string;
+    owner: ClaimOwner;
+    leaseMs: number;
+    runnableStates: readonly TaskState[];
+    maxActive: number;
+  }): Promise<Claim | undefined>;
+  /** Leases one named task for a foreground run. Capacity is not checked: the Operator asked. */
+  claimTask(input: {
+    tenantId: string;
+    taskId: string;
+    owner: ClaimOwner;
+    leaseMs: number;
+  }): Promise<Claim | { refused: "leased"; lease: Lease } | { refused: "not_found" }>;
+  /** The working process records its pid on the lease. False when the lease is gone. */
+  adopt(leaseId: string, pid: number): Promise<boolean>;
+  /** Extends the lease. alive is false when it was released or reaped. */
+  heartbeat(
+    leaseId: string,
+    leaseMs: number,
+  ): Promise<{ alive: boolean; request?: "yield" | "kill" }>;
+  /** Asks the holder to stop at the next step boundary (yield) or at once (kill). */
+  request(tenantId: string, taskId: string, request: "yield" | "kill"): Promise<Lease | undefined>;
+  /** Ends a lease. crashed and expired add one to abandon_count; settled resets it. Idempotent. */
+  release(leaseId: string, outcome: LeaseOutcome, note?: string): Promise<{ abandonCount: number }>;
+  /** Ends every live lease the predicate calls dead and returns them with the new abandon count. */
+  reap(
+    tenantId: string,
+    isDead: (lease: Lease) => boolean,
+  ): Promise<(Lease & { abandonCount: number })[]>;
+  liveLeases(tenantId: string): Promise<Lease[]>;
+  /** Number of live leases: the only definition of "active". */
   activeCount(tenantId: string): Promise<number>;
+}
+
+/** Time, injectable so the runner loop and the daily cap can be tested with a fake clock. */
+export interface Clock {
+  now(): Date;
+  sleep(ms: number): Promise<void>;
+  /** Local midnight at the start of the day that contains `d`. */
+  startOfLocalDay(d: Date): Date;
 }
 
 // Milestone 1 ports.

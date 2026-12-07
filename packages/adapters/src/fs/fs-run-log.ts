@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ArtifactEntry, Audience, RunLog, TaskRef } from "@apptoria/core";
+import { beforeBoot, isAlive } from "../process/pid.js";
 
 export type FsRunLogOptions = {
   /** `<APPTORIA_HOME>/runs`. */
@@ -29,15 +30,33 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-/** True if a process with this pid exists (EPERM means it exists but belongs to someone else). */
-function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+type LockHolder = { pid: number; createdAt?: string };
+
+/**
+ * Reads a lock file: `{"pid":1234,"createdAt":"..."}`, or a bare pid from older builds.
+ * Undefined when the content is neither (for example a file created but not written yet).
+ */
+export function parseLockHolder(text: string): LockHolder | undefined {
+  const trimmed = text.trim();
+  if (/^\d+$/.test(trimmed)) return { pid: Number.parseInt(trimmed, 10) };
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return errorCode(error) === "EPERM";
+    const value = JSON.parse(trimmed) as unknown;
+    if (typeof value !== "object" || value === null) return undefined;
+    const { pid, createdAt } = value as { pid?: unknown; createdAt?: unknown };
+    if (typeof pid !== "number" || !Number.isInteger(pid)) return undefined;
+    return typeof createdAt === "string" ? { pid, createdAt } : { pid };
+  } catch {
+    return undefined;
   }
+}
+
+/**
+ * A lock is held while its process is alive and the lock was created after the last boot. The
+ * boot-time rule keeps a pid reused after a reboot from holding a task forever.
+ */
+function lockIsHeld(holder: LockHolder): boolean {
+  if (holder.createdAt !== undefined && beforeBoot(holder.createdAt)) return false;
+  return isAlive(holder.pid);
 }
 
 /**
@@ -199,7 +218,9 @@ export class FsRunLog implements RunLog {
     const lockPath = join(root, LOCK);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        await writeFile(lockPath, String(process.pid), { flag: "wx" });
+        // The real clock, not the injectable one: the creation time is compared with the boot time.
+        const content = JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() });
+        await writeFile(lockPath, content, { flag: "wx" });
         let released = false;
         return {
           release: async () => {
@@ -211,21 +232,21 @@ export class FsRunLog implements RunLog {
       } catch (error) {
         if (errorCode(error) !== "EEXIST") throw error;
       }
-      let holder: number;
+      let holder: LockHolder | undefined;
       try {
-        holder = Number.parseInt((await readFile(lockPath, "utf8")).trim(), 10);
+        holder = parseLockHolder(await readFile(lockPath, "utf8"));
       } catch (error) {
         if (errorCode(error) === "ENOENT") continue;
         throw error;
       }
-      if (Number.isNaN(holder)) {
+      if (holder === undefined) {
         // Another process may have just created the file and not written its pid yet.
         const age = Date.now() - (await stat(lockPath).catch(() => ({ mtimeMs: 0 }))).mtimeMs;
         if (age < 10_000) return undefined;
-      } else if (isAlive(holder)) {
+      } else if (lockIsHeld(holder)) {
         return undefined;
       }
-      // Stale lock: its process is gone.
+      // Stale lock: its process is gone, or it was created before this boot.
       await rm(lockPath, { force: true });
     }
     return undefined;
