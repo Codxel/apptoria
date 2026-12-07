@@ -40,4 +40,14 @@ export const paths = {
   decision: "06-risk/decision.json",
   decisions: "06-risk/decisions.jsonl",
   backlog: "backlog.jsonl",
+  // Milestone 5 design section 2: the learning step.
+  learningFolder: "07-learning",
+  learningInput: "07-learning/input.json",
+  learningRound: "07-learning/round-1",
+  learningMeta: "07-learning/round-1/meta.json",
+  learning: "07-learning/learning.json",
+  proposal: "07-learning/proposal.json",
+  brainGate: "07-learning/brain-gate.json",
+  brainDecision: "07-learning/decision.json",
+  brainDecisions: "07-learning/decisions.jsonl",
 };

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { OperatorDecisionSchema, RunStateSchema, VerdictSchema } from "@apptoria/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { isLastRoundOfCycle, LEARNING_NOTE, reviewSummary } from "../src/index.js";
+import { isLastRoundOfCycle, NOTHING_TO_RECORD, reviewSummary } from "../src/index.js";
 import {
   buildStep,
   changesRequested,
@@ -122,7 +122,7 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
     expect(lines.trim().split("\n")).toHaveLength(2);
     const events =
       (await h.runLog.readText({ tenantId: h.env.tenantId, taskId: id }, "events.jsonl")) ?? "";
-    expect(events).toContain(LEARNING_NOTE);
+    expect(events).toContain(NOTHING_TO_RECORD);
 
     // A decided task is not at risk any more.
     await expect(

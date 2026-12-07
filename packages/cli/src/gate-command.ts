@@ -2,7 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defaultBranchOf, FileNotifier, FsRunLog, git, SqliteTaskStore } from "@apptoria/adapters";
 import { loadRuntimeEnv } from "@apptoria/core";
-import { evaluateMergeGate, type MergeGateAnswer } from "@apptoria/orchestrator";
+import {
+  evaluateMergeGate,
+  type MergeGateAnswer,
+  taskIdOfBrainBranch,
+} from "@apptoria/orchestrator";
 import type { Io } from "./io.js";
 import { runnerPaths } from "./runner-process.js";
 import { parse, UsageError } from "./task-command.js";
@@ -151,7 +155,9 @@ export async function gateCommand(argv: string[], io: Io): Promise<number> {
     for (const a of refused) {
       io.err(`  ${answerLine(a)}`);
       for (const reason of a.reasons) io.err(`    ${reason}`);
-      if (a.taskId && (a.why === "not_cleared" || a.why === "not_classified")) {
+      if (a.taskId && taskIdOfBrainBranch(a.branch) !== undefined) {
+        io.err(`  Show it:      ${prefix} brain show ${a.taskId}`);
+      } else if (a.taskId && (a.why === "not_cleared" || a.why === "not_classified")) {
         io.err(`  Review it:    ${prefix} review ${a.taskId}`);
         io.err(`  Approve it:   ${prefix} approve ${a.taskId}   (the factory merges it for you)`);
       }
@@ -166,7 +172,9 @@ export async function gateCommand(argv: string[], io: Io): Promise<number> {
   for (const a of refused) {
     io.err(`  ${answerLine(a)}`);
     for (const reason of a.reasons) io.err(`    ${reason}`);
-    if (a.taskId && (a.why === "not_cleared" || a.why === "not_classified")) {
+    if (a.taskId && taskIdOfBrainBranch(a.branch) !== undefined) {
+      io.err(`  Show it: ${prefix} brain show ${a.taskId}`);
+    } else if (a.taskId && (a.why === "not_cleared" || a.why === "not_classified")) {
       io.err(`  To keep it and record your approval: ${prefix} approve ${a.taskId}`);
     }
     await notifier.notify({

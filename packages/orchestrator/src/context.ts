@@ -90,6 +90,8 @@ export type OrchestratorDeps = {
   brainIndex?: BrainEntryIndex;
   /** One brain change per product at a time (milestone 5 design 7.4). */
   locks: ProjectLocks;
+  /** How long a brain change waits for the product's brain lock. Default 60 s; tests shorten it. */
+  brainLockWaitMs?: number;
   /** Factory-scope entries the factory learned, outside the tracked brain (milestone 5 design 7.6). */
   learned?: LearnedBrainStore;
   /**
