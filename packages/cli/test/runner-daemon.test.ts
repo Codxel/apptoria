@@ -204,7 +204,8 @@ function factoryPids(f: Fixture): number[] {
 }
 
 async function killAll(f: Fixture): Promise<void> {
-  for (const pid of factoryPids(f)) await killTree(pid);
+  // All at once: one by one, a worker can finish its step while the others are being killed.
+  await Promise.all(factoryPids(f).map((pid) => killTree(pid)));
   await waitFor("the factory processes to end", () => factoryPids(f).length === 0, 20_000);
 }
 
@@ -329,7 +330,9 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
   });
 
   it("D4: after the daemon and its workers are killed mid-step, a new runner finishes the tasks", async () => {
-    f = fixture(5000);
+    // Long enough that the kill always lands inside the step, even on a slow Windows runner where
+    // spawning and killing processes takes seconds; the restarted step waits it out again.
+    f = fixture(20_000);
     const fx = f;
     const started = cli(fx, ["runner", "start"]);
     expect(started.status, started.out).toBe(0);
@@ -353,7 +356,7 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     await waitFor(
       "both tasks at risk",
       () => ids.every((id) => stateOf(fx, id) === "risk"),
-      60_000,
+      120_000,
       () => statesOf(fx),
     );
     const repeated = query(
