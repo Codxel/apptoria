@@ -403,6 +403,11 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     const restarted = cli(fx, ["runner", "start"]);
     expect(restarted.status, restarted.out).toBe(0);
     await waitFor("the task at human_review", () => stateOf(fx, id as string) === "human_review");
+    // The worker moves the task first and settles its lease just after.
+    await waitFor(
+      "the lease to settle",
+      () => query(fx, "SELECT 1 FROM task_leases WHERE outcome IS NULL").length === 0,
+    );
     const outcomes = query<{ outcome: string }>(
       fx,
       "SELECT outcome FROM task_leases ORDER BY claimed_at",
