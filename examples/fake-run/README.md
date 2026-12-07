@@ -8,8 +8,9 @@ What the script does for the task "add a health endpoint":
 2. Analysis round 1 asks one question: what the health check returns (press Enter to take the suggested answer).
 3. Analysis round 2 has no questions, so the plan is written. It needs no approval, so it is approved automatically.
 4. The fake builder writes `src/health.mjs` and `test/health.test.mjs` and commits them on the task branch.
-5. Verification runs the tests and review round 1 starts. The security and code reviewers find nothing; the UI and UX reviews are skipped by rule because the change has no UI. With no finding of medium severity or above, the verdict is `approve` by rule (no approver call), and the task stops at `risk`, waiting for your review (risk classification arrives in milestone 4).
-6. You decide: `factory review` shows the change, `factory approve` merges it into the demo repo's `main` with a merge commit (nothing is pushed), and `factory reject --comments` sends it back to the builder.
+5. Verification runs the tests and review round 1 starts. The security and code reviewers find nothing; the UI and UX reviews are skipped by rule because the change has no UI. With no finding of medium severity or above, the verdict is `approve` by rule (no approver call).
+6. The risk classification runs: `src/health.mjs` is a backend file, so the rules say medium (rule M5); the scripted classifier answers low, and the higher level wins. A medium-risk change is never merged on its own, so the task stops at `human_review`, waiting for your review.
+7. You decide: `factory review` shows the change and its risk, `factory approve` merges it into the demo repo's `main` with a merge commit (nothing is pushed), and `factory reject --comments` sends it back to the builder.
 
 ## 1. Create the demo repo
 
@@ -50,7 +51,7 @@ corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/proj
 corepack pnpm factory status
 ```
 
-Expected end: `T-0001 is risk: Approved in round 1. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-0001-add-a-health-endpoint`.
+Expected end: `T-0001 is human_review: Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. Waiting for your review. Branch factory/T-0001-add-a-health-endpoint`, then `Run: corepack pnpm factory review T-0001  (risk medium: ...)`.
 
 Then review the change and decide (with the variables above still set):
 
@@ -59,7 +60,7 @@ corepack pnpm factory review T-0001
 corepack pnpm factory approve T-0001
 ```
 
-`approve` merges the task branch into the demo repo's `main` with a merge commit, removes the worktree and the branch, and ends with `T-0001 is done`. Nothing is pushed.
+`review` shows the `Risk:` block (`Risk: medium`, `Rules: medium` with the M5 hit, `Model: low` with its reason, `Gate: action_required: the change is medium risk`). `approve` prints `Risk: medium`, merges the task branch into the demo repo's `main` with a merge commit, removes the worktree and the branch, and ends with `T-0001 is done`. Nothing is pushed. For a change that merges on its own, see [examples/risk-smoke](../risk-smoke/README.md).
 
 To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `corepack pnpm factory resume T-0001` asks the question and finishes the run. Without a terminal, answer through a file instead (PowerShell, with the variables above still set):
 
@@ -72,12 +73,12 @@ corepack pnpm factory status T-0001
 
 The template has the suggested option selected, so it can be sent back as it is. `status T-0001` shows the review round, each review (security and code completed with no findings, UX and UI skipped because the change has no UI), and the verdict `approve by rule`. Each run of the script is one task; run it again and it creates `T-0002` in the same way.
 
-Any other git repo works as the target too, for example a test app in `..\testing-ground\demo-app` next to the factory folder; the factory writes nothing there except the task branch. When you are done with the variables: `Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT`.
+Any other git repo works as the target too, for example a test app in `..\testing-ground\demo-app` next to the factory folder; the factory writes nothing there except the task branch, the merge at `approve`, and its two merge hooks in the repo's `.git\hooks` (after a dry run in another data folder, `corepack pnpm factory hooks install --all` without the variables points them back at your real one). When you are done with the variables: `Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT`.
 
 ## 3. Look at what happened
 
 - `git -C .apptoria/dry-run/projects/demo-app log main..factory/T-0001-add-a-health-endpoint` shows the builder's commit; `main` is unchanged.
 - The worktree is under `$APPTORIA_HOME/worktrees/`, never inside the demo repo.
-- `$APPTORIA_HOME/runs/T-0001/` has the audit log: `00-analysis/plan.internal.md` (with the sources table, including the factory brain entry it cites), `00-analysis/plan.md` (the client version), `02-build/` and `03-verify/` (the build and test reports), `04-review/round-1/` (the review input bundle, the diff, and one `review.json` per reviewer), `05-approve/verdict-1.json`, `cost.json`, `events.jsonl`, and a `meta.json` per step. Costs are fake ($0.01 per step).
+- `$APPTORIA_HOME/runs/T-0001/` has the audit log: `00-analysis/plan.internal.md` (with the sources table, including the factory brain entry it cites), `00-analysis/plan.md` (the client version), `02-build/` and `03-verify/` (the build and test reports), `04-review/round-1/` (the review input bundle, the diff, and one `review.json` per reviewer), `05-approve/verdict-1.json`, `06-risk/` (`risk.json`, `risk-gate.json`, and the classifier step under `round-1/`), `cost.json`, `events.jsonl`, and a `meta.json` per step. Costs are fake ($0.01 per step).
 
 Delete `.apptoria/dry-run` when you are done; it holds the demo repo too. If you used a demo repo outside that folder, a dry-run branch can stay checked out in a leftover worktree after you delete the data folder; run `git -C <demo repo> worktree prune` (or `git -C <demo repo> worktree remove --force <worktree path>`) before deleting the branch. The script cites `brain/conventions.md` in the factory brain, so leave `APPTORIA_BRAIN_DIR` unset.
