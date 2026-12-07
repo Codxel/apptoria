@@ -20,7 +20,11 @@ import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
 import { readApproval } from "./handlers/load.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
 import { readVerdict } from "./handlers/reviewing.js";
+import { recordFailure } from "./learning/failures.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
+
+/** `crashLimit`: the runner's crash limit; a `crash_limit` failure record is written (milestone 5 design 5.1). */
+export type BlockByFactoryOptions = { crashLimit?: { abandons: number } };
 
 export type Orchestrator = {
   createTask(input: CreateTaskInput): Promise<TaskRecord>;
@@ -49,7 +53,12 @@ export type Orchestrator = {
    * often) and housekeeping. Under the task lock; a task already blocked or finished is left as
    * it is. Returns the record afterwards.
    */
-  blockByFactory(tenantId: string, taskId: string, note: string): Promise<TaskRecord>;
+  blockByFactory(
+    tenantId: string,
+    taskId: string,
+    note: string,
+    options?: BlockByFactoryOptions,
+  ): Promise<TaskRecord>;
   /**
    * Raises the task budget by `usd` (`resume --add-budget`, design section 8): the store,
    * `task.json`, `cost.json`, and a notice event naming who raised it. Under the task lock; a
@@ -176,9 +185,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         }
       }),
 
-    blockByFactory: (tenantId, taskId, note) =>
+    blockByFactory: (tenantId, taskId, note, options = {}) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
         if (record.state === "blocked" || TERMINAL_STATES.has(record.state)) return record;
+        if (options.crashLimit) {
+          await recordFailure(ctx, {
+            kind: "crash_limit",
+            step: record.state,
+            reason: `the run stopped unexpectedly while ${record.state}`,
+            summary: `The run stopped unexpectedly ${options.crashLimit.abandons} times in a row while ${record.state}`,
+          });
+        }
         await block(ctx, record.state, note);
         return (await d.store.get(tenantId, taskId)) ?? record;
       }),

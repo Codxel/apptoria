@@ -12,11 +12,11 @@ import {
   type FixItem,
   type MachineResult,
 } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -321,7 +321,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     return "park";
   }
   if (!result.ok && result.reason === "budget_exceeded") {
-    await block(ctx, "building", budgetNote(await computeCost(runLog, ctx.ref, ctx.task)));
+    await block(ctx, "building", await budgetLimitNote(ctx, "building"));
     return "park";
   }
   if (!result.ok && NON_RETRYABLE.has(result.cause)) {

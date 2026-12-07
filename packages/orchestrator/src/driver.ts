@@ -11,6 +11,7 @@ import { handleReviewing } from "./handlers/reviewing.js";
 import { handleRisk } from "./handlers/risk.js";
 import type { Handler } from "./handlers/types.js";
 import { handleVerifying } from "./handlers/verifying.js";
+import { recordFailure } from "./learning/failures.js";
 import { leakNote } from "./publish.js";
 
 /** States the driver acts on. Every other state parks the loop. */
@@ -93,6 +94,14 @@ export async function drive(
       } catch (error) {
         if (!(error instanceof LeakError)) throw error;
         const now = await requireRecord(d, ref);
+        const rules = [...new Set(error.leaks.map((l) => l.rule))].join(", ");
+        // The leak rules only, never the matched text (milestone 5 design 5.1).
+        await recordFailure(current, {
+          kind: "leak_blocked",
+          step: now.state,
+          reason: `leak rules: ${rules}`,
+          summary: `The leak filter blocked client content while ${now.state}: ${rules}`,
+        });
         await block(current, now.state, leakNote(error));
         return requireRecord(d, ref);
       }

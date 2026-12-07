@@ -12,12 +12,18 @@ import {
   type Workspace,
 } from "@apptoria/core";
 import { approverPolicy, guardFor, supervisorPolicy } from "@apptoria/hooks";
-import { approverCall, type FlaggedFinding, inScopeFindings, scopeCall } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
+import {
+  approverCall,
+  type FlaggedFinding,
+  inScopeFindings,
+  REVIEWER_MACHINES,
+  scopeCall,
+} from "@apptoria/machines";
 import {
   block,
   brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -27,6 +33,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { recordFailure } from "../learning/failures.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
@@ -317,7 +324,7 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
     await finishStep(ctx, folder, call, result);
     const note =
       result.reason === "budget_exceeded"
-        ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
+        ? await budgetLimitNote(ctx, "approving")
         : await recordStepFailure(ctx, "Approver step failed", call, result, denials);
     await block(ctx, "approving", note);
     return undefined;
@@ -336,7 +343,31 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
   };
   await runLog.writeJson(ctx.ref, paths.verdict(round), verdict, "internal");
   await finishStep(ctx, folder, call, result);
+  if (verdict.decision !== "approve") await recordChangeRequests(ctx, verdict, reviews);
   return verdict;
+}
+
+/**
+ * One `changes_requested` record per requested change (milestone 5 design 5.1): the reviewer
+ * kind, the finding's severity and title.
+ */
+async function recordChangeRequests(
+  ctx: Ctx,
+  verdict: Verdict,
+  reviews: readonly Review[],
+): Promise<void> {
+  const byId = new Map(allFindings(reviews).map((f) => [f.id, f] as const));
+  for (const change of verdict.changes) {
+    const f = change.findingId !== undefined ? byId.get(change.findingId) : undefined;
+    const text = f ? `${f.reviewer} ${f.severity}: ${f.title}` : change.instruction;
+    await recordFailure(ctx, {
+      kind: "changes_requested",
+      step: "approve",
+      ...(f ? { machine: REVIEWER_MACHINES[f.reviewer] } : { machine: "approver" as const }),
+      reason: text,
+      summary: `Change requested in round ${verdict.round}: ${text}`,
+    });
+  }
 }
 
 /** `SEC-1 critical Title; ...` for the first pending changes of a verdict. */

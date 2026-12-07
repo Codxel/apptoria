@@ -9,11 +9,12 @@ import {
 import { guardFor, supervisorPolicy } from "@apptoria/hooks";
 import { analyzeCall, planCall, validateAnalysis, validatePlan } from "@apptoria/machines";
 import { planApprovalReasons } from "../approval-rules.js";
-import { budgetNote, computeCost } from "../budget.js";
+import { computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -169,7 +170,7 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
     await finishStep(ctx, folder, call, result);
     const note =
       result.reason === "budget_exceeded"
-        ? budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task))
+        ? await budgetLimitNote(ctx, "analyzing")
         : await recordStepFailure(ctx, `Analysis round ${round} failed`, call, result, denials);
     await block(ctx, "analyzing", note);
     return false;
@@ -269,7 +270,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
       await finishStep(ctx, paths.specFolder, call, result);
       const note =
         result.reason === "budget_exceeded"
-          ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
+          ? await budgetLimitNote(ctx, "analyzing")
           : await recordStepFailure(ctx, "Planning failed", call, result, denials);
       await block(ctx, "analyzing", note);
       return undefined;

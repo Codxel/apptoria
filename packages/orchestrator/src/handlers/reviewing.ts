@@ -30,11 +30,11 @@ import {
   type ReviewerScreenshots,
   reviewerCall,
 } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -331,7 +331,7 @@ async function runReviewers(
     allowed.remainingUsd,
   );
   if (!split.ok) {
-    await block(ctx, "reviewing", budgetNote(await computeCost(runLog, ctx.ref, ctx.task)));
+    await block(ctx, "reviewing", await budgetLimitNote(ctx, "reviewing"));
     return false;
   }
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));
@@ -435,7 +435,7 @@ async function runReviewers(
   if (failed && !failed.result.ok) {
     const note =
       failed.result.reason === "budget_exceeded"
-        ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
+        ? await budgetLimitNote(ctx, "reviewing")
         : await recordStepFailure(
             ctx,
             `Review step failed: ${failed.call.machine}`,

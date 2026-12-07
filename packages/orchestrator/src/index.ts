@@ -58,7 +58,19 @@ export {
 } from "./handlers/risk.js";
 export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
 export { reviewingNote } from "./handlers/verifying.js";
-export { createOrchestrator, type Orchestrator } from "./orchestrator.js";
+export {
+  FAILURES_FILE,
+  type FailureInput,
+  failureHistory,
+  failureRoots,
+  groupDenials,
+  recordFailure,
+} from "./learning/failures.js";
+export {
+  type BlockByFactoryOptions,
+  createOrchestrator,
+  type Orchestrator,
+} from "./orchestrator.js";
 export { leakNote, writeClientArtifact } from "./publish.js";
 export { CLIENT_LABELS, clientLabels } from "./render/i18n.js";
 export { renderPlanClient } from "./render/plan-client.js";

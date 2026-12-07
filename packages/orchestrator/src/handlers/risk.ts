@@ -18,10 +18,10 @@ import {
 } from "@apptoria/core";
 import { guardFor, riskClassifierPolicy } from "@apptoria/hooks";
 import { riskClassifierCall } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -356,7 +356,7 @@ async function classifyWithModel(
     };
   }
   if (result.reason === "budget_exceeded") {
-    const note = budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task));
+    const note = await budgetLimitNote(ctx, "risk");
     return {
       model: { status: "skipped_budget", reasons: [note] },
       truncated: call.patchTruncated,

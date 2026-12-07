@@ -7,6 +7,7 @@ import {
   type AnalysisPoint,
   defineFactoryConfig,
   type FactoryConfig,
+  type FailureStore,
   type Finding,
   type InternalQuestion,
   type InternalQuestionnaire,
@@ -35,6 +36,7 @@ import {
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
   SqliteCostLedger,
+  SqliteFailureStore,
   SqliteProjectRegistry,
   SqliteTaskStore,
 } from "../../adapters/src/index.js";
@@ -215,6 +217,8 @@ export type Harness = {
   project: Project;
   /** The spend ledger, when the harness was made with `ledger: true`. */
   ledger?: SqliteCostLedger;
+  /** The failure store, when the harness was made with `failures` (milestone 5). */
+  failures?: FailureStore;
   /** A fresh orchestrator over the same database, run folder, and repo (a new process). */
   reopen(options?: {
     handlers?: FakeHandlers;
@@ -239,6 +243,10 @@ export async function makeHarness(options: {
   brainTools?: boolean;
   /** Wire the spend ledger and the queue (milestone 3 design 8). */
   ledger?: boolean;
+  /** Wire a failure store: `true` for the SQLite one, or a given store (milestone 5). */
+  failures?: boolean | FailureStore;
+  /** Secret values masked in failure summaries. */
+  secrets?: string[];
   /** The orchestrator's clock. */
   now?: () => Date;
   /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
@@ -275,6 +283,10 @@ export async function makeHarness(options: {
     });
     const notifier = new RecordingNotifier();
     const ledger = options.ledger ? new SqliteCostLedger({ path: env.dbPath }) : undefined;
+    const sqliteFailures =
+      options.failures === true ? new SqliteFailureStore({ path: env.dbPath }) : undefined;
+    const failures =
+      sqliteFailures ?? (typeof options.failures === "object" ? options.failures : undefined);
     const orchestrator = createOrchestrator({
       store,
       projects,
@@ -291,6 +303,8 @@ export async function makeHarness(options: {
       ...(options.brainTools !== false ? { brainTools: createBrainToolServer } : {}),
       ...(screenshots ? { screenshots } : {}),
       ...(ledger ? { ledger, queue: store } : {}),
+      ...(failures ? { failures } : {}),
+      ...(options.secrets ? { secrets: options.secrets } : {}),
       ...(options.now ? { now: options.now } : {}),
     });
     const project: Project = {
@@ -315,6 +329,7 @@ export async function makeHarness(options: {
       orchestrator,
       project,
       ...(ledger ? { ledger } : {}),
+      ...(failures ? { failures } : {}),
       reopen: (o = {}) =>
         build(
           o.handlers ?? handlers,
@@ -326,6 +341,7 @@ export async function makeHarness(options: {
         await store.close();
         await projects.close();
         await ledger?.close();
+        await sqliteFailures?.close();
       },
       dispose: async () => {
         await harness.close();

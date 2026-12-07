@@ -24,6 +24,7 @@ import {
   SqliteProjectRegistry,
   SqliteRunnerRegistry,
   SqliteTaskStore,
+  secretNeedles,
   TerminalNotifier,
   TerminalRequesterChannel,
 } from "@apptoria/adapters";
@@ -296,6 +297,7 @@ export function compose(
     brainIndex,
     locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
     learned: new FsLearnedBrain(join(env.home, "learned")),
+    secrets: secretNeedles(io.env),
   });
   return {
     orchestrator,
