@@ -49,7 +49,7 @@ describe("factory CLI", () => {
   it("prints help by default", async () => {
     const { out, io } = capture();
     expect(await run([], io)).toBe(0);
-    expect(out.join("\n")).toContain("Usage: factory");
+    expect(out.join("\n")).toContain("Usage: corepack pnpm factory <command>");
   });
 });
 

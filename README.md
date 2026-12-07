@@ -25,18 +25,19 @@ Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in plac
 
 ## Getting started
 
-Requirements: Node 22.13 or later and pnpm 10. Corepack ships with Node and runs the pinned pnpm without installing it globally: write `corepack pnpm` wherever this README says `pnpm` (for example `corepack pnpm build`). `corepack enable` adds a global `pnpm` command instead; it is optional.
+Requirements: Node 22.13 or later and pnpm 10. Corepack ships with Node and runs the pinned pnpm without installing it globally, so commands here are written as `corepack pnpm ...`. With `corepack enable` (optional) you can drop the `corepack` word. The CLI prints its hints the way it was started.
 
 ```sh
-pnpm install
-pnpm build
-pnpm factory status        # task board (creates .apptoria/factory.db on first run)
-pnpm factory config        # models, budgets, and limits in use
+corepack pnpm install
+corepack pnpm build
+corepack pnpm factory doctor        # key, engine binary, git, and screenshots; no model call
+corepack pnpm factory status        # task board (creates .apptoria/factory.db on first run)
+corepack pnpm factory config        # models, budgets, and limits in use
 ```
 
 Everything the factory and pnpm write stays inside this folder, in git-ignored folders (`.apptoria/`, `.pnpm-store/`, `.pnpm-cache/`, `.pnpm-state/`, `.tmp/`); see decision 0015. Run pnpm from this folder.
 
-To have `factory` on your path, run `pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
+To have `factory` on your path, run `corepack pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
 
 Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit.
 
@@ -48,26 +49,36 @@ A task goes through analysis (with questions when something is ambiguous), a pla
 
    ```sh
    APPTORIA_HOME=/tmp/apptoria-dry APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json \
-     pnpm factory task "add a health endpoint" --repo ../demo-app
-   pnpm factory status
+     corepack pnpm factory task "add a health endpoint" --repo ../demo-app
+   corepack pnpm factory status
    ```
 
 2. Then the real engines (the default: with `APPTORIA_AGENT_RUNNER` unset, each machine runs on the provider named in `factory.config.ts`, today `anthropic` for all):
 
    ```sh
-   pnpm factory task "add a health endpoint that returns status ok" --repo ../demo-app --budget 3
+   corepack pnpm factory task "add a health endpoint that returns status ok" --repo ../demo-app --budget 3
    ```
 
    Each provider in use needs its own key variable; for `anthropic` that is `ANTHROPIC_API_KEY`. It comes from your shell or from `.env` in this folder. The factory never logs or copies the key, agents cannot read `.env`, and every `ANTHROPIC_*` variable is removed before the product's lint, types, and test commands run.
 
-Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `factory resume T-NNNN` continues it later. A blocked task needs `factory resume T-NNNN --instructions "<what to do>"`; `factory cancel T-NNNN` removes its worktree. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
+Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `corepack pnpm factory resume T-NNNN` continues it later. Without a terminal, use files instead:
+
+```sh
+corepack pnpm factory answer T-NNNN --template answers.json    # suggested options selected; edit it
+corepack pnpm factory answer T-NNNN --answers answers.json     # submit, then the run continues
+corepack pnpm factory plan T-NNNN --show                       # the plan and why it needs approval
+corepack pnpm factory plan T-NNNN --approve                    # or --refine "<comments>" or --refine-file <path>
+corepack pnpm factory status T-NNNN                            # state, spend by machine, denied tool calls, last failure
+```
+
+Files may be UTF-8 (with or without BOM) or UTF-16 LE, so files saved by Windows PowerShell work as they are. A blocked task is retried with `corepack pnpm factory resume T-NNNN`, optionally with `--instructions "<what to do>"` or `--instructions-file <path>`; `corepack pnpm factory cancel T-NNNN` removes its worktree. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
 
 ### Development
 
 ```sh
-pnpm lint        # Biome, plus a check that rejects em dashes
-pnpm typecheck   # tsc project references, including tests
-pnpm test        # Vitest
+corepack pnpm lint        # Biome, plus a check that rejects em dashes
+corepack pnpm typecheck   # tsc project references, including tests
+corepack pnpm test        # Vitest
 docker build -t apptoria-orchestrator . && docker run --rm apptoria-orchestrator status
 ```
 

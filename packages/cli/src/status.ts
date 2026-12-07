@@ -1,12 +1,24 @@
-import { TASK_STATES, type TaskRecord, type TaskState } from "@apptoria/core";
+import {
+  type CostSummary,
+  type RunEvent,
+  type RunState,
+  type StepMeta,
+  TASK_STATES,
+  type TaskRecord,
+  type TaskState,
+} from "@apptoria/core";
 
 /** Per-task extras from the run folder, when `run.json` exists. */
 export type StatusDetails = Map<string, { spentUsd?: number; branch?: string }>;
 
 /** Renders the task board shown by `factory status`. Pure, so it is easy to test. */
-export function renderStatus(records: TaskRecord[], details: StatusDetails = new Map()): string {
+export function renderStatus(
+  records: TaskRecord[],
+  details: StatusDetails = new Map(),
+  prefix = "factory",
+): string {
   if (records.length === 0) {
-    return 'No tasks yet. Create one with: factory task "<description>" --repo <path>';
+    return `No tasks yet. Create one with: ${prefix} task "<description>" --repo <path>`;
   }
   const byState = new Map<TaskState, TaskRecord[]>();
   for (const record of records) {
@@ -31,4 +43,108 @@ export function renderStatus(records: TaskRecord[], details: StatusDetails = new
     }
   }
   return lines.join("\n");
+}
+
+/** Refused tool calls of one step, by tool and rule. */
+export type DeniedGroup = { step: string; tool: string; ruleId: string; count: number };
+
+/** What `factory status T-NNNN` shows (milestone 1 fields; review fields arrive later). */
+export type TaskDetail = {
+  record: TaskRecord;
+  run?: RunState;
+  cost?: CostSummary;
+  denied: DeniedGroup[];
+};
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** Renders the detail view of one task. Pure; `hints` are the next-step lines, if any. */
+export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): string {
+  const { task, state, note, updatedAt } = detail.record;
+  const { run, cost } = detail;
+  const lines = [
+    `${task.id}  ${task.projectId}  ${task.title}`,
+    `State: ${state}${note ? `: ${note}` : ""}  (since ${updatedAt})`,
+    `Kind: ${task.kind}, language ${task.language}, requested by ${task.requestedBy}`,
+  ];
+  if (run) {
+    const plan = run.planVersion > 0 ? `, plan v${run.planVersion}` : "";
+    lines.push(`Analysis round: ${run.round}${plan}`);
+    if (run.workspace) lines.push(`Branch: ${run.workspace.branch}`);
+  }
+  if (cost) {
+    const machines = Object.entries(cost.byMachine)
+      .filter(([, value]) => value > 0)
+      .map(([machine, value]) => `${machine} ${usd(value)}`);
+    lines.push(
+      `Spent: ${usd(cost.totalUsd)} of ${usd(task.budgetUsd)}${machines.length > 0 ? ` (${machines.join(", ")})` : ""}`,
+    );
+  } else {
+    lines.push(`Spent: ${usd(0)} of ${usd(task.budgetUsd)}`);
+  }
+  if (detail.denied.length === 0) {
+    lines.push("Denied tool calls: none");
+  } else {
+    lines.push("Denied tool calls:");
+    const bySteps = new Map<string, DeniedGroup[]>();
+    for (const group of detail.denied) {
+      const list = bySteps.get(group.step) ?? [];
+      list.push(group);
+      bySteps.set(group.step, list);
+    }
+    for (const [step, groups] of bySteps) {
+      const items = groups.map((g) => `${g.tool} x${g.count} (${g.ruleId})`);
+      lines.push(`  ${step}: ${items.join(", ")}`);
+    }
+  }
+  const last = run?.lastFailure;
+  if (last) {
+    lines.push(
+      `Last failure: ${last.step} (${last.machine}), cause ${last.cause}, ${last.count} time${last.count === 1 ? "" : "s"}, ${usd(last.costUsd)} spent on it`,
+    );
+  }
+  lines.push(...hints);
+  return lines.join("\n");
+}
+
+/**
+ * Merges refused tool calls from the step metas and the `hook_denied` events without counting a
+ * call twice: per step, tool, and rule the larger count wins (metas keep at most 20 per attempt;
+ * events also carry denials, such as the tripwire, that no meta lists).
+ */
+export function mergeDenied(
+  metas: Pick<StepMeta, "step" | "denied">[],
+  events: Pick<RunEvent, "type" | "step" | "data">[],
+): DeniedGroup[] {
+  const count = (pairs: { step: string; tool: string; ruleId: string }[]) => {
+    const map = new Map<string, number>();
+    for (const p of pairs) {
+      const key = JSON.stringify([p.step, p.tool, p.ruleId]);
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  };
+  const fromMetas = count(
+    metas.flatMap((m) => (m.denied ?? []).map((d) => ({ step: m.step, ...d }))),
+  );
+  const fromEvents = count(
+    events
+      .filter((e) => e.type === "hook_denied")
+      .map((e) => ({
+        step: e.step ?? "unknown",
+        tool: typeof e.data?.tool === "string" ? e.data.tool : "(none)",
+        ruleId: typeof e.data?.ruleId === "string" ? e.data.ruleId : "unknown",
+      })),
+  );
+  const groups: DeniedGroup[] = [];
+  for (const key of new Set([...fromMetas.keys(), ...fromEvents.keys()])) {
+    const [step, tool, ruleId] = JSON.parse(key) as [string, string, string];
+    groups.push({
+      step,
+      tool,
+      ruleId,
+      count: Math.max(fromMetas.get(key) ?? 0, fromEvents.get(key) ?? 0),
+    });
+  }
+  return groups;
 }

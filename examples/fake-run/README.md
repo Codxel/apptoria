@@ -29,7 +29,7 @@ In cmd, use `mkdir .apptoria\dry-run\projects\demo-app` (no `-p`) and backslashe
 
 ## 2. Run the task
 
-Build once (`pnpm install` and `pnpm build`), then from the `apptoria` folder set the variables and run the task.
+Build once (`corepack pnpm install` and `corepack pnpm build`), then from the `apptoria` folder set the variables and run the task.
 
 PowerShell:
 
@@ -37,21 +37,21 @@ PowerShell:
 $env:APPTORIA_HOME = ".apptoria\dry-run"
 $env:APPTORIA_AGENT_RUNNER = "fake"
 $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
-pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
-pnpm factory status
+corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
+corepack pnpm factory status
 ```
 
 bash or zsh:
 
 ```sh
 export APPTORIA_HOME=.apptoria/dry-run APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json
-pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
-pnpm factory status
+corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
+corepack pnpm factory status
 ```
 
 Expected end: `T-0001 is reviewing: Verified. Ready for review (reviewers arrive in milestone 2). Branch factory/T-0001-add-a-health-endpoint`.
 
-To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `pnpm factory resume T-0001` asks the question and finishes the run. Each run of the script is one task; run it again and it creates `T-0002` in the same way.
+To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `corepack pnpm factory resume T-0001` asks the question and finishes the run. Without a terminal, `corepack pnpm factory answer T-0001 --template answers.json` writes the answers file and `corepack pnpm factory answer T-0001 --answers answers.json` submits it and finishes the run. Each run of the script is one task; run it again and it creates `T-0002` in the same way.
 
 ## 3. Look at what happened
 

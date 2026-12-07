@@ -3,26 +3,38 @@ import { FsRunLog, SqliteTaskStore } from "@apptoria/adapters";
 import {
   CostSummarySchema,
   checkEngineAssignments,
-  type EngineCatalog,
-  type EngineDescriptor,
-  type FactoryConfig,
   loadRuntimeEnv,
   MACHINES,
+  RunEventSchema,
   RunStateSchema,
-  type RuntimeEnv,
   type TaskRecord,
 } from "@apptoria/core";
+import { readMetas } from "@apptoria/orchestrator";
+import { answerCommand } from "./answer-command.js";
 import { describeEngines } from "./compose.js";
+import { doctorCommand } from "./doctor.js";
+import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
+import { commandPrefix, nextStepHints } from "./hints.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
-import { renderStatus, type StatusDetails } from "./status.js";
-import { cancelCommand, resumeCommand, taskCommand, UsageError } from "./task-command.js";
+import { planCommand } from "./plan-command.js";
+import { mergeDenied, renderStatus, renderTaskDetail, type StatusDetails } from "./status.js";
+import {
+  cancelCommand,
+  parse,
+  requireTaskId,
+  resumeCommand,
+  taskCommand,
+  UsageError,
+} from "./task-command.js";
 
+export { apiKeyLine, apiKeyLines, providersInUse } from "./engine-report.js";
 export type { Io } from "./io.js";
 
 const VERSION = "0.1.0";
 
-const HELP = `Usage: factory <command> [options]
+const HELP = `Usage: corepack pnpm factory <command> [options]
+(from the factory folder; pnpm factory with pnpm on the path, or factory when linked)
 
 Commands:
   task "<text>" --repo <path>   Create a task for a product repo and run it
@@ -33,15 +45,27 @@ Commands:
       --no-input                                Never prompt: park at questions or plan review
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
+      --instructions-file <path>                The same, read from a text file
       --force                                   Retry after the same non-retryable failure twice
-      --no-input                               Never prompt
+      --no-input                                Never prompt
+  answer T-NNNN                 Answer the questions of a parked task without prompting
+      --template <file.json>                    Write an answers file with the suggestions selected
+      --answers <file.json>                     Submit the edited file, then continue the run
+      --no-run                                  Only record the answers
+  plan T-NNNN                   Review the plan of a parked task without prompting
+      --show                                    Print the plan and why it needs approval
+      --approve                                 Approve it, then continue the run
+      --refine "<comments>"                     Send it back to analysis with comments
+      --refine-file <path>                      The same, comments read from a text file
   cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
-  status                        Show every task and its state
+  status [T-NNNN]               Show every task and its state, or the details of one task
   config                        Show the provider and model per machine, budgets, and limits
+  doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
 
-Exit codes for task and resume: 0 parked or ready for review, 2 blocked, 3 cancelled.
-Other commands: 0 success. Any command: 1 usage or internal error.
+Exit codes for task, resume, answer, and plan: 0 parked or ready for review, 2 blocked,
+3 cancelled. doctor: 0 ready for a real run, 1 not ready. Other commands: 0 success.
+Any command: 1 usage or internal error.
 
 Environment:
   APPTORIA_HOME          Factory data folder (default .apptoria in this install)
@@ -58,64 +82,6 @@ Environment:
 
 One key variable per provider in use (environment or .env in this folder):
   ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)`;
-
-/** Says whether an engine's key is set and where it came from, never its value. */
-export function apiKeyLine(descriptor: EngineDescriptor, io: Io): string {
-  const variable = descriptor.keyVariable;
-  if (variable === undefined) {
-    return descriptor.provider === "fake"
-      ? "API key: not needed (fake runner)"
-      : `API key: not needed (${descriptor.provider} engine)`;
-  }
-  const key = io.env[variable]?.trim();
-  if (!key) return `API key: ${variable} missing (add it to .env in the factory folder)`;
-  const source = io.envFromFile?.has(variable) ? ".env file" : "environment";
-  // Shape check only. The value itself is never printed.
-  if (descriptor.keyLooksValid && !descriptor.keyLooksValid(key)) {
-    return `API key: ${variable} found (${source}) but it does not look like a key for provider ${descriptor.provider}; check for a typo, quotes, or a key from another service`;
-  }
-  return `API key: ${variable} found (${source})`;
-}
-
-/** Providers named by the config (machines and fallbacks), in machine order. */
-export function providersInUse(config: FactoryConfig): string[] {
-  const providers = new Set<string>();
-  for (const machine of MACHINES) {
-    const m = config.machines[machine];
-    providers.add(m.provider);
-    if (m.fallback) providers.add(m.fallback.provider);
-  }
-  return [...providers];
-}
-
-/** One key line per provider in use (one line when an override runs every provider). */
-export function apiKeyLines(
-  providers: string[],
-  catalog: Pick<EngineCatalog, "describe">,
-  io: Io,
-): string[] {
-  const lines = new Set<string>();
-  for (const provider of providers) {
-    const descriptor = catalog.describe(provider);
-    if (descriptor) lines.add(apiKeyLine(descriptor, io));
-  }
-  return [...lines];
-}
-
-/** The config and its engine problems, or why the config could not be loaded. Never throws. */
-async function engineReport(
-  env: RuntimeEnv,
-  catalog: Pick<EngineCatalog, "describe" | "providers">,
-): Promise<{ config?: FactoryConfig; lines: string[] }> {
-  let config: FactoryConfig;
-  try {
-    config = await loadFactoryConfig(env.configPath);
-  } catch (error) {
-    return { lines: [`Config: not checked (${(error as Error).message})`] };
-  }
-  const problems = checkEngineAssignments(config, catalog);
-  return { config, lines: problems.map((p) => `Engine problem: ${p}`) };
-}
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });
@@ -137,6 +103,51 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
   return details;
 }
 
+/** `factory status T-NNNN`: the detail view of one task. Spends nothing, needs no config. */
+async function statusOfTask(id: string, io: Io): Promise<number> {
+  const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
+  const store = new SqliteTaskStore({ path: env.dbPath });
+  try {
+    const record = await store.get(env.tenantId, id);
+    if (!record) throw new UsageError(`Task ${id} not found`);
+    const runLog = new FsRunLog({ runsDir: env.runsDir });
+    const ref = { tenantId: record.task.tenantId, taskId: id };
+    const run = RunStateSchema.safeParse(
+      await runLog.readJson(ref, "run.json").catch(() => undefined),
+    );
+    const cost = CostSummarySchema.safeParse(
+      await runLog.readJson(ref, "cost.json").catch(() => undefined),
+    );
+    const metas = await readMetas(runLog, ref).catch(() => []);
+    const eventsText = (await runLog.readText(ref, "events.jsonl").catch(() => undefined)) ?? "";
+    const events = eventsText
+      .split("\n")
+      .filter((l) => l.trim())
+      .flatMap((l) => {
+        try {
+          const parsed = RunEventSchema.safeParse(JSON.parse(l));
+          return parsed.success ? [parsed.data] : [];
+        } catch {
+          return [];
+        }
+      });
+    io.out(
+      renderTaskDetail(
+        {
+          record,
+          ...(run.success ? { run: run.data } : {}),
+          ...(cost.success ? { cost: cost.data } : {}),
+          denied: mergeDenied(metas, events),
+        },
+        nextStepHints(record, commandPrefix(io.env)),
+      ),
+    );
+    return 0;
+  } finally {
+    await store.close();
+  }
+}
+
 async function dispatch(command: string, rest: string[], io: Io): Promise<number> {
   switch (command) {
     case "help":
@@ -149,6 +160,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
     case "cancel":
       return cancelCommand(rest, io);
     case "status": {
+      const { positionals } = parse(rest, {});
+      if (positionals.length > 0) {
+        return statusOfTask(requireTaskId(positionals, "factory status [T-NNNN]"), io);
+      }
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const store = new SqliteTaskStore({ path: env.dbPath });
       try {
@@ -159,12 +174,20 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
-        io.out(renderStatus(records, await statusDetails(env.runsDir, records)));
+        io.out(
+          renderStatus(records, await statusDetails(env.runsDir, records), commandPrefix(io.env)),
+        );
       } finally {
         await store.close();
       }
       return 0;
     }
+    case "answer":
+      return answerCommand(rest, io);
+    case "plan":
+      return planCommand(rest, io);
+    case "doctor":
+      return doctorCommand(rest, io);
     case "config": {
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const config = await loadFactoryConfig(env.configPath);
