@@ -48,6 +48,8 @@ export {
   BRAIN_LOCK_WAIT_MS,
   type BrainApplyRefusal,
   type BrainApplyResult,
+  type BrainRevertRefusal,
+  type BrainRevertResult,
   decisionRisk,
   type MergeOutcome,
   type MergeRefusal,

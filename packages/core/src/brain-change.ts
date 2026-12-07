@@ -361,6 +361,52 @@ export function brainMergeMessage(taskId: string): string {
   return `Merge project notes from ${taskId}`;
 }
 
+/** The two commit messages of a revert (design 7.5). Fixed texts, like the ones above. */
+export function brainRevertCommitMessage(taskId: string): string {
+  parseTaskId(taskId);
+  return `Withdraw project notes from ${taskId}`;
+}
+export function brainRevertMergeMessage(taskId: string): string {
+  parseTaskId(taskId);
+  return `Merge withdrawn project notes from ${taskId}`;
+}
+
+/** The status a reverted decision gets (design 7.5). */
+export function withdrawnStatus(taskId: string): string {
+  parseTaskId(taskId);
+  return `withdrawn (${taskId} reverted)`;
+}
+
+/**
+ * The two commands `factory brain promote <path>` prints (design 7.6): a branch in the factory
+ * clone, and a copy of the learned lesson into its tracked `brain/lessons/`. Writes nothing; the
+ * Operator commits and opens a normal pull request. `windows` picks PowerShell's `Copy-Item`.
+ */
+export function brainPromoteCommands(input: {
+  /** `brain/lessons/<name>.md`. */
+  path: string;
+  /** The absolute path of the learned file. */
+  learnedFile: string;
+  /** The factory clone. */
+  factoryRoot: string;
+  windows: boolean;
+}): string[] {
+  const path = input.path.replaceAll("\\", "/");
+  if (!isLessonPath(path)) {
+    throw new Error(`Only a lesson can be promoted: brain/lessons/<name>.md, got ${path}`);
+  }
+  const name = path.slice("brain/lessons/".length);
+  const branch = `brain/promote-${name.replace(/\.md$/, "").slice(0, 60)}`;
+  const sep = input.windows ? "\\" : "/";
+  const target = [input.factoryRoot.replace(/[\\/]+$/, ""), "brain", "lessons", name].join(sep);
+  return [
+    `git -C "${input.factoryRoot}" switch -c ${branch}`,
+    input.windows
+      ? `Copy-Item "${input.learnedFile}" "${target}"`
+      : `cp "${input.learnedFile}" "${target}"`,
+  ];
+}
+
 /** Slug of a title by the rule of `taskBranchName`: ASCII, lowercase, dashes, 40 characters. */
 export function brainSlug(title: string): string {
   const slug = title
@@ -823,6 +869,18 @@ export function setStatusLine(text: string, status: string): string {
     const title = lines.findIndex((l) => /^#\s/.test(l.trim()));
     lines.splice(title + 1, 0, ...(title === -1 ? [] : [""]), `- Status: ${status}`);
   }
+  return lines.join(eol);
+}
+
+/**
+ * Removes the first line equal to `line` (trimmed) and returns the text, or undefined when no
+ * such line is there. The line ending of the text is kept.
+ */
+export function removeLine(text: string, line: string): string | undefined {
+  const { lines, eol } = splitLines(text);
+  const at = lines.findIndex((l) => l.trim() === line.trim());
+  if (at === -1) return undefined;
+  lines.splice(at, 1);
   return lines.join(eol);
 }
 

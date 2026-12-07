@@ -30,6 +30,7 @@ import {
   type FakeHandler,
   type FakeHandlers,
   FileBrainReader,
+  FsLearnedBrain,
   FsProjectLocks,
   FsRunLog,
   LocalCommandRunner,
@@ -278,6 +279,8 @@ export async function makeHarness(options: {
   brainLockWaitMs?: number;
   /** The orchestrator's clock. */
   now?: () => Date;
+  /** Wire the learned brain folder `<home>/learned` (milestone 5 design 7.6; default true). */
+  learned?: boolean;
   /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
   gateHook?: LocalGitProjectHostOptions["gateHook"];
 }): Promise<Harness> {
@@ -332,6 +335,9 @@ export async function makeHarness(options: {
       config,
       env,
       locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
+      ...(options.learned !== false
+        ? { learned: new FsLearnedBrain(join(env.home, "learned")) }
+        : {}),
       ...(options.brainTools !== false ? { brainTools: createBrainToolServer } : {}),
       ...(screenshots ? { screenshots } : {}),
       ...(ledger ? { ledger, queue: store } : {}),

@@ -24,8 +24,10 @@ import { readApproval } from "./handlers/load.js";
 import {
   applyBrainChange,
   type BrainApplyResult,
+  type BrainRevertResult,
   readProposal,
   rejectBrainEntries,
+  revertBrainChange,
 } from "./handlers/merge.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
 import { readVerdict } from "./handlers/reviewing.js";
@@ -105,6 +107,18 @@ export type Orchestrator = {
     taskId: string,
     input: { decidedBy: string; entryIds?: string[]; comments: string },
   ): Promise<string[]>;
+  /**
+   * The Operator reverses applied brain entries (design 7.5): one commit that retires, withdraws,
+   * restores a status line, or removes an appended line, through the brain gate and a merge
+   * commit; a factory-scope lesson leaves the learned folder. Never deletes a file and never
+   * pushes. Entries whose file changed since stay applied and come back in `refused` with the
+   * git commands to do it by hand. Under the task lock.
+   */
+  revertBrain(
+    tenantId: string,
+    taskId: string,
+    input: { decidedBy: string; entryIds?: string[]; comments?: string },
+  ): Promise<BrainRevertResult>;
   /**
    * Runs the learning step again for a `done` task whose step failed or was skipped (design 6.5),
    * in the foreground, with no transition. `addBudgetUsd` raises the task budget first. Throws
@@ -294,6 +308,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     rejectBrain: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), (ctx) => rejectBrainEntries(ctx, input)),
+
+    revertBrain: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx) => {
+        if (!(await readProposal(ctx))) {
+          throw new Error(`${taskId} has no brain entries proposed`);
+        }
+        return revertBrainChange(ctx, input);
+      }),
 
     learn: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {

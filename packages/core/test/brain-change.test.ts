@@ -16,6 +16,9 @@ import {
   brainGateClearsHead,
   brainGateTexts,
   brainMergeMessage,
+  brainPromoteCommands,
+  brainRevertCommitMessage,
+  brainRevertMergeMessage,
   brainSlug,
   brainWorkspaceId,
   decideBrainGate,
@@ -29,9 +32,11 @@ import {
   ProposedEntrySchema,
   parseDecision,
   parseLesson,
+  removeLine,
   renderDecision,
   renderLesson,
   setStatusLine,
+  withdrawnStatus,
 } from "../src/brain-change.js";
 import { assertClientSafe, findLeaks } from "../src/leak-filter.js";
 import type { BrainEntry } from "../src/ports.js";
@@ -825,7 +830,12 @@ describe("client-safe texts (K11)", () => {
       brainGateTexts({ conclusion: "action_required", blockers: [...BRAIN_GATE_BLOCKERS] }),
     );
     for (const t of texts) expect(() => assertClientSafe(t, { extraTerms })).not.toThrow();
-    for (const m of [brainCommitMessage("T-0001"), brainMergeMessage("T-0042")]) {
+    for (const m of [
+      brainCommitMessage("T-0001"),
+      brainMergeMessage("T-0042"),
+      brainRevertCommitMessage("T-0001"),
+      brainRevertMergeMessage("T-0042"),
+    ]) {
       expect(() => assertClientSafe(m, { extraTerms })).not.toThrow();
     }
   });
@@ -837,5 +847,52 @@ describe("client-safe texts (K11)", () => {
       findLeaks("see brain/lessons/2026-12-07-T-0001-run-tests.md").map((l) => l.rule),
     ).toContain("brain_path");
     expect(findLeaks("see lessons/2026-12-07-T-0001-run-tests.md").length).toBeGreaterThan(0);
+  });
+});
+
+describe("revert and promote helpers (milestone 5 WP7)", () => {
+  it("removeLine removes the first equal line and keeps the line ending", () => {
+    expect(removeLine("## Terms\n\n- a\n- b\n", "- a")).toBe("## Terms\n\n- b\n");
+    expect(removeLine("## Terms\r\n\r\n- a\r\n- b\r\n", "- b")).toBe("## Terms\r\n\r\n- a\r\n");
+    expect(removeLine("- a\n", "- c")).toBeUndefined();
+  });
+
+  it("withdrawnStatus and the revert messages are fixed texts", () => {
+    expect(withdrawnStatus("T-0007")).toBe("withdrawn (T-0007 reverted)");
+    expect(brainRevertCommitMessage("T-0007")).toBe("Withdraw project notes from T-0007");
+    expect(brainRevertMergeMessage("T-0007")).toBe("Merge withdrawn project notes from T-0007");
+    expect(() => brainRevertCommitMessage("nope")).toThrow();
+  });
+
+  it("brainPromoteCommands prints a branch and a copy, and refuses anything but a lesson", () => {
+    const path = "brain/lessons/2026-12-07-T-0001-do-not-push.md";
+    expect(
+      brainPromoteCommands({
+        path,
+        learnedFile: "/home/o/.apptoria/learned/brain/lessons/2026-12-07-T-0001-do-not-push.md",
+        factoryRoot: "/home/o/apptoria",
+        windows: false,
+      }),
+    ).toEqual([
+      'git -C "/home/o/apptoria" switch -c brain/promote-2026-12-07-T-0001-do-not-push',
+      'cp "/home/o/.apptoria/learned/brain/lessons/2026-12-07-T-0001-do-not-push.md" "/home/o/apptoria/brain/lessons/2026-12-07-T-0001-do-not-push.md"',
+    ]);
+    const win = brainPromoteCommands({
+      path,
+      learnedFile: "F:\\f\\.apptoria\\learned\\brain\\lessons\\x.md",
+      factoryRoot: "F:\\f\\",
+      windows: true,
+    });
+    expect(win[1]).toBe(
+      'Copy-Item "F:\\f\\.apptoria\\learned\\brain\\lessons\\x.md" "F:\\f\\brain\\lessons\\2026-12-07-T-0001-do-not-push.md"',
+    );
+    expect(() =>
+      brainPromoteCommands({
+        path: "brain/decisions/0001-x.md",
+        learnedFile: "x",
+        factoryRoot: "y",
+        windows: false,
+      }),
+    ).toThrow(/Only a lesson/);
   });
 });
