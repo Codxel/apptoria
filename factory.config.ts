@@ -35,5 +35,8 @@ export default defineFactoryConfig({
     maxTaskDurationMinutes: 300,
     answerReminderDays: 7,
     answerBlockDays: 14,
+    // Factory spend cap per local day, all tasks together (decision 0021).
+    // APPTORIA_DAILY_BUDGET_USD overrides it; 0 or off there means no cap.
+    dailyBudgetUsd: 30,
   },
 });

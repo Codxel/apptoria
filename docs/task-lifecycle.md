@@ -46,8 +46,8 @@ stateDiagram-v2
     reviewing --> approving: 4 reviews ready
     approving --> building: changes requested (max 3 rounds)
     approving --> risk: approved
-    risk --> automerge: low risk
-    risk --> human_review: medium or high risk
+    risk --> automerge: low risk (milestone 4)
+    risk --> human_review: medium or high risk (milestone 3: every change, by factory approve or reject)
     human_review --> merged: Operator approves (factory approve)
     human_review --> building: Operator requests changes
     automerge --> merged: green checks
@@ -63,7 +63,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-In phase 1 each state is a row in the local SQLite database, and `factory status` shows every task and its state in the terminal. In phase 2 the same states live in Postgres and feed a web dashboard.
+In phase 1 each state is a row in the local SQLite database, and `factory status` shows every task and its state in the terminal, with a `Waiting for you` block for every task in `awaiting_answers`, `plan_review`, `risk`, or `blocked`. In phase 2 the same states live in Postgres and feed a web dashboard.
 
 Notes:
 
@@ -76,7 +76,32 @@ Notes:
   - Blocked while reviewing or approving for another reason (a failed reviewer or approver, the budget): back to `reviewing`. Every valid artifact is reused and only what is missing runs again. Reviewers and the approver never see the Operator's instructions; the next builder run does.
   - Otherwise: back to `analyzing` with the Operator's instructions.
 - Review: the four reviewers (security, UX, UI, code) read the change with a clean context, in parallel, and never see the builder's transcript or report. UX and UI are skipped by rule when the change has no UI, and carried forward from the previous round when a fix touched no UI file and none of their findings was in the fix list. With no in-scope finding of medium severity or above, the verdict is `approve` by rule and the approver is not called; the approver can never approve over an open critical or high finding. Findings flagged as changing the scope go to the Supervisor (`scope` mode); out-of-scope ones become lines in `backlog.jsonl` and `factory status T-NNNN` counts them.
-- Milestone 2 ends at `risk`: after approval the task parks there with the note `Approved in round N. Ready for risk classification and merge (milestone 4). Branch <branch>`. `risk` has no handler until milestone 4, so the run stops there. A milestone 1 task parked at `reviewing` runs review round 1 on `factory resume`.
+- Milestone 3 parks at `risk` and waits for the Operator: after approval the note is `Approved in round N. Ready for your review (risk classification arrives in milestone 4). Branch <branch>`. `risk` has no handler (the classifier arrives in milestone 4), so a task there takes no slot. The Operator decides (see [Operator decisions](#operator-decisions-review-approve-reject)):
+  - `factory approve T-NNNN`: `risk -> human_review -> merged`, then `merged -> learning -> done` through two pass-through handlers that call no model. `learning` records a notice (`Brain writer arrives in milestone 5; nothing recorded`) until the brain writer exists. The task ends with the note `Merged; nothing recorded (milestone 5)`.
+  - `factory reject T-NNNN --comments "..."`: `risk -> human_review -> building` with the comments as the next fix list.
+  - `human_review` is a pass-through on the way; a crash in the middle of `approve` leaves the task there and a rerun of `approve` finishes it.
+- A task parked at `risk` by milestone 2 (with the older note) is decided the same way. A milestone 1 task parked at `reviewing` runs review round 1 on `factory resume`.
+
+## Who runs a task: the runner and leases
+
+From milestone 3 a background runner (`factory runner start`) runs tasks while the terminal is closed, up to `limits.maxConcurrentTasks` (3) at once, each in its own worker process and worktree. Day-to-day use is in [operations.md](operations.md); the decision is `brain/decisions/0019`.
+
+- **Dispatch.** Each task record has `dispatch`: `runner` (the runner may pick it up) or `manual` (only a terminal command runs it). `factory task`, `resume`, `answer`, `plan --approve`, `approve`, and `reject` set `runner` and return at once when a runner is running; with no runner, or with `--foreground`, they run in the terminal and the task stays `manual`. Tasks created before milestone 3, and a terminal run the Operator interrupts, are `manual`, so the runner never takes over a run by surprise.
+- **Runnable states.** The runner claims only a task with `dispatch = runner`, in a state that has a handler (`queued`, `analyzing`, `plan_ready`, `building`, `verifying`, `reviewing`, `approving`, and the pass-through `merged` and `learning`), with no live lease and no `notBefore` in the future. Waiting states (`awaiting_answers`, `plan_review`, `risk`, `blocked`) take no slot and are never claimed; `factory status` lists them for the Operator.
+- **Leases.** Every run, in the runner or in a terminal, holds a lease row: who (`runner` or `cli`), host, pid, the state at the claim, and a heartbeat every 20 seconds. Capacity is the number of live leases, so a terminal run takes a slot too. A lease that stops heartbeating for 90 seconds is reaped, ending as `expired`; a worker that dies ends it as `crashed`. Both count as an abandon: the task is retried once after a delay, and after `runner.maxAbandons` (2) abandons in a row it is blocked with the log line. A lease that ends normally (`settled`) resets the count. `factory status T-NNNN` shows the last three leases and the abandon count.
+- **Requests.** `runner stop` asks the workers to finish their current step (`yield`); `runner stop --now` and `factory cancel` ask them to stop (`kill`), with a 10-second grace before the process tree is killed. A stopped step runs again on the next claim; every handler is re-entrant, so resuming is running the driver again from the stored state.
+- **Deferred tasks.** `notBefore` and `waitReason` hold a task back without blocking it. The daily spend cap uses them: at the cap a task waits until local midnight (`[waits until 00:00: daily spend cap]` in `factory status`) and the runner continues it then.
+- **Task lock.** Besides the lease, `runs/T-NNNN/.lock` still prevents two runs of one task. It now holds `{"pid":1234,"createdAt":"..."}`, and a lock from before the last boot is treated as stale, so a reused pid after a reboot does not block a task forever.
+
+## Operator decisions: review, approve, reject
+
+Until the risk classifier exists (milestone 4), every approved change waits at `risk` for the Operator (decision 0021). All three commands are free: they call no model.
+
+- `factory review T-NNNN`: the goal from the spec, branch, base and head, a diff summary (`--diff` for the full patch), every review round with its findings, the verdicts, the backlog count, the spend, `Risk: not classified yet (milestone 4). It needs your approval.`, and the commands to inspect the branch by hand.
+- `factory approve T-NNNN [--comments "..."]`: the latest verdict must be `approve` for the current branch tip and the worktree must be clean. It writes the decision, merges the task branch into the product's local default branch with a merge commit `Merge T-NNNN: <title>` (in the main working tree when the default branch is checked out there and has no modified tracked files, otherwise in a temporary worktree), removes the task worktree, deletes the merged task branch, and finishes the task. Product git hooks are disabled for this merge. A conflict, a moved branch, or modified files refuse the merge: the task stays at `risk` with the reason in its note, nothing changed, exit 2. Nothing is ever pushed.
+- `factory reject T-NNNN --comments "..."` (or `--comments-file`): writes the decision and a verdict for the next round by `operator`, with one change per paragraph of the comments, and starts a fresh approval cycle (`cycleBase`). The builder runs the fix unit `R<N+1>`, then every applicable reviewer runs fresh and the approver sees the Operator's verdict among the previous ones. To discard the work instead, use `factory cancel`.
+
+Milestone 4 keeps both commands and adds the classifier in front of them, the automatic merge for low risk, and the `pre-merge-commit` hook.
 
 ## When the plan needs human approval
 
@@ -110,7 +135,7 @@ A change to copy, styles, or UI components only, with green tests and no new dep
 
 **Model (Opus 5.5):** reads the spec and the diff and answers `low | medium | high` with reasons in JSON. It catches what paths miss, for example a new SQL query inside a component.
 
-**Enforcement (phase 1, local):** only the orchestrator merges into a product's local `main`, and it does so only if `risk.json` is low or the Operator ran `factory approve T-NNNN`. Agents cannot merge or push (hooks block it), and a git `pre-merge-commit` hook in each product repo refuses merges that lack a valid gate record. To review, the Operator runs `factory review T-NNNN` (summary, diff, reviews, and risk reasons) and then `factory approve` or `factory reject` with comments.
+**Enforcement (phase 1, local):** only the orchestrator merges into a product's local `main`, and it does so only if `risk.json` is low or the Operator ran `factory approve T-NNNN`. Agents cannot merge or push (hooks block it), and a git `pre-merge-commit` hook in each product repo refuses merges that lack a valid gate record. To review, the Operator runs `factory review T-NNNN` (summary, diff, reviews, and risk reasons) and then `factory approve` or `factory reject` with comments. In milestone 3 only the `factory approve` path exists (every change waits for the Operator); the classifier, the automatic path, and the hook arrive in milestone 4.
 
 **Enforcement (phase 2+, on GitHub):** the same result is posted as the required `risk-gate` check on the PR, and branch protection plus CODEOWNERS require the Operator's approval for medium or high risk.
 
@@ -122,6 +147,9 @@ A change to copy, styles, or UI components only, with green tests and no new dep
 | Builder vs. approver | 3 rounds | `blocked`, with the pending findings |
 | Task budget | `budgetUsd` (default $10 in phase 1) | The current machine stops and the task goes to `blocked` |
 | Total duration | 5 h by default (configurable) | `blocked` |
+| Factory spend per day | `limits.dailyBudgetUsd` ($30; `APPTORIA_DAILY_BUDGET_USD` overrides, `0` or `off` disables) | The task waits until local midnight, not blocked; a soft cap (steps in flight finish) |
+| Worker crashes in a row | `runner.maxAbandons` (2) | `blocked`, with the last log line |
+| Waiting for answers | reminder after `limits.answerReminderDays` (7), block after `answerBlockDays` (14) | A notice, then `blocked` |
 
 A blocked task is never silently dropped: it stays in `factory status` with what happened and what it needs, and the terminal notifies the Operator.
 
@@ -189,5 +217,21 @@ runs/T-0042/
 - `run.json` gains `reviewRound`, `fixRound`, and `lastFailure` (the last failed step, its cause, and how many times it failed in a row).
 - `meta.json` gains the provider, the failure cause, and the refused tool calls.
 - `factory status T-NNNN` shows the review round, each review's finding counts by severity, the last verdict, the backlog count, the refused tool calls per step, and the last failure.
+
+Additions in milestone 3, all `internal`:
+
+```
+runs/T-0042/
+  .lock                      {"pid":1234,"createdAt":"..."} (a bare pid from older builds still parses)
+  05-approve/verdict-N.json  also written by the Operator: decidedBy "operator", decision "changes_requested"
+  06-risk/
+    decision.json            the latest Operator decision
+    decisions.jsonl          every decision, one per line
+```
+
+- `decision.json` (`OperatorDecisionSchema`): `{ schemaVersion: 1, taskId, decision: "approved" | "changes_requested", decidedBy, role: "operator", decidedAt, headSha, comments?, risk: null, merge?: { baseBranch, mergeSha, strategy: "merge_commit" } }`. `risk` is filled by milestone 4.
+- `run.json` gains `cycleBase`: the round the current approval cycle started after, so the round limit counts from the Operator's last rejection or instructions.
+- The database gains leases and their history, runner rows, the spend ledger (`factory cost`, rebuilt from the meta files with `factory cost --rebuild`), and publications. The meta files stay the truth for spend.
+- The runner's own logs live outside the run folders, in `<APPTORIA_HOME>/runner/` (see [operations.md](operations.md#2-logs-and-notices)).
 
 In phase 1 the folder stays on the Operator's machine and is included in `factory backup`; `factory cost T-NNNN` prints the cost summary. In phase 2 the events go to Postgres for the dashboard.

@@ -164,7 +164,7 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 
 | Phase | Where the orchestrator runs |
 |---|---|
-| 1 | On the Operator's machine: the `factory` CLI starts a local background process that runs tasks in parallel. Task state lives in a local SQLite database, so a task can stop and resume (for example while waiting for questionnaire answers or after a restart) |
+| 1 | On the Operator's machine: `factory runner start` starts a local background runner that runs tasks in parallel, each in its own worker process under a heartbeated lease, and keeps running when the terminal closes (decision 0019). Terminal commands hand runs to it, or run in the foreground when no runner runs. Task state lives in a local SQLite database, so a task can stop and resume (for example while waiting for questionnaire answers or after a restart) |
 | 2 | A long-running service (container worker) that reads the task queue in Postgres and starts machines, using the same code behind the `Runner` and `TaskQueue` interfaces |
 | 3 | The same service, scaled horizontally, with per-tenant quotas |
 
@@ -193,20 +193,23 @@ Authentication note: Anthropic does not allow third-party products to use claude
 ## 6. Parallelism and isolation
 
 - Each task has a short ID (`T-0042`) and a `factory/T-0042-description` branch in its product's local repo.
-- In phase 1 each task runs as a separate local process with its own git worktree. A lock per task prevents two runs of the same task.
+- In phase 1 each task runs as a separate local worker process with its own git worktree, started by the background runner (or a terminal command in the foreground). Every run holds a lease in the database that it heartbeats; a dead lease is reaped and the task continues from its last completed step. A lock per task also prevents two runs of the same task.
 - The builder works in its own worktree and never touches `main`. Only the orchestrator merges.
 - Conflicts: if `main` moves ahead, the builder rebases before requesting review. If two tasks touch the same files, the second waits until the first is merged (the orchestrator detects this by comparing the paths in each spec's plan).
-- Configurable limit on concurrent tasks (default 3 in phase 1, to fit a single machine and control spend).
+- Configurable limit on concurrent tasks (default 3 in phase 1, to fit a single machine and control spend). Capacity counts live leases, so terminal runs count too; tasks waiting for the Operator take no slot.
+- Milestone 3 status: the rebase before review and the path comparison between specs are not built yet. Two tasks for one product run on separate branches and worktrees, and a conflict surfaces at `factory approve`, which aborts the merge and leaves `main` untouched.
 
 ## 7. Security and cost control
 
 - **Agent permissions:** a per-machine tool allowlist. Reviewers are read-only. The builder writes only in its worktree and runs commands from an allowlist.
 - **Mandatory hooks:** block `git merge` and `git push` by any agent, `--force`, access to `.env` and credential folders, disallowed network commands, and changes to `brain/decisions/` by anything other than the brain writer.
-- **Merge gate (`risk-gate`):** in phase 1 the orchestrator is the only component that merges into a product's local `main`, and it refuses to merge medium- or high-risk work without `factory approve T-NNNN` from the Operator. A local git `pre-merge-commit` hook in every product repo enforces the same check. Once a product is on GitHub (phase 2+), branch protection with a required `risk-gate` check and CODEOWNERS adds a second lock.
+- **Merge gate (`risk-gate`):** in phase 1 the orchestrator is the only component that merges into a product's local `main`, and it refuses to merge medium- or high-risk work without `factory approve T-NNNN` from the Operator. A local git `pre-merge-commit` hook in every product repo enforces the same check. Once a product is on GitHub (phase 2+), branch protection with a required `risk-gate` check and CODEOWNERS adds a second lock. Until the classifier and the hook arrive in milestone 4, every change waits for `factory approve`, which records who approved and when in `06-risk/decision.json` and always makes a merge commit (decision 0021).
+- **Daily cap:** `limits.dailyBudgetUsd` caps the factory's spend per local day across all tasks; at the cap tasks wait until midnight instead of blocking. It is a soft cap; the key's monthly spend limit stays the hard stop.
 - **Per-task budget:** each machine has a token and dollar cap (`maxBudgetUsd`). If a task exceeds its budget, it stops and escalates.
 - **Secrets:** never enter the model's context. In phase 1 they live in the Operator's local environment; in phase 2 in each app's hosting provider secret manager.
 - **Internal information:** source labels, brain paths, and machine and model names only appear in `audience: internal` artifacts. Anything a Client sees is generated by code without those fields and passes a leak filter before publishing (see [intake-questionnaire.md](intake-questionnaire.md#visibility-sources-are-internal-only)).
-- **Backups of local work:** in phase 1 everything lives on one machine, so the factory backs up what can't be rebuilt: `factory backup` copies the SQLite database, the `runs/` folder, and a git bundle of every product repo to a folder the Operator chooses (for example an external drive or a synced cloud folder), and runs automatically once a day. Publishing a product to GitHub is also an off-machine copy of its code.
+- **Backups of local work:** in phase 1 everything lives on one machine, so the factory backs up what can't be rebuilt: `factory backup` copies the SQLite database, the `runs/` folder, and a git bundle of every product repo into `.apptoria/backups`, mirrors it to a folder the Operator chooses (`APPTORIA_BACKUP_DIR`, for example an external drive or a synced cloud folder), and the runner runs it once a day. Publishing a product to GitHub is also an off-machine copy of its code.
+- **Publishing:** `factory publish <project>` is the only code path that pushes, and only the Operator runs it: the default branch only, never forced, never factory data or secret files, with an optional `GITHUB_TOKEN` handed to git as environment config for that one push (decision 0020).
 - **Production data:** agents have no access to production databases. When error intake starts (phase 2+), they see the stack trace and context, not Client data.
 
 ## 8. Evolution toward multi-tenant
@@ -253,5 +256,6 @@ Before closing each milestone of the build plan, we ask: **does what we built fo
 - [intake-questionnaire.md](intake-questionnaire.md): requirements analysis, questionnaire, and ready plan.
 - [previews.md](previews.md): usable mini versions during development.
 - [task-lifecycle.md](task-lifecycle.md): task states, retries, and audit log.
+- [operations.md](operations.md): running the factory day to day: runner, logs, spend, backup and restore, publish.
 - [build-plan.md](build-plan.md): phased plan to build the minimum version (step 3).
 - [../brain/](../brain/): the factory's own initial brain, with this document's decisions already recorded.

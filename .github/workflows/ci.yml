@@ -59,3 +59,9 @@ jobs:
           git checkout -q FETCH_HEAD
       - run: docker build -t apptoria-orchestrator .
       - run: docker run --rm apptoria-orchestrator status
+      # No runner runs in the image, so runner status must exit 4 (not running).
+      - name: runner status exits 4
+        run: |
+          code=0
+          docker run --rm apptoria-orchestrator runner status || code=$?
+          test "$code" -eq 4

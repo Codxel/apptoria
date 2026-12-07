@@ -16,12 +16,13 @@ Roadmap:
 - [Previews](docs/previews.md): usable mini versions during development.
 - [Brain](docs/brain.md): persistent memory of decisions.
 - [Task lifecycle](docs/task-lifecycle.md): states, risk, limits, and audit.
+- [Operations](docs/operations.md): the background runner, logs, updating, spend, backup and restore, publishing, and autostart.
 - [Build plan](docs/build-plan.md): milestones for the minimum version.
 - [brain/](brain/): the factory's own brain.
 
 ## Status
 
-Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). Milestone 2 (current) adds four independent reviewers (security, UX, UI, code) and the approver with a fix loop back to the builder, brain tools for every agent, screenshots for UI reviews, provider-neutral engine settings, failure causes that stop non-retryable failures at once, and the non-interactive commands `answer`, `plan`, `status T-NNNN`, and `doctor` (see [the design](docs/design/milestone-2.md)). A task now stops at `risk` after approval; risk classification and merge come in milestone 4. See the [build plan](docs/build-plan.md).
+Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). Milestone 2 adds four independent reviewers (security, UX, UI, code) and the approver with a fix loop back to the builder, brain tools for every agent, screenshots for UI reviews, provider-neutral engine settings, failure causes that stop non-retryable failures at once, and the non-interactive commands `answer`, `plan`, `status T-NNNN`, and `doctor` (see [the design](docs/design/milestone-2.md)). Milestone 3 (current) adds a background runner that runs up to three tasks in parallel and keeps going when the terminal closes, tasks that survive a restart, the Operator's decisions (`review`, `approve` with a local merge, `reject`), spend tracking with `factory cost` and a daily cap, daily backups with restore, and `factory publish` to push a product to GitHub on demand (see [the design](docs/design/milestone-3.md) and [operations](docs/operations.md)). Risk classification and the automatic merge for low risk come in milestone 4; until then every approved change waits for `factory approve`. See the [build plan](docs/build-plan.md).
 
 ## Getting started
 
@@ -33,17 +34,18 @@ corepack pnpm build
 corepack pnpm factory doctor        # key, engine binary, git, and screenshots; no model call
 corepack pnpm factory status        # task board (creates .apptoria/factory.db on first run)
 corepack pnpm factory config        # models, budgets, and limits in use
+corepack pnpm factory help          # every command and its options
 ```
 
 Everything the factory and pnpm write stays inside this folder, in git-ignored folders (`.apptoria/`, `.pnpm-store/`, `.pnpm-cache/`, `.pnpm-state/`, `.tmp/`); see decision 0015. Run pnpm from this folder.
 
 To have `factory` on your path, run `corepack pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
 
-Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit.
+Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit. Optional settings there include `APPTORIA_DAILY_BUDGET_USD` (the factory's spend cap per day), `APPTORIA_BACKUP_DIR` (an off-machine folder for backups), and `GITHUB_TOKEN` (only for `factory publish`).
 
 ### Running a task
 
-A task goes through analysis (with questions when something is ambiguous), a plan (with your approval when the rules require it), the builder in a worktree on its own branch, verification, and review: four reviewers read the change with a clean context, and the approver either approves or sends a prioritized fix list back to the builder (up to `limits.maxApprovalRounds` rounds, then the task blocks). After approval the task stops at `risk` with the branch name; nothing is merged and the product's `main` never moves.
+A task goes through analysis (with questions when something is ambiguous), a plan (with your approval when the rules require it), the builder in a worktree on its own branch, verification, and review: four reviewers read the change with a clean context, and the approver either approves or sends a prioritized fix list back to the builder (up to `limits.maxApprovalRounds` rounds, then the task blocks). After approval the task stops at `risk` with the branch name and waits for you: `factory review T-NNNN` shows the change, `factory approve T-NNNN` merges it into the product's local default branch with a merge commit (nothing is pushed), and `factory reject T-NNNN --comments "..."` sends it back to the builder. Until you approve, the product's `main` never moves.
 
 1. Dry run first, with the fake runner: no API key, no network, no cost. [examples/fake-run](examples/fake-run/README.md) has a script and the commands to create a tiny demo repo. In PowerShell:
 
@@ -56,7 +58,7 @@ A task goes through analysis (with questions when something is ambiguous), a pla
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    ```
 
-   It ends with `T-0001 is risk: Approved in round 1. ...`.
+   It ends with `T-0001 is risk: Approved in round 1. Ready for your review ...`. Then `corepack pnpm factory review T-0001` and `corepack pnpm factory approve T-0001` (before removing the variables) merge it into the demo repo's `main` and end with the task `done`.
 
 2. Then the planted-flaw smoke ([examples/planted-flaw](examples/planted-flaw/README.md)): a scripted builder commits an SQL injection, and real reviewers, the approver, and the builder find and fix it. It costs at most the task budget.
 
@@ -78,7 +80,30 @@ corepack pnpm factory plan T-NNNN --approve                    # or --refine "<c
 corepack pnpm factory status T-NNNN                            # state, spend, reviews, verdict, backlog, denials, last failure
 ```
 
-Files may be UTF-8 (with or without BOM) or UTF-16 LE, so files saved by Windows PowerShell work as they are. A blocked task is retried with `corepack pnpm factory resume T-NNNN`, optionally with `--instructions "<what to do>"` or `--instructions-file <path>`; `corepack pnpm factory cancel T-NNNN` removes its worktree. A failure that a retry cannot fix (for example a tool the engine refused) is not retried; after the same one twice, `resume` needs `--force`. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
+Files may be UTF-8 (with or without BOM) or UTF-16 LE, so files saved by Windows PowerShell work as they are. A blocked task is retried with `corepack pnpm factory resume T-NNNN`, optionally with `--instructions "<what to do>"` or `--instructions-file <path>`; `corepack pnpm factory cancel T-NNNN` removes its worktree. A failure that a retry cannot fix (for example a tool the engine refused) is not retried; after the same one twice, `resume` needs `--force`. Exit codes: 0 handed to the runner, parked, or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error (`factory help` lists the codes of the other commands). Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
+
+### The background runner and the daily commands
+
+Start the runner once and tasks keep running while the terminal is closed, up to three at once (details in [docs/operations.md](docs/operations.md); a key-free walkthrough in [examples/runner-smoke](examples/runner-smoke/README.md)):
+
+```sh
+corepack pnpm factory runner start                  # background runner; survives closing the terminal
+corepack pnpm factory task "<text>" --repo <path>   # queued for the runner, returns at once
+corepack pnpm factory status                        # runner, today's spend, last backup, what waits for you
+corepack pnpm factory runner status                 # slots, running tasks, queue (exit 4 if not running)
+corepack pnpm factory runner logs --notices         # what happened, newest last (--task T-NNNN for one task)
+corepack pnpm factory review T-NNNN                 # the change, its reviews, and the verdicts
+corepack pnpm factory approve T-NNNN                # merge into the local default branch; nothing is pushed
+corepack pnpm factory reject T-NNNN --comments "<what to change>"
+corepack pnpm factory cost                          # spend today, this week, this month, all time
+corepack pnpm factory resume T-NNNN --add-budget 3  # raise a blocked task's budget and continue
+corepack pnpm factory backup                        # database, run folders, and product repos (also daily)
+corepack pnpm factory projects                      # products, remotes, last publication
+corepack pnpm factory publish <project> --dry-run   # what would be pushed to GitHub; then without --dry-run
+corepack pnpm factory runner stop                   # finish the steps in flight, then stop
+```
+
+With a runner running, `task`, `resume`, `answer`, `plan`, `approve`, and `reject` hand the run to it; `--foreground` keeps a run in the terminal, and with no runner they run in the terminal as before. Questions, plan approval, and the final decision always wait for you. Nothing reaches GitHub until you run `factory publish`.
 
 ### Development
 
