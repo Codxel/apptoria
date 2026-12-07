@@ -213,5 +213,13 @@
       "summary": "The health check follows the conventions and has a test.",
       "findings": []
     }
+  ],
+  "riskClassifier": [
+    {
+      "level": "low",
+      "reasons": [
+        "src/health.mjs adds a function that returns a fixed status; it reads no data and checks no access."
+      ]
+    }
   ]
 }

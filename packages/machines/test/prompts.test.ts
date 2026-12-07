@@ -12,6 +12,7 @@ import {
   planCall,
   promptVersion,
   REVIEWER_PROMPT_VERSION,
+  RISK_CLASSIFIER_PROMPT_VERSION,
   renderBrainContext,
   SCOPE_PROMPT_VERSION,
   SUPERVISOR_BRAIN_TOOLS,
@@ -58,9 +59,10 @@ describe("promptVersion", () => {
       REVIEWER_PROMPT_VERSION,
       APPROVER_PROMPT_VERSION,
       SCOPE_PROMPT_VERSION,
+      RISK_CLASSIFIER_PROMPT_VERSION,
     ];
     for (const v of versions) expect(v).toMatch(/^[0-9a-f]{12}$/);
-    expect(new Set(versions).size).toBe(7);
+    expect(new Set(versions).size).toBe(8);
   });
 });
 

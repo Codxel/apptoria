@@ -108,5 +108,13 @@
         "scopeQuestions": []
       }
     }
+  ],
+  "riskClassifier": [
+    {
+      "level": "high",
+      "reasons": [
+        "src/users.js builds a SQL query from the name, so the change touches how stored data is read."
+      ]
+    }
   ]
 }

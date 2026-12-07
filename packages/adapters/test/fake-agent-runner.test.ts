@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createBrainToolServer } from "@apptoria/brain-mcp";
 import type { AgentRunRequest, ToolGuard } from "@apptoria/core";
 import { guardFor, supervisorPolicy } from "@apptoria/hooks";
@@ -246,4 +247,24 @@ describe("FakeAgentRunner.fromScriptFile", () => {
     expect(() => FakeAgentRunner.fromScript([])).toThrow(/JSON object/);
     expect(() => FakeAgentRunner.fromScriptFile(join(base, "missing.json"))).toThrow(/Cannot read/);
   });
+
+  it("replays a riskClassifier list as the wire output (milestone 4 design 4.4)", async () => {
+    const answer = { level: "low", reasons: ["src/a.tsx changes copy only."] };
+    const runner = FakeAgentRunner.fromScript({ riskClassifier: [answer] });
+    const result = await runner.run(request({ machine: "riskClassifier" }));
+    expect(result.structuredOutput).toEqual(answer);
+    await expect(runner.run(request({ machine: "riskClassifier" }))).rejects.toThrow(
+      /riskClassifier has 1 scripted calls/,
+    );
+  });
+
+  it.each(["fake-run", "planted-flaw"])(
+    "loads examples/%s/script.json with its riskClassifier list",
+    async (name) => {
+      const file = fileURLToPath(new URL(`../../../examples/${name}/script.json`, import.meta.url));
+      const runner = FakeAgentRunner.fromScriptFile(file);
+      const result = await runner.run(request({ machine: "riskClassifier" }));
+      expect(result.structuredOutput).toMatchObject({ level: expect.any(String) });
+    },
+  );
 });
