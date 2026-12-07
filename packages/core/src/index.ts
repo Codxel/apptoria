@@ -30,5 +30,6 @@ export * from "./runner.js";
 export * from "./scope.js";
 export * from "./sensitive-paths.js";
 export * from "./spec.js";
+export * from "./stack.js";
 export * from "./task.js";
 export * from "./verdict.js";

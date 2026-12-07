@@ -38,6 +38,7 @@ import { commandPrefix, nextStepHints, readRiskMark } from "./hints.js";
 import { hooksCommand } from "./hooks-command.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
+import { newCommand } from "./new-command.js";
 import { planCommand } from "./plan-command.js";
 import { projectsCommand, publishCommand } from "./publish-command.js";
 import { reviewCommand } from "./review-command.js";
@@ -131,6 +132,13 @@ Commands:
   backup restore <id|path>      Restore a backup into a new folder (never in place)
       --into <empty folder>                     Where to restore (required)
       --keep-locations                          Keep the products' original paths
+  new <project>                 Start a new product repo from a stack profile's template brain:
+                                one commit, registered, merge hooks; no model, no app code
+      --stack <profile>                         The stack profile (default web)
+      --name "<display name>"                   The product name in its files (default the id)
+      --lang es|en                              The app's interface language (default en)
+      --dir <path>                              Where to create it (default <home>/projects/<project>)
+      --list-stacks                             List the stack profiles
   projects                      List the products: location, remote, last publication (--json)
   publish <project>             Push the product's default branch to its git remote, after a check
                                 and a confirmation; never forced, never factory data
@@ -169,7 +177,7 @@ Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, p
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
-running. runner stop: 1 still running after the wait. hooks install: 2 a product could not be protected. Other commands: 0 success.
+running. runner stop: 1 still running after the wait. hooks install: 2 a product could not be protected. new: 1 an unknown stack profile. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
 Environment:
@@ -399,6 +407,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return workerCommand(rest, io);
     case "hooks":
       return hooksCommand(rest, io);
+    case "new":
+      return newCommand(rest, io);
     case "gate":
       // Internal: called by the merge hooks, not listed in the help.
       return gateCommand(rest, io);

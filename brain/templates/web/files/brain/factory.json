@@ -1,0 +1,9 @@
+{
+  "ui": {
+    "enabled": true,
+    "start": "npm run dev",
+    "url": "http://localhost:3000",
+    "pages": [{ "name": "home", "path": "/" }]
+  },
+  "risk": { "critical": [] }
+}

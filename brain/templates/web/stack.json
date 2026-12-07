@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "web",
+  "title": "Web app",
+  "summary": "Next.js with the App Router, TypeScript, Tailwind, and Postgres behind one data module; npm scripts lint, typecheck, test, dev, and build.",
+  "profile": "brain/stacks/web.md",
+  "firstTask": "a home page that lists the main things a user keeps, with tests"
+}
