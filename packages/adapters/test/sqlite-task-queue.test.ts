@@ -117,6 +117,55 @@ describe("SqliteTaskStore as a TaskQueue", () => {
     });
   });
 
+  describe("Q7 migration 4", () => {
+    it("moves tasks parked at risk by milestone 3 to manual and leaves the others alone", async () => {
+      const path = tempDb();
+      const old = new DatabaseSync(path);
+      for (const sql of MIGRATIONS.slice(0, 3)) old.exec(sql);
+      old.exec("PRAGMA user_version = 3");
+      const insert = old.prepare(
+        `INSERT INTO tasks (tenant_id, id, project_id, state, priority, payload, note, created_at, updated_at, dispatch)
+         VALUES ('local', ?, 'demo', ?, 'normal', ?, 'note', ?, ?, ?)`,
+      );
+      const rows: [string, TaskState, "runner" | "manual"][] = [
+        ["T-0001", "risk", "runner"],
+        ["T-0002", "risk", "manual"],
+        ["T-0003", "building", "runner"],
+        ["T-0004", "human_review", "runner"],
+        ["T-0005", "queued", "manual"],
+      ];
+      for (const [id, state, dispatch] of rows) {
+        const task = { ...newTask(), id, createdAt: "2026-12-01T00:00:00.000Z" };
+        insert.run(id, state, JSON.stringify(task), task.createdAt, task.createdAt, dispatch);
+      }
+      old.close();
+
+      store = new SqliteTaskStore({ path, now });
+      expect(store.schemaVersion).toBe(4);
+      expect(MIGRATIONS).toHaveLength(4);
+      const dispatchOf = async (id: string) => (await store.get("local", id))?.dispatch;
+      expect(await dispatchOf("T-0001")).toBe("manual");
+      expect(await dispatchOf("T-0002")).toBe("manual");
+      expect(await dispatchOf("T-0003")).toBe("runner");
+      expect(await dispatchOf("T-0004")).toBe("runner");
+      expect(await dispatchOf("T-0005")).toBe("manual");
+      expect(await store.get("local", "T-0001")).toMatchObject({ state: "risk", note: "note" });
+    });
+
+    it("runs once: a task at risk with runner dispatch after the migration keeps it", async () => {
+      const path = tempDb();
+      store = new SqliteTaskStore({ path, now });
+      const id = await queued();
+      await store.close();
+      const raw = new DatabaseSync(path);
+      raw.prepare("UPDATE tasks SET state = 'risk' WHERE id = ?").run(id);
+      raw.close();
+      store = new SqliteTaskStore({ path, now });
+      expect(store.schemaVersion).toBe(4);
+      expect(await store.get("local", id)).toMatchObject({ state: "risk", dispatch: "runner" });
+    });
+  });
+
   describe("Q2 claimNext", () => {
     it("claims urgent first, then oldest, and does not change the state", async () => {
       store = new SqliteTaskStore({ path: ":memory:", now });

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import type { Project, ProjectHost, Workspace } from "@apptoria/core";
+import type { MergeReadiness, Project, ProjectHost, Workspace } from "@apptoria/core";
 import { ensureNoHooksDir, type GitOptions, type GitResult, git, gitOut } from "./git.js";
 
 /** Per-worktree lock files a killed `git add` or `git commit` leaves behind. */
@@ -436,6 +436,42 @@ export class LocalGitProjectHost implements ProjectHost {
     if (count === "0") {
       await this.git(["branch", "-D", ws.branch], { cwd });
     }
+  }
+
+  /** `git merge-base --is-ancestor`: exit 0 is yes, 1 is no, anything else is an error. */
+  private async isAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean> {
+    const result = await this.git(["merge-base", "--is-ancestor", ancestor, descendant], {
+      cwd,
+      allowFailure: true,
+    });
+    if (result.exitCode === 0) return true;
+    if (result.exitCode === 1) return false;
+    throw new Error(
+      `git merge-base --is-ancestor ${ancestor} ${descendant} failed in ${cwd}: ${result.stderr.trim()}`,
+    );
+  }
+
+  /**
+   * How the reviewed head relates to the default branch (milestone 4 design 4.1): up to date
+   * when the default branch tip is an ancestor of the head, already merged when the default
+   * branch contains the head, and the number of default branch commits the head lacks. Read-only.
+   */
+  async mergeReadiness(project: Project, input: { headSha: string }): Promise<MergeReadiness> {
+    const cwd = project.location;
+    checkRef(input.headSha);
+    const head = input.headSha;
+    const known = await this.git(["cat-file", "-e", `${head}^{commit}`], {
+      cwd,
+      allowFailure: true,
+    });
+    if (known.exitCode !== 0) throw new Error(`${head} is not a commit in ${cwd}`);
+    const defaultBranch = await this.defaultBranch(cwd);
+    const ref = `refs/heads/${defaultBranch}`;
+    const defaultSha = await this.gitOut(["rev-parse", "--verify", `${ref}^{commit}`], { cwd });
+    const upToDate = await this.isAncestor(cwd, ref, head);
+    const alreadyMerged = await this.isAncestor(cwd, head, ref);
+    const behindBy = Number(await this.gitOut(["rev-list", "--count", `${head}..${ref}`], { cwd }));
+    return { defaultBranch, defaultSha, upToDate, alreadyMerged, behindBy };
   }
 
   /**

@@ -181,6 +181,18 @@ export interface ProjectRegistry {
 
 export type Workspace = { path: string; branch: string; baseRef: string; baseSha: string };
 
+/** How a reviewed head relates to the default branch (milestone 4 design 4.1). */
+export type MergeReadiness = {
+  defaultBranch: string;
+  defaultSha: string;
+  /** The default branch tip is an ancestor of the head: the tree that lands is the tree that was verified. */
+  upToDate: boolean;
+  /** The default branch already contains the head. */
+  alreadyMerged: boolean;
+  /** Commits on the default branch that the head lacks. */
+  behindBy: number;
+};
+
 /** Where product code lives. Phase 1: local git repos. Phase 2+: GitHub. */
 export interface ProjectHost {
   /** Throws if the location is not a git repo with at least one commit. */
@@ -237,6 +249,12 @@ export interface ProjectHost {
     | { status: "already_merged"; mergeSha: string }
     | { status: "refused"; reason: "dirty" | "branch_moved" | "conflict"; detail: string }
   >;
+  /**
+   * How the reviewed head relates to the default branch (milestone 4 design 4.1). Read-only.
+   * Throws when the head is not a commit of the repository. On a GitHub host: the pull request's
+   * merge state.
+   */
+  mergeReadiness(project: Project, input: { headSha: string }): Promise<MergeReadiness>;
   /**
    * Writes every branch and tag of the product to a git bundle file and verifies it (design 9).
    * `refs` is 0, and no file is written, for a repository with no commits. `dirty` reports
