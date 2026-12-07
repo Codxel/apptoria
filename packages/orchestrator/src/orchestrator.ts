@@ -39,8 +39,8 @@ export type Orchestrator = {
   decidePlan(tenantId: string, taskId: string, decision: PlanDecision): Promise<void>;
   /**
    * `blocked -> building` (approved plan, blocked while building, or a fix round after the review
-   * round limit), `blocked -> reviewing` (other blocks while reviewing or approving), or
-   * `blocked -> analyzing`.
+   * round limit), `blocked -> reviewing` (other blocks while reviewing or approving),
+   * `blocked -> risk` (blocked from risk or automerge), or `blocked -> analyzing`.
    */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
   cancel(tenantId: string, taskId: string, by: string): Promise<void>;
@@ -57,8 +57,9 @@ export type Orchestrator = {
    */
   addBudget(tenantId: string, taskId: string, usd: number, by: string): Promise<TaskRecord>;
   /**
-   * The Operator approves the reviewed change at `risk` (design section 7): merge into the
-   * product's local default branch and move to `merged`. Never pushes. A refusal changes only the
+   * The Operator approves the reviewed change at `human_review` or `risk` (milestone 4 design
+   * 7.3, 7.4): merge into the product's local default branch through the risk gate's single merge
+   * path and move to `merged`. Never pushes. A refusal changes only the
    * note. Under the task lock; throws when the task is not at `risk` or `human_review`. Call
    * `run` afterwards to reach `done`.
    */
@@ -69,7 +70,7 @@ export type Orchestrator = {
   ): Promise<ApproveResult>;
   /**
    * The Operator sends the reviewed change back to the builder with comments (design section 7):
-   * `risk -> human_review -> building` with an Operator verdict. Under the task lock. Call `run`
+   * `human_review -> building` (from `risk` through `human_review`) with an Operator verdict. Under the task lock. Call `run`
    * afterwards to continue.
    */
   rejectChange(tenantId: string, taskId: string, input: OperatorDecisionInput): Promise<TaskRecord>;
@@ -115,6 +116,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             attempt: nextCycleAttempt(state.attempt, d.config.limits.maxCiAttempts),
           });
           await moveTask(ctx, "blocked", "building", "unblocked by the Operator");
+          return;
+        }
+        if (state.blockedFrom === "risk" || state.blockedFrom === "automerge") {
+          // Milestone 4 design 7.5: classify again; risk.json of the same head is reused.
+          await writeRunState(d.runLog, ctx.ref, {
+            ...base,
+            ...(text !== undefined ? { operatorInstructions: text } : {}),
+          });
+          await moveTask(ctx, "blocked", "risk", "unblocked by the Operator");
           return;
         }
         if (state.blockedFrom === "reviewing" || state.blockedFrom === "approving") {

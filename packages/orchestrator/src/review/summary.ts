@@ -1,11 +1,15 @@
 import {
-  type OperatorDecision,
-  OperatorDecisionSchema,
+  type MergeDecision,
+  MergeDecisionSchema,
   type ProjectHost,
   type ProjectRegistry,
   type ReviewerKind,
   ReviewerKindSchema,
   ReviewSchema,
+  type Risk,
+  type RiskGateCheck,
+  RiskGateCheckSchema,
+  RiskSchema,
   type RunLog,
   RunStateSchema,
   type Severity,
@@ -58,9 +62,11 @@ export type ReviewSummary = {
   backlogCount: number;
   spentUsd: number;
   budgetUsd: number;
-  /** Milestone 4 fills this from the risk classifier. */
-  risk: "not_classified";
-  decision?: OperatorDecision;
+  /** `06-risk/risk.json` (milestone 4 design section 9), or `not_classified` when there is none. */
+  risk: "not_classified" | Risk;
+  /** `06-risk/risk-gate.json`, when a check was recorded. */
+  gate?: RiskGateCheck;
+  decision?: MergeDecision;
 };
 
 export type ReviewSummaryDeps = {
@@ -148,7 +154,9 @@ export async function reviewSummary(
 
   const backlog = (await deps.runLog.readText(ref, paths.backlog).catch(() => undefined)) ?? "";
   const cost = await computeCost(deps.runLog, ref, record.task).catch(() => undefined);
-  const decision = OperatorDecisionSchema.safeParse(await read(paths.decision));
+  const decision = MergeDecisionSchema.safeParse(await read(paths.decision));
+  const risk = RiskSchema.safeParse(await read(paths.risk));
+  const gate = RiskGateCheckSchema.safeParse(await read(paths.riskGate));
   return {
     record,
     ...(spec.success ? { goal: spec.data.goal } : {}),
@@ -162,7 +170,8 @@ export async function reviewSummary(
     backlogCount: backlog.split("\n").filter((l) => l.trim()).length,
     spentUsd: cost?.totalUsd ?? 0,
     budgetUsd: record.task.budgetUsd,
-    risk: "not_classified",
+    risk: risk.success ? risk.data : "not_classified",
+    ...(gate.success ? { gate: gate.data } : {}),
     ...(decision.success ? { decision: decision.data } : {}),
   };
 }

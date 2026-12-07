@@ -276,7 +276,9 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     expect(asked.status, asked.out).toBe(0);
     const ambiguous = created(asked.out);
     expect(asked.out).toContain(`${ambiguous} is awaiting_answers`);
-    await waitFor("two tasks at risk", () => ids.every((id) => stateOf(fx, id) === "risk"));
+    await waitFor("two tasks at human_review", () =>
+      ids.every((id) => stateOf(fx, id) === "human_review"),
+    );
     expect(stateOf(fx, ambiguous)).toBe("awaiting_answers");
 
     const answers = join(fx.base, "answers.json");
@@ -285,7 +287,9 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     expect(answered.status, answered.out).toBe(0);
     expect(answered.out).toContain(`${ambiguous} is queued for the runner`);
     ids.push(ambiguous);
-    await waitFor("three tasks at risk", () => ids.every((id) => stateOf(fx, id) === "risk"));
+    await waitFor("three tasks at human_review", () =>
+      ids.every((id) => stateOf(fx, id) === "human_review"),
+    );
     const peak = peakOverlap(fx);
     expect(peak).toBeGreaterThanOrEqual(2);
     expect(peak).toBeLessThanOrEqual(3);
@@ -295,7 +299,7 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     // The runner sends one notice per settled task, right after the worker exits.
     const notices = () => readFileSync(join(fx.home, "runner", "notices.jsonl"), "utf8");
     await waitFor("the settle notices", () =>
-      ids.every((id) => notices().includes(`"message":"${id} is risk`)),
+      ids.every((id) => notices().includes(`"message":"${id} is human_review`)),
     );
     const status = cli(fx, ["status"]);
     expect(status.out).toMatch(/Runner: running \(pid \d+, 0 of 3 slots, since /);
@@ -354,8 +358,8 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     const restarted = cli(fx, ["runner", "start"]);
     expect(restarted.status, restarted.out).toBe(0);
     await waitFor(
-      "both tasks at risk",
-      () => ids.every((id) => stateOf(fx, id) === "risk"),
+      "both tasks at human_review",
+      () => ids.every((id) => stateOf(fx, id) === "human_review"),
       120_000,
       () => statesOf(fx),
     );
@@ -393,7 +397,7 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
 
     const restarted = cli(fx, ["runner", "start"]);
     expect(restarted.status, restarted.out).toBe(0);
-    await waitFor("the task at risk", () => stateOf(fx, id as string) === "risk");
+    await waitFor("the task at human_review", () => stateOf(fx, id as string) === "human_review");
     const outcomes = query<{ outcome: string }>(
       fx,
       "SELECT outcome FROM task_leases ORDER BY claimed_at",

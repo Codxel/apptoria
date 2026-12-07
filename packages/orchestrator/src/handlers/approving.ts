@@ -49,9 +49,9 @@ function allFindings(reviews: readonly Review[]): Located[] {
   return reviews.flatMap((r) => r.findings.map((f) => ({ ...f, reviewer: r.reviewer })));
 }
 
-/** The approval note at `risk` (milestone 3 design 3.4). */
+/** The note of the move to `risk` (milestone 4 design 6.2). */
 export function approvedNote(round: number, branch: string): string {
-  return `Approved in round ${round}. Ready for your review (risk classification arrives in milestone 4). Branch ${branch}`;
+  return `Approved in round ${round}. Classifying risk. Branch ${branch}`;
 }
 
 /**
@@ -364,9 +364,9 @@ export async function handleApproving(ctx: Ctx): Promise<Outcome> {
   if (verdict.decision === "approve") {
     const { ws } = await ensureWorkspace(ctx);
     const note = approvedNote(round, ws.branch);
+    // The same worker classifies right away (milestone 4 design 6.2).
     await moveTask(ctx, "approving", "risk", note);
-    await ctx.d.notifier.notify({ taskId: ctx.task.id, level: "info", message: note });
-    return "park";
+    return "continue";
   }
 
   const max = Math.max(1, ctx.d.config.limits.maxApprovalRounds);

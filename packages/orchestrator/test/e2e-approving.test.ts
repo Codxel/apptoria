@@ -105,7 +105,7 @@ describe("end-to-end approving (milestone 2 design 9)", { timeout: 180_000 }, ()
     expect(await readJson(h, id, "05-approve/verdict-1.json")).toBeUndefined();
   });
 
-  it("blocks after the round limit, then a fresh cycle after the unblock ends at risk (test 3)", async () => {
+  it("blocks after the round limit, then a fresh cycle after the unblock ends at human_review (test 3)", async () => {
     const h = await harness({
       handlers: {
         ...simpleHandlers([
@@ -143,8 +143,11 @@ describe("end-to-end approving (milestone 2 design 9)", { timeout: 180_000 }, ()
     expect(after).toMatchObject({ fixRound: 3, attempt: 1 });
 
     const final = await h.orchestrator.run(h.env.tenantId, id);
-    expect(final.state).toBe("risk");
-    expect(final.note).toMatch(/^Approved in round 4\./);
+    expect(final.state).toBe("human_review");
+    expect((await h.store.events(h.env.tenantId, id)).map((e) => e.note)).toContainEqual(
+      expect.stringMatching(/^Approved in round 4\./),
+    );
+    expect(final.note).toMatch(/^Risk medium: /);
     const builders = h.runner.requests.filter((r) => r.machine === "builder");
     expect(builders).toHaveLength(4);
     expect(builders[3]?.prompt).toContain("Switch to prepared statements.");
@@ -171,8 +174,11 @@ describe("end-to-end approving (milestone 2 design 9)", { timeout: 180_000 }, ()
     expect(count(h, "builder")).toBe(1);
     await h.orchestrator.unblock(h.env.tenantId, id);
     const final = await h.orchestrator.run(h.env.tenantId, id);
-    expect(final.state).toBe("risk");
-    expect(final.note).toMatch(/^Approved in round 2\./);
+    expect(final.state).toBe("human_review");
+    expect((await h.store.events(h.env.tenantId, id)).map((e) => e.note)).toContainEqual(
+      expect.stringMatching(/^Approved in round 2\./),
+    );
+    expect(final.note).toMatch(/^Risk medium: /);
     expect(count(h, "approver")).toBe(1);
   });
 
@@ -204,7 +210,7 @@ describe("end-to-end approving (milestone 2 design 9)", { timeout: 180_000 }, ()
     });
     harnesses.push(second);
     const record = await second.orchestrator.run(second.env.tenantId, id);
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     expect(second.runner.requests.filter((r) => r.machine === "approver")).toHaveLength(0);
     expect(second.runner.requests.map((r) => r.machine)[0]).toBe("builder");
     expect(await readJson(second, id, "02-build/R1-a1/build-report.json")).toBeDefined();
@@ -238,7 +244,7 @@ describe("end-to-end approving (milestone 2 design 9)", { timeout: 180_000 }, ()
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     expect(count(h, "supervisor", "scope")).toBe(1);
     expect(count(h, "approver")).toBe(0);
     expect(scopeTools).toBe("brain");
@@ -330,7 +336,7 @@ describe("end-to-end approving (milestone 2 design 9)", { timeout: 180_000 }, ()
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     const ruling = ScopeRulingSchema.parse(
       await readJson(h, id, "05-approve/round-1/scope-ruling.json"),
     );

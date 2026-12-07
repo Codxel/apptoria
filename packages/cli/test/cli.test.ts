@@ -346,14 +346,14 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toContain("Run: factory resume T-0001");
   });
 
-  it("resumes on a terminal, takes the suggested answer, and ends at risk", async () => {
+  it("resumes on a terminal, takes the suggested answer, and ends at human_review", async () => {
     const c = io({ tty: true, input: "\n\n" });
     const code = await run(["resume", "T-0001"], c.io);
     expect(c.err).toEqual([]);
     expect(c.text()).toContain("What should the health check return?");
     expect(c.text()).toContain("approved automatically");
     expect(c.text()).toContain(
-      "T-0001 is risk: Approved in round 1. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-0001-add-a-health-endpoint",
+      "T-0001 is human_review: Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. Waiting for your review. Branch factory/T-0001-add-a-health-endpoint",
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
@@ -365,7 +365,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     const c = io();
     expect(await run(["status", "T-0001"], c.io)).toBe(0);
     const text = c.text();
-    expect(text).toContain("State: risk: Approved in round 1.");
+    expect(text).toContain("State: human_review: Risk medium: ");
     expect(text).toContain("Review round: 1");
     expect(text).toContain("Reviews:\n  security: completed, no findings");
     expect(text).toMatch(/ {2}ux: skipped \([^)]+\), no findings/);
@@ -382,7 +382,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     );
     expect(c.err).toEqual([]);
     expect(code).toBe(0);
-    expect(c.text()).toContain("T-0002 is risk: Approved in round 1.");
+    expect(c.text()).toContain("T-0002 is human_review: Risk medium: ");
   });
 
   it("shows cost and branch in status", async () => {
@@ -391,7 +391,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toMatch(
       /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$10\.00 {2}factory\/T-0001-add-a-health-endpoint/,
     );
-    expect(c.text()).toContain("$0.07 of $2.00");
+    expect(c.text()).toContain("$0.08 of $2.00");
   });
 
   it("parks without a terminal and cancels with exit code 0", async () => {
@@ -544,7 +544,7 @@ describe("examples/planted-flaw (key-free replay of the smoke)", { timeout: 120_
     }
   });
 
-  it("the scripted part commits the flaw; scripted reviews then fix it and park at risk", async () => {
+  it("the scripted part commits the flaw; scripted reviews then fix it and wait at human_review", async () => {
     base = mkdtempSync(join(tmpdir(), "apptoria-cli-planted-"));
     const repo = join(base, "planted-flaw");
     cpSync(join(exampleDir, "app"), repo, { recursive: true });
@@ -616,7 +616,7 @@ describe("examples/planted-flaw (key-free replay of the smoke)", { timeout: 120_
       factoryRoot: base,
     });
     expect(err).toEqual([]);
-    expect(out.join("\n")).toContain("T-0001 is risk: Approved in round 2.");
+    expect(out.join("\n")).toContain("T-0001 is human_review: Risk ");
     expect(code).toBe(0);
     const verdict = JSON.parse(
       readFileSync(join(home, "runs", "T-0001", "05-approve", "verdict-1.json"), "utf8"),

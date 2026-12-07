@@ -37,6 +37,23 @@ describe("ALLOWED_TRANSITIONS", () => {
     }
   });
 
+  it("adds exactly two edges in milestone 4: automerge -> human_review and blocked -> risk (O12)", () => {
+    expect(canTransition("automerge", "human_review")).toBe(true);
+    expect(canTransition("blocked", "risk")).toBe(true);
+    expect([...ALLOWED_TRANSITIONS.risk].sort()).toEqual(
+      ["automerge", "blocked", "cancelled", "human_review"].sort(),
+    );
+    expect([...ALLOWED_TRANSITIONS.automerge].sort()).toEqual(
+      ["blocked", "cancelled", "human_review", "merged"].sort(),
+    );
+    expect([...ALLOWED_TRANSITIONS.blocked].sort()).toEqual(
+      ["analyzing", "building", "cancelled", "reviewing", "risk"].sort(),
+    );
+    expect([...ALLOWED_TRANSITIONS.human_review].sort()).toEqual(
+      ["blocked", "building", "cancelled", "merged"].sort(),
+    );
+  });
+
   it("refuses edges that are not in the lifecycle", () => {
     expect(canTransition("queued", "building")).toBe(false);
     expect(canTransition("analyzing", "building")).toBe(false);

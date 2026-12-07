@@ -82,12 +82,13 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
   it("runs four clean reviews in round 1 and approves by rule", async () => {
     const h = await harness({ handlers: simpleHandlers(buildStep(passingFiles(1))) });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
-    expect((await stateSequence(h, id)).slice(-4)).toEqual([
+    expect(record.state).toBe("human_review");
+    expect((await stateSequence(h, id)).slice(-5)).toEqual([
       "verifying",
       "reviewing",
       "approving",
       "risk",
+      "human_review",
     ]);
     const notes = (await h.store.events(h.env.tenantId, id)).map((e) => e.note);
     expect(notes).toContain("4 reviews ready (round 1): 0 blocking, 0 findings");
@@ -159,7 +160,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     await h.orchestrator.unblock(h.env.tenantId, id, "Keep it short.");
     expect((await h.store.get(h.env.tenantId, id))?.state).toBe("reviewing");
     const after = await h.orchestrator.run(h.env.tenantId, id);
-    expect(after.state).toBe("risk");
+    expect(after.state).toBe("human_review");
     expect(Object.fromEntries(REVIEWERS.map((m) => [m, count(h, m)]))).toEqual({
       ...before,
       uiReviewer: 3,
@@ -206,8 +207,11 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     const second = h.reopen();
     harnesses.push(second);
     const record = await second.orchestrator.run(second.env.tenantId, id);
-    expect(record.state).toBe("risk");
-    expect(second.runner.requests.map((r) => r.machine)).toEqual(["codeReviewer"]);
+    expect(record.state).toBe("human_review");
+    expect(second.runner.requests.map((r) => r.machine)).toEqual([
+      "codeReviewer",
+      "riskClassifier",
+    ]);
   });
 
   it("gives every reviewer a clean context (test 5)", async () => {
@@ -251,7 +255,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     });
     runsDir = h.env.runsDir;
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     expect(JSON.stringify(await readJson(h, id, "02-build/I1-a1/build-report.json"))).toContain(
       MARKER,
     );
@@ -288,7 +292,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { record } = await startTask(h, "Add a greeting helper", { budgetUsd: 1.04 });
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     const security = h.runner.requests.find((r) => r.machine === "securityReviewer");
     const code = h.runner.requests.find((r) => r.machine === "codeReviewer");
     const s = security?.maxBudgetUsd ?? 0;
@@ -324,7 +328,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     expect(sawBoth[0]).toBe(false);
     expect(sawBoth).toHaveLength(2);
   });
@@ -389,7 +393,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       start: "node server.mjs",
@@ -463,8 +467,11 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
-    expect(record.note).toMatch(/^Approved in round 2\./);
+    expect(record.state).toBe("human_review");
+    expect((await h.store.events(h.env.tenantId, id)).map((e) => e.note)).toContainEqual(
+      expect.stringMatching(/^Approved in round 2\./),
+    );
+    expect(record.note).toMatch(/^Risk medium: /);
     const notes = (await h.store.events(h.env.tenantId, id)).map((e) => e.note);
     expect(notes).toContain("4 reviews ready (round 2): 0 blocking, 0 findings");
     expect(count(h, "uxReviewer")).toBe(1);
@@ -503,8 +510,14 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
-    const others = h.runner.requests.filter((r) => r.machine !== "normalizer");
+    expect(record.state).toBe("human_review");
+    // The normalizer and the risk classifier read no brain through tools.
+    const others = h.runner.requests.filter(
+      (r) => r.machine !== "normalizer" && r.machine !== "riskClassifier",
+    );
+    const classifier = h.runner.requests.find((r) => r.machine === "riskClassifier");
+    expect(classifier?.toolServers).toBeUndefined();
+    expect(classifier?.tools).toEqual([]);
     expect(new Set(others.map((r) => (r.mode ? `${r.machine}:${r.mode}` : r.machine)))).toEqual(
       new Set([
         "supervisor:analyze",

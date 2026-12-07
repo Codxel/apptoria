@@ -26,6 +26,7 @@ export {
   isLastRoundOfCycle,
   RULE_APPROVE_REASONING,
 } from "./handlers/approving.js";
+export { autoMergedNote } from "./handlers/automerge.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
 export { LEARNING_NOTE } from "./handlers/closing.js";
 export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
@@ -37,6 +38,11 @@ export {
   type OperatorDecisionInput,
 } from "./handlers/decision.js";
 export type { CreateTaskInput } from "./handlers/intake.js";
+export {
+  decisionRisk,
+  type MergeOutcome,
+  type MergeRefusal,
+} from "./handlers/merge.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
 export {
@@ -44,6 +50,12 @@ export {
   DEFAULT_UI_READY_TIMEOUT_MS,
   MAX_SCREENSHOTS,
 } from "./handlers/reviewing.js";
+export {
+  firstRiskReason,
+  NOT_RUN_REASON,
+  RULES_HIGH_REASON,
+  riskNote,
+} from "./handlers/risk.js";
 export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
 export { reviewingNote } from "./handlers/verifying.js";
 export { createOrchestrator, type Orchestrator } from "./orchestrator.js";
@@ -82,6 +94,7 @@ export {
   SEVERITY_ORDER,
 } from "./review/summary.js";
 export { detectUi, isUiPath, UI_EXTENSIONS } from "./review/ui-detect.js";
+export { type ProductRisk, readProductRisk, riskSettings } from "./risk/assess.js";
 export {
   initialRunState,
   RUN_STATE_PATH,

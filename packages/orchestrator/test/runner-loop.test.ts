@@ -46,8 +46,14 @@ describe("runner loop: capacity (R3)", () => {
     expect(await active()).toBe(3);
   });
 
-  it("tasks at risk and every human wait hold no slot", async () => {
-    const parked: TaskState[] = ["risk", "awaiting_answers", "plan_review", "blocked", "risk"];
+  it("tasks at human_review and every human wait hold no slot", async () => {
+    const parked: TaskState[] = [
+      "human_review",
+      "awaiting_answers",
+      "plan_review",
+      "blocked",
+      "human_review",
+    ];
     for (const state of parked) await h.task(state);
     const running = [await h.task(), await h.task("building"), await h.task("reviewing")];
     await ticks(6);
@@ -303,7 +309,7 @@ describe("runner loop: stop (R6)", () => {
   it("--once exits when nothing runs and nothing can be claimed", async () => {
     const id = await h.task();
     expect(await h.tick({ once: true })).toEqual({ exit: false });
-    await h.store.transition("local", id, "queued", "risk");
+    await h.store.transition("local", id, "queued", "human_review");
     h.runner.worker(id).finish({ kind: "settled" });
     expect(await h.tick({ once: true })).toEqual({ exit: true, reason: "idle" });
   });

@@ -1,6 +1,7 @@
 import {
-  type OperatorDecision,
-  OperatorDecisionSchema,
+  type DecisionRisk,
+  type MergeDecision,
+  MergeDecisionSchema,
   type TaskRecord,
   type TaskState,
   type Verdict,
@@ -8,16 +9,18 @@ import {
 } from "@apptoria/core";
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
+import { decisionRisk, type MergeRefusal, mergeAndClose, recordDecision } from "./merge.js";
 import { paths } from "./paths.js";
 import { readVerdict } from "./reviewing.js";
+import { classifyByRulesOnly, readGateCheck, readRisk } from "./risk.js";
 
-/** States an Operator decision applies to (design section 7). */
+/** States an Operator decision applies to (milestone 3 design section 7, milestone 4 7.3 and 7.4). */
 export const DECISION_STATES: ReadonlySet<TaskState> = new Set(["risk", "human_review"]);
 
 /** Who decided, and optional comments. */
 export type OperatorDecisionInput = { decidedBy: string; comments?: string };
 
-export type ApproveRefusal = "not_approved" | "dirty" | "branch_moved" | "conflict";
+export type ApproveRefusal = "not_approved" | MergeRefusal;
 
 /** Where `approveChange` left the task. A refusal changed nothing but the note. */
 export type ApproveResult =
@@ -35,16 +38,17 @@ async function requireDecisionState(ctx: Ctx, verb: string): Promise<TaskRecord>
   if (!record) throw new Error(`Task ${ctx.task.id} not found`);
   if (!DECISION_STATES.has(record.state)) {
     throw new Error(
-      `${ctx.task.id} is not waiting for your review (state ${record.state}); only a task at risk can be ${verb}`,
+      `${ctx.task.id} is not waiting for your review (state ${record.state}); only a task at risk or human_review can be ${verb}`,
     );
   }
   return record;
 }
 
-async function recordDecision(ctx: Ctx, decision: OperatorDecision): Promise<void> {
-  const doc = OperatorDecisionSchema.parse(decision);
-  await ctx.d.runLog.writeJson(ctx.ref, paths.decision, doc, "internal");
-  await ctx.d.runLog.appendLine(ctx.ref, paths.decisions, JSON.stringify(doc));
+async function readDecision(ctx: Ctx): Promise<MergeDecision | undefined> {
+  const parsed = MergeDecisionSchema.safeParse(
+    await ctx.d.runLog.readJson(ctx.ref, paths.decision),
+  );
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** The task record after a change. */
@@ -63,12 +67,21 @@ async function latestVerdict(ctx: Ctx, round: number): Promise<Verdict | undefin
   return undefined;
 }
 
+/** The recorded risk of `headSha`, or null when there is none (milestone 3 runs). */
+async function recordedRisk(ctx: Ctx, headSha: string): Promise<DecisionRisk | null> {
+  const risk = await readRisk(ctx);
+  if (risk?.headSha === headSha) return decisionRisk(risk, await readGateCheck(ctx));
+  return null;
+}
+
 /**
- * `factory approve` (design section 7): checks the verdict, the branch tip, and the worktree,
- * records the decision, merges the reviewed head into the default branch with a merge commit,
- * and moves `risk -> human_review -> merged`. A refused merge leaves the task where it was with
- * the reason in its note. A rerun after a crash finds the merge done (`already_merged`) and
- * finishes the moves. Run under the task lock; the caller continues the run to `done`.
+ * `factory approve` (milestone 3 design section 7, milestone 4 7.3): checks the verdict, the
+ * branch tip, and the worktree, records the decision with the risk, and merges through
+ * `mergeAndClose`. A task at `risk` that was not classified yet is classified by the rules
+ * only (7.4), so the record always names a risk. An Operator approval merges at any level. A
+ * refused merge leaves the task at `human_review` with the reason in its note. A rerun after a
+ * crash finds the merge done (`already_merged`) and finishes the moves. Run under the task lock;
+ * the caller continues the run to `done`.
  */
 export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promise<ApproveResult> {
   const record = await requireDecisionState(ctx, "approved");
@@ -94,7 +107,8 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
   if (tip !== undefined && tip !== verdict.headSha) {
     return refuse("branch_moved", `${ws.branch} is at ${tip}, not the reviewed ${verdict.headSha}`);
   }
-  if (tip !== undefined && d.pathExists(ws.path)) {
+  const worktree = tip !== undefined && d.pathExists(ws.path);
+  if (worktree) {
     const head = await d.host.head(ws);
     if (!head.clean) {
       return refuse(
@@ -104,8 +118,19 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
     }
   }
 
+  let risk = await recordedRisk(ctx, verdict.headSha);
+  if (risk === null && worktree) {
+    const classified = await classifyByRulesOnly(ctx, { project, ws, verdict, round });
+    risk = decisionRisk(classified.risk, classified.check);
+  }
+  if (risk === null) {
+    // A rerun after the worktree was removed: the earlier record of this head has the risk.
+    const previous = await readDecision(ctx);
+    if (previous?.headSha === verdict.headSha) risk = previous.risk;
+  }
+
   const comments = input.comments?.trim() || undefined;
-  const decision: OperatorDecision = {
+  const decision: MergeDecision = {
     schemaVersion: 1,
     taskId: ctx.task.id,
     decision: "approved",
@@ -114,36 +139,16 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
     decidedAt: d.now().toISOString(),
     headSha: verdict.headSha,
     ...(comments !== undefined ? { comments } : {}),
-    risk: null,
+    risk,
   };
-  await recordDecision(ctx, decision);
-
-  const merged = await d.host.merge(project, {
-    branch: ws.branch,
-    expectedHeadSha: verdict.headSha,
-    message: `Merge ${ctx.task.id}: ${ctx.task.title}`,
-  });
-  if (merged.status === "refused") return refuse(merged.reason, merged.detail);
-
-  const { defaultBranch } = await d.host.inspect(project);
-  await recordDecision(ctx, {
-    ...decision,
-    merge: { baseBranch: defaultBranch, mergeSha: merged.mergeSha, strategy: "merge_commit" },
-  });
-  const short = merged.mergeSha.slice(0, 12);
   if (record.state === "risk") {
     await moveTask(ctx, "risk", "human_review", `Approved by ${input.decidedBy}`);
   }
-  // The worktree and the branch go before the last move, so a crash in between leaves the task
-  // at human_review and a rerun of approve finishes it.
-  await d.host.removeWorkspace(project, ws, {
-    deleteBranchIfEmpty: false,
-    deleteBranchIfMerged: true,
-  });
-  await moveTask(ctx, "human_review", "merged", `Merged into ${defaultBranch} as ${short}`);
+  const merged = await mergeAndClose(ctx, { actor: "operator", from: "human_review", decision });
+  if (merged.status === "refused") return refuse(merged.reason, merged.detail);
   return {
     status: merged.status,
-    baseBranch: defaultBranch,
+    baseBranch: merged.baseBranch,
     mergeSha: merged.mergeSha,
     record: await current(ctx),
   };
@@ -158,7 +163,8 @@ export function commentParagraphs(comments: string): string[] {
 }
 
 /**
- * `factory reject --comments` (design section 7): records the decision, writes the Operator's
+ * `factory reject --comments` (design section 7): records the decision with the risk of the head
+ * when one was classified, writes the Operator's
  * change request as `verdict-<N+1>.json`, starts a fresh approval cycle, and moves
  * `risk -> human_review -> building`. The builder runs fix unit `R<N+1>`; review round `N+2`
  * runs every applicable reviewer fresh. Run under the task lock; the caller continues the run.
@@ -184,7 +190,7 @@ export async function rejectNow(ctx: Ctx, input: OperatorDecisionInput): Promise
     decidedAt: d.now().toISOString(),
     headSha,
     comments,
-    risk: null,
+    risk: await recordedRisk(ctx, headSha),
   });
   const next = round + 1;
   const verdict: Verdict = VerdictSchema.parse({

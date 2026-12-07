@@ -112,7 +112,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
       handlers: simpleHandlers([buildStep(failingFiles(1)), buildStep(fixFile(1))]),
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     expect(await stateSequence(h, id)).toEqual([
       "queued",
       "analyzing",
@@ -124,6 +124,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
       "reviewing",
       "approving",
       "risk",
+      "human_review",
     ]);
     const events = await h.store.events(h.env.tenantId, id);
     expect(events.map((e) => e.note)).toContain("CI failed, attempt 1");
@@ -149,7 +150,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     expect(commit?.status).toBe("failed");
     expect(commit?.reason).toContain("No commit since this increment started");
     expect(commit?.reason).toContain("not clean");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
   });
 
   it("blocks when a point has no source twice", async () => {
@@ -310,7 +311,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     await h.orchestrator.unblock(h.env.tenantId, id);
     const third = await h.orchestrator.run(h.env.tenantId, id);
     expect(analyze()).toHaveLength(4);
-    expect(third.state).toBe("risk");
+    expect(third.state).toBe("human_review");
     const run = (await readJson(h, id, "run.json")) as { lastFailure?: unknown };
     expect(run.lastFailure).toBeUndefined();
   });
@@ -395,7 +396,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     });
     const mainBefore = git(h.repo, "rev-parse", "main");
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
     const meta = StepMetaSchema.parse(await readJson(h, id, "02-build/I1-a1/meta.json"));
     expect(meta.deniedToolCalls).toBe(2);
     const events = ((await h.runLog.readText(ref(h, id), "events.jsonl")) ?? "")
@@ -443,7 +444,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     await h.orchestrator.unblock(h.env.tenantId, id, "Use en-US everywhere.");
     expect((await h.store.get(h.env.tenantId, id))?.state).toBe("building");
     const final = await h.orchestrator.run(h.env.tenantId, id);
-    expect(final.state).toBe("risk");
+    expect(final.state).toBe("human_review");
     const builder = h.runner.requests.filter((r) => r.machine === "builder");
     expect(builder).toHaveLength(2);
     expect(builder[1]?.prompt).toContain("Use en-US everywhere.");

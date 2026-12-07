@@ -202,17 +202,21 @@ export function brainTools(
 
 /**
  * Budget, active-duration, and daily cap gate before an agent step. Blocks the task and returns
- * false when a task limit is reached. At the daily cap the task is not blocked: it is deferred to
+ * false when a task limit is reached; with `onTaskLimit: "report"` it returns the limit's note as
+ * `limit` instead of blocking. At the daily cap the task is not blocked: it is deferred to
  * the next local midnight with one notice, and the handler parks (design section 8). Otherwise
  * returns the money the step may use: the task remainder, never more than what is left today.
  */
 export async function gate(
   ctx: Ctx,
   from: TaskState,
-): Promise<{ ok: true; remainingUsd: number } | { ok: false }> {
+  options: { onTaskLimit?: "block" | "report" } = {},
+): Promise<{ ok: true; remainingUsd: number } | { ok: false; limit?: string }> {
   const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
   const check = checkLimits(cost, ctx.d.config);
   if (!check.ok) {
+    // `report` (the risk step, milestone 4 design 6.2): the caller records the limit and goes on.
+    if (options.onTaskLimit === "report") return { ok: false, limit: check.note };
     await block(ctx, from, check.note);
     return { ok: false };
   }

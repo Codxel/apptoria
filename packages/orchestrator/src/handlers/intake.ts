@@ -23,6 +23,8 @@ export type CreateTaskInput = {
   priority?: TaskPriority;
   /** Defaults to the Operator. */
   requestedBy?: string;
+  /** `false` turns automatic merge off for this task (`run.json autoMerge`, milestone 4 3.5). */
+  autoMerge?: boolean;
 };
 
 const TITLE_MAX = 80;
@@ -144,7 +146,10 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     result.metas.map((m) => ({ ...m, taskId: task.id })),
     spendHook(ctx),
   );
-  await writeRunState(d.runLog, ref, initialRunState(task));
+  await writeRunState(d.runLog, ref, {
+    ...initialRunState(task),
+    ...(input.autoMerge === false ? { autoMerge: false } : {}),
+  });
   await writeCost(d.runLog, ref, task);
   await event(ctx, { type: "transition", from: null, to: "queued", note: "task created" });
   await event(ctx, {

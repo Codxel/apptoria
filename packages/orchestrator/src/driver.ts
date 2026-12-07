@@ -2,11 +2,13 @@ import { LeakError, type TaskRecord, type TaskRef, type TaskState } from "@appto
 import { block, type Ctx, type Resolved, refOf } from "./context.js";
 import { handleAnalyzing, handleQueued } from "./handlers/analyzing.js";
 import { handleApproving } from "./handlers/approving.js";
+import { handleAutomerge } from "./handlers/automerge.js";
 import { handleAwaitingAnswers } from "./handlers/awaiting-answers.js";
 import { handleBuilding } from "./handlers/building.js";
 import { handleLearning, handleMerged } from "./handlers/closing.js";
 import { handlePlanReady, handlePlanReview } from "./handlers/plan.js";
 import { handleReviewing } from "./handlers/reviewing.js";
+import { handleRisk } from "./handlers/risk.js";
 import type { Handler } from "./handlers/types.js";
 import { handleVerifying } from "./handlers/verifying.js";
 import { leakNote } from "./publish.js";
@@ -22,6 +24,8 @@ export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   verifying: handleVerifying,
   reviewing: handleReviewing,
   approving: handleApproving,
+  risk: handleRisk,
+  automerge: handleAutomerge,
   merged: handleMerged,
   learning: handleLearning,
 };

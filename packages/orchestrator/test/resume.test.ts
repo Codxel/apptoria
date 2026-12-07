@@ -91,9 +91,13 @@ describe("resume", { timeout: 120_000 }, () => {
       decidedBy: "operator",
       role: "operator",
     });
-    expect((await third.orchestrator.run(third.env.tenantId, id)).state).toBe("risk");
+    expect((await third.orchestrator.run(third.env.tenantId, id)).state).toBe("human_review");
     expect(steps(third)[0]).toBe("builder");
-    expect(steps(third).slice(1).sort()).toEqual(["codeReviewer", "securityReviewer"]);
+    expect(steps(third).slice(1).sort()).toEqual([
+      "codeReviewer",
+      "riskClassifier",
+      "securityReviewer",
+    ]);
   });
 
   it("resumes after a crash between analysis.json and the transition", async () => {

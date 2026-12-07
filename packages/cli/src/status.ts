@@ -31,6 +31,7 @@ const WAITING_FOR_OPERATOR: ReadonlySet<TaskState> = new Set([
   "awaiting_answers",
   "plan_review",
   "risk",
+  "human_review",
   "blocked",
 ]);
 

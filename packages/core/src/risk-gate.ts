@@ -131,7 +131,7 @@ export function gateClearsHead(input: {
 }
 
 /** One client-safe phrase per blocker. No rule ids, model reasons, paths, or machine names. */
-const BLOCKER_TEXT: Record<GateBlocker, string> = {
+export const GATE_BLOCKER_TEXT: Readonly<Record<GateBlocker, string>> = {
   head_changed: "the change was edited after it was checked",
   risk_high: "the change is high risk",
   risk_medium: "the change is medium risk",
@@ -163,7 +163,7 @@ export function gateTexts(input: {
   const title =
     first === undefined || RISK_BLOCKERS.includes(first)
       ? `${head} Waiting for approval.`
-      : `${head} Waiting for approval: ${BLOCKER_TEXT[first]}.`;
-  const reasons = input.blockers.map((b) => BLOCKER_TEXT[b]);
+      : `${head} Waiting for approval: ${GATE_BLOCKER_TEXT[first]}.`;
+  const reasons = input.blockers.map((b) => GATE_BLOCKER_TEXT[b]);
   return { title, summary: `Waiting for approval because ${reasons.join("; ")}.` };
 }
