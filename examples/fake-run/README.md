@@ -8,7 +8,7 @@ What the script does for the task "add a health endpoint":
 2. Analysis round 1 asks one question: what the health check returns (press Enter to take the suggested answer).
 3. Analysis round 2 has no questions, so the plan is written. It needs no approval, so it is approved automatically.
 4. The fake builder writes `src/health.mjs` and `test/health.test.mjs` and commits them on the task branch.
-5. Verification runs the tests and review round 1 starts. The security and code reviewers find nothing; the UI and UX reviews are skipped by rule because the change has no UI. The task stops at `approving` (the approver arrives in a later work package of milestone 2).
+5. Verification runs the tests and review round 1 starts. The security and code reviewers find nothing; the UI and UX reviews are skipped by rule because the change has no UI. With no finding of medium severity or above, the verdict is `approve` by rule (no approver call), and the task stops at `risk` (risk classification and merge arrive in milestone 4).
 
 ## 1. Create the demo repo
 
@@ -49,7 +49,7 @@ corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/proj
 corepack pnpm factory status
 ```
 
-Expected end: `T-0001 is approving: 4 reviews ready (round 1): 0 blocking, 0 findings`.
+Expected end: `T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint`.
 
 To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `corepack pnpm factory resume T-0001` asks the question and finishes the run. Without a terminal, `corepack pnpm factory answer T-0001 --template answers.json` writes the answers file and `corepack pnpm factory answer T-0001 --answers answers.json` submits it and finishes the run. Each run of the script is one task; run it again and it creates `T-0002` in the same way.
 

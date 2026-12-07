@@ -12,6 +12,7 @@ import { nextCycleAttempt } from "./handlers/cursor.js";
 import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
 import { readApproval } from "./handlers/load.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
+import { readVerdict } from "./handlers/reviewing.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
 
 export type Orchestrator = {
@@ -27,8 +28,9 @@ export type Orchestrator = {
   ): Promise<void>;
   decidePlan(tenantId: string, taskId: string, decision: PlanDecision): Promise<void>;
   /**
-   * `blocked -> building` (approved plan, blocked while building), `blocked -> reviewing`
-   * (blocked while reviewing or approving), or `blocked -> analyzing`.
+   * `blocked -> building` (approved plan, blocked while building, or a fix round after the review
+   * round limit), `blocked -> reviewing` (other blocks while reviewing or approving), or
+   * `blocked -> analyzing`.
    */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
   cancel(tenantId: string, taskId: string, by: string): Promise<void>;
@@ -77,6 +79,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           return;
         }
         if (state.blockedFrom === "reviewing" || state.blockedFrom === "approving") {
+          const round = state.reviewRound ?? 1;
+          const verdict = await readVerdict(ctx, round);
+          if (verdict?.decision === "changes_requested") {
+            // The round limit (design 8.5): fix the last verdict. Rounds keep numbering, which
+            // starts a fresh cycle of maxApprovalRounds.
+            await writeRunState(d.runLog, ctx.ref, {
+              ...without(base, "lastCiFailure"),
+              ...(text !== undefined ? { operatorInstructions: text } : {}),
+              fixRound: round,
+              attempt: 1,
+            });
+            await moveTask(ctx, "blocked", "building", "unblocked by the Operator");
+            return;
+          }
           // A failed reviewer, approver, or budget (design 8.5): retry the review round, which
           // reuses every valid artifact. Instructions go to the next builder run only.
           await writeRunState(d.runLog, ctx.ref, {

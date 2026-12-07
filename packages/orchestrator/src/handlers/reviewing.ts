@@ -92,7 +92,7 @@ async function finalCiReports(ctx: Ctx): Promise<CiReport[]> {
   });
 }
 
-async function readBundle(ctx: Ctx, round: number): Promise<ReviewBundle | undefined> {
+export async function readBundle(ctx: Ctx, round: number): Promise<ReviewBundle | undefined> {
   const parsed = ReviewBundleSchema.safeParse(
     await ctx.d.runLog.readJson(ctx.ref, paths.reviewBundle(round)),
   );
@@ -116,7 +116,7 @@ export async function readReviews(
   return out;
 }
 
-async function readVerdict(ctx: Ctx, round: number): Promise<Verdict | undefined> {
+export async function readVerdict(ctx: Ctx, round: number): Promise<Verdict | undefined> {
   const parsed = VerdictSchema.safeParse(
     await ctx.d.runLog.readJson(ctx.ref, paths.verdict(round)),
   );

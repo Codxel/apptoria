@@ -331,11 +331,11 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(await run(["answer", "T-0001", "--answers", answersPath], a.io)).toBe(0);
     expect(a.err).toEqual([]);
     expect(a.text()).toContain("Recorded 1 answer(s) and 0 unanswered for T-0001, round 1.");
-    expect(a.text()).toMatch(/T-0001 is approving: 4 reviews ready/);
+    expect(a.text()).toMatch(/T-0001 is risk: Approved in round 1\./);
 
     const again = io();
     expect(await run(["answer", "T-0001", "--template", templatePath], again.io)).toBe(1);
-    expect(again.err.join("\n")).toContain("T-0001 is not awaiting answers (state approving)");
+    expect(again.err.join("\n")).toContain("T-0001 is not awaiting answers (state risk)");
   });
 
   it("answer --no-run records the answers and stops", async () => {
@@ -415,11 +415,11 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     const approve = io(scriptEnv);
     expect(await run(["plan", id, "--approve"], approve.io)).toBe(0);
     expect(approve.text()).toContain(`Plan approved for ${id}.`);
-    expect(approve.text()).toMatch(new RegExp(`${id} is approving: 4 reviews ready`));
+    expect(approve.text()).toMatch(new RegExp(`${id} is risk: Approved in round 1\\.`));
 
     const late = io(scriptEnv);
     expect(await run(["plan", id, "--approve"], late.io)).toBe(1);
-    expect(late.err.join("\n")).toContain("is not in plan review (state approving)");
+    expect(late.err.join("\n")).toContain("is not in plan review (state risk)");
   });
 
   it("resume --instructions-file passes the file text, and status T-NNNN shows the details", async () => {

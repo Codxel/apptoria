@@ -6,7 +6,12 @@ import {
   type Workspace,
 } from "@apptoria/core";
 import { builderPolicy, guardFor, type ToolPolicy } from "@apptoria/hooks";
-import { type BuilderUnit, builderCall, type MachineResult } from "@apptoria/machines";
+import {
+  type BuilderUnit,
+  builderCall,
+  type FixItem,
+  type MachineResult,
+} from "@apptoria/machines";
 import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
@@ -27,6 +32,7 @@ import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verif
 import { tail } from "../verify/run-checks.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
+import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
 import { type BuildUnit, currentUnit } from "./unit.js";
 
@@ -87,10 +93,56 @@ async function maybeInstall(ctx: Ctx, ws: Workspace, plan: VerifyPlan): Promise<
   }
 }
 
-/** The builder's view of a unit. Fix units get their review fixes in milestone 2 WP10. */
-function builderUnit(unit: BuildUnit): BuilderUnit {
-  if (unit.kind === "increment") return { kind: "increment", index: unit.index };
-  throw new Error(`Fix unit ${unit.id} cannot be built yet: review fixes are not wired`);
+/**
+ * The builder's view of a unit. For a fix unit, the changes of `verdict-<round>.json` joined with
+ * their findings in verdict order (design 8.4 building). Returns a block note when the verdict
+ * cannot be read or cites a finding that is not in the round's reviews.
+ */
+async function builderUnit(
+  ctx: Ctx,
+  unit: BuildUnit,
+): Promise<{ ok: true; unit: BuilderUnit } | { ok: false; note: string }> {
+  if (unit.kind === "increment") {
+    return { ok: true, unit: { kind: "increment", index: unit.index } };
+  }
+  const verdict = await readVerdict(ctx, unit.round);
+  if (verdict?.decision !== "changes_requested") {
+    return {
+      ok: false,
+      note: `${unit.id}: no verdict with requested changes for review round ${unit.round}`,
+    };
+  }
+  const reviews = Object.values(await readReviews(ctx, unit.round));
+  const byId = new Map(
+    reviews.flatMap((r) => r.findings.map((f) => [f.id, { ...f, reviewer: r.reviewer }] as const)),
+  );
+  const changes: FixItem[] = [];
+  const unknown: string[] = [];
+  for (const change of verdict.changes) {
+    const f = change.findingId !== undefined ? byId.get(change.findingId) : undefined;
+    if (!f) {
+      unknown.push(change.findingId ?? change.instruction);
+      continue;
+    }
+    changes.push({
+      findingId: f.id,
+      reviewer: f.reviewer,
+      severity: f.severity,
+      title: f.title,
+      detail: f.detail,
+      ...(f.file !== undefined ? { file: f.file } : {}),
+      ...(f.line !== undefined ? { line: f.line } : {}),
+      ...(f.suggestedFix !== undefined ? { suggestedFix: f.suggestedFix } : {}),
+      instruction: change.instruction,
+    });
+  }
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      note: `${unit.id}: the verdict of round ${unit.round} cites findings that are not in its reviews: ${summarize(unknown)}`,
+    };
+  }
+  return { ok: true, unit: { kind: "fix", round: unit.round, changes } };
 }
 
 function failedOutput(
@@ -106,7 +158,7 @@ function failedOutput(
   };
 }
 
-/** building (design 5.2): one builder run per increment attempt, then the tripwire. */
+/** building (design 5.2, milestone 2 8.4): one builder run per unit attempt, then the tripwire. */
 export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const { runLog } = ctx.d;
   const state = await requireRunState(runLog, ctx.ref);
@@ -127,6 +179,11 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     return "continue";
   }
 
+  const builder = await builderUnit(ctx, unit);
+  if (!builder.ok) {
+    await block(ctx, "building", builder.note);
+    return "park";
+  }
   const allowed = await gate(ctx, "building");
   if (!allowed.ok) return "park";
   const { project, ws } = await ensureWorkspace(ctx);
@@ -166,6 +223,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       taskId: ctx.task.id,
       incrementId: unit.id,
       attempt: state.attempt,
+      ...(unit.kind === "fix" ? { fixRound: unit.round, verdict: paths.verdict(unit.round) } : {}),
       branch: ws.branch,
       headShaBefore: before.sha,
       defaultBranch: ws.baseRef,
@@ -186,7 +244,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const call = builderCall({
     task: ctx.task,
     spec,
-    unit: builderUnit(unit),
+    unit: builder.unit,
     attempt: state.attempt,
     ...(ciFailure ? { ciFailure } : {}),
     ...(state.operatorInstructions !== undefined

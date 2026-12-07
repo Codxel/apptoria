@@ -14,6 +14,7 @@ export {
 } from "./budget.js";
 export { NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
 export { HANDLERS, TaskLockedError } from "./driver.js";
+export { approvedNote, RULE_APPROVE_REASONING } from "./handlers/approving.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
 export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
 export type { CreateTaskInput } from "./handlers/intake.js";

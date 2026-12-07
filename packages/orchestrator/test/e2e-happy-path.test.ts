@@ -97,7 +97,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
     await h.dispose();
   });
 
-  it("walks the exact state sequence through review and parks at approving", async () => {
+  it("walks the exact state sequence through review and approval and parks at risk", async () => {
     expect(await stateSequence(h, taskId)).toEqual([
       "queued",
       "analyzing",
@@ -111,13 +111,19 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
       "verifying",
       "reviewing",
       "approving",
+      "risk",
     ]);
     const record = await h.store.get(h.env.tenantId, taskId);
-    expect(record?.state).toBe("approving");
-    expect(record?.note).toBe("4 reviews ready (round 1): 0 blocking, 0 findings");
+    expect(record?.state).toBe("risk");
+    expect(record?.note).toBe(
+      "Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-greeting-helper",
+    );
     const events = await h.store.events(h.env.tenantId, taskId);
     expect(events.map((e) => e.note)).toContain(
       "Verified. Review round 1. Branch factory/T-0001-add-a-greeting-helper",
+    );
+    expect(events.map((e) => e.note)).toContain(
+      "4 reviews ready (round 1): 0 blocking, 0 findings",
     );
   });
 

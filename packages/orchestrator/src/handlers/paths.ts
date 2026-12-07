@@ -27,4 +27,10 @@ export const paths = {
   review: (n: number, kind: string) => `04-review/round-${n}/${kind}/review.json`,
   reviewerInput: (n: number, kind: string) => `04-review/round-${n}/${kind}/input.json`,
   verdict: (n: number) => `05-approve/verdict-${n}.json`,
+  approveRound: (n: number) => `05-approve/round-${n}`,
+  approverInput: (n: number) => `05-approve/round-${n}/input.json`,
+  scope: (n: number) => `05-approve/round-${n}/scope`,
+  scopeInput: (n: number) => `05-approve/round-${n}/scope/input.json`,
+  scopeRuling: (n: number) => `05-approve/round-${n}/scope-ruling.json`,
+  backlog: "backlog.jsonl",
 };

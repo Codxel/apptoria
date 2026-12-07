@@ -1,6 +1,7 @@
 import { LeakError, type TaskRecord, type TaskRef, type TaskState } from "@apptoria/core";
 import { block, type Ctx, type Resolved, refOf } from "./context.js";
 import { handleAnalyzing, handleQueued } from "./handlers/analyzing.js";
+import { handleApproving } from "./handlers/approving.js";
 import { handleAwaitingAnswers } from "./handlers/awaiting-answers.js";
 import { handleBuilding } from "./handlers/building.js";
 import { handlePlanReady, handlePlanReview } from "./handlers/plan.js";
@@ -19,6 +20,7 @@ export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   building: handleBuilding,
   verifying: handleVerifying,
   reviewing: handleReviewing,
+  approving: handleApproving,
 };
 
 /** Another process holds the task lock. */

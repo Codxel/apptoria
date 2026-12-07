@@ -13,7 +13,6 @@ import { type FakeHandler, fakeMcpCall, fakeToolCalls } from "../../adapters/src
 import {
   builderOutput,
   buildStep,
-  commitAll,
   finding,
   type Harness,
   makeHarness,
@@ -25,7 +24,6 @@ import {
   startTask,
   stateSequence,
   testConfig,
-  writeIn,
 } from "./helpers.js";
 
 const UI_FILES = { "public/index.html": "<!doctype html>\n<title>Greeting</title>\n" };
@@ -81,12 +79,18 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     return h;
   }
 
-  it("runs four clean reviews in round 1 and parks at approving", async () => {
+  it("runs four clean reviews in round 1 and approves by rule", async () => {
     const h = await harness({ handlers: simpleHandlers(buildStep(passingFiles(1))) });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("approving");
-    expect(record.note).toBe("4 reviews ready (round 1): 0 blocking, 0 findings");
-    expect((await stateSequence(h, id)).slice(-3)).toEqual(["verifying", "reviewing", "approving"]);
+    expect(record.state).toBe("risk");
+    expect((await stateSequence(h, id)).slice(-4)).toEqual([
+      "verifying",
+      "reviewing",
+      "approving",
+      "risk",
+    ]);
+    const notes = (await h.store.events(h.env.tenantId, id)).map((e) => e.note);
+    expect(notes).toContain("4 reviews ready (round 1): 0 blocking, 0 findings");
     const run = (await readJson(h, id, "run.json")) as { reviewRound?: number };
     expect(run.reviewRound).toBe(1);
     const bundle = ReviewBundleSchema.parse(await readJson(h, id, "04-review/round-1/input.json"));
@@ -122,8 +126,9 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
         codeReviewer: () => reviewerReply([finding("code", 1, "low"), finding("code", 2, "high")]),
       },
     });
-    const { record } = await startTask(h, "Add a greeting helper");
-    expect(record.note).toBe("4 reviews ready (round 1): 2 blocking, 3 findings");
+    const { id } = await startTask(h, "Add a greeting helper");
+    const notes = (await h.store.events(h.env.tenantId, id)).map((e) => e.note);
+    expect(notes).toContain("4 reviews ready (round 1): 2 blocking, 3 findings");
   });
 
   it("retries only the failed reviewer after an unblock (test 4a)", async () => {
@@ -154,7 +159,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     await h.orchestrator.unblock(h.env.tenantId, id, "Keep it short.");
     expect((await h.store.get(h.env.tenantId, id))?.state).toBe("reviewing");
     const after = await h.orchestrator.run(h.env.tenantId, id);
-    expect(after.state).toBe("approving");
+    expect(after.state).toBe("risk");
     expect(Object.fromEntries(REVIEWERS.map((m) => [m, count(h, m)]))).toEqual({
       ...before,
       uiReviewer: 3,
@@ -201,7 +206,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     const second = h.reopen();
     harnesses.push(second);
     const record = await second.orchestrator.run(second.env.tenantId, id);
-    expect(record.state).toBe("approving");
+    expect(record.state).toBe("risk");
     expect(second.runner.requests.map((r) => r.machine)).toEqual(["codeReviewer"]);
   });
 
@@ -246,7 +251,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     });
     runsDir = h.env.runsDir;
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("approving");
+    expect(record.state).toBe("risk");
     expect(JSON.stringify(await readJson(h, id, "02-build/I1-a1/build-report.json"))).toContain(
       MARKER,
     );
@@ -283,7 +288,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { record } = await startTask(h, "Add a greeting helper", { budgetUsd: 1.04 });
-    expect(record.state).toBe("approving");
+    expect(record.state).toBe("risk");
     const security = h.runner.requests.find((r) => r.machine === "securityReviewer");
     const code = h.runner.requests.find((r) => r.machine === "codeReviewer");
     const s = security?.maxBudgetUsd ?? 0;
@@ -319,7 +324,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("approving");
+    expect(record.state).toBe("risk");
     expect(sawBoth[0]).toBe(false);
     expect(sawBoth).toHaveLength(2);
   });
@@ -384,7 +389,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("approving");
+    expect(record.state).toBe("risk");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       start: "node server.mjs",
@@ -435,50 +440,32 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
   it("carries ux and ui forward in round 2 after a fix without UI files (test 7)", async () => {
     const h = await harness({
       handlers: {
-        ...simpleHandlers(buildStep({ ...passingFiles(1), ...UI_FILES })),
+        ...simpleHandlers([
+          buildStep({ ...passingFiles(1), ...UI_FILES }),
+          buildStep(
+            { "src/part1.mjs": "export const part1 = () => 1; // fixed\n" },
+            { commit: "fix: parameterize" },
+          ),
+        ]),
         securityReviewer: [
           () => reviewerReply([finding("security", 1, "critical")]),
           () => reviewerReply(),
         ],
+        approver: () => ({
+          structuredOutput: {
+            decision: "changes_requested",
+            changes: [{ findingId: "SEC-1", instruction: "Use a parameterized query." }],
+            waived: [],
+            reasoning: "SEC-1 is critical.",
+          },
+        }),
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("approving");
-    const round1 = ReviewBundleSchema.parse(await readJson(h, id, "04-review/round-1/input.json"));
-    // Stand-in for the approver and the fix unit (milestone 2 WP10): a verdict naming SEC-1, a
-    // non-UI fix commit, and the move into round 2.
-    const runRef = ref(h, id);
-    await h.runLog.writeJson(
-      runRef,
-      "05-approve/verdict-1.json",
-      {
-        schemaVersion: 1,
-        taskId: id,
-        round: 1,
-        headSha: round1.headSha,
-        decision: "changes_requested",
-        decidedBy: "approver",
-        changes: [{ findingId: "SEC-1", instruction: "Use a parameterized query." }],
-        waived: [],
-        outOfScope: [],
-        reasoning: "SEC-1 is critical.",
-      },
-      "internal",
-    );
-    const run = (await readJson(h, id, "run.json")) as Record<string, unknown> & {
-      workspace: { path: string };
-    };
-    writeIn(run.workspace.path, "src/part1.mjs", "export const part1 = () => 1; // fixed\n");
-    commitAll(
-      { cwd: run.workspace.path, env: {} } as unknown as AgentRunRequest,
-      `fix(${id}): parameterize`,
-    );
-    await h.runLog.writeJson(runRef, "run.json", { ...run, reviewRound: 2 }, "internal");
-    await h.store.transition(h.env.tenantId, id, "approving", "reviewing", "test: round 2");
-
-    const final = await h.orchestrator.run(h.env.tenantId, id);
-    expect(final.state).toBe("approving");
-    expect(final.note).toBe("4 reviews ready (round 2): 0 blocking, 0 findings");
+    expect(record.state).toBe("risk");
+    expect(record.note).toMatch(/^Approved in round 2\./);
+    const notes = (await h.store.events(h.env.tenantId, id)).map((e) => e.note);
+    expect(notes).toContain("4 reviews ready (round 2): 0 blocking, 0 findings");
     expect(count(h, "uxReviewer")).toBe(1);
     expect(count(h, "uiReviewer")).toBe(1);
     expect(count(h, "securityReviewer")).toBe(2);
@@ -515,7 +502,7 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
       },
     });
     const { record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("approving");
+    expect(record.state).toBe("risk");
     const others = h.runner.requests.filter((r) => r.machine !== "normalizer");
     expect(new Set(others.map((r) => (r.mode ? `${r.machine}:${r.mode}` : r.machine)))).toEqual(
       new Set([

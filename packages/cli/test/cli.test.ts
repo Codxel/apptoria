@@ -276,14 +276,14 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toContain("Run: factory resume T-0001");
   });
 
-  it("resumes on a terminal, takes the suggested answer, and ends at approving", async () => {
+  it("resumes on a terminal, takes the suggested answer, and ends at risk", async () => {
     const c = io({ tty: true, input: "\n\n" });
     const code = await run(["resume", "T-0001"], c.io);
     expect(c.err).toEqual([]);
     expect(c.text()).toContain("What should the health check return?");
     expect(c.text()).toContain("approved automatically");
     expect(c.text()).toContain(
-      "T-0001 is approving: 4 reviews ready (round 1): 0 blocking, 0 findings",
+      "T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint",
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
@@ -299,7 +299,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     );
     expect(c.err).toEqual([]);
     expect(code).toBe(0);
-    expect(c.text()).toContain("T-0002 is approving");
+    expect(c.text()).toContain("T-0002 is risk: Approved in round 1.");
   });
 
   it("shows cost and branch in status", async () => {
