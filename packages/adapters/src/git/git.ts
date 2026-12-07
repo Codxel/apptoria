@@ -30,10 +30,17 @@ export class GitError extends Error {
 }
 
 /**
- * Runs `git` with `execFile` (never a shell). The fixed identity is set so commits never depend
- * on the Operator's global config, prompts are disabled, and output is decoded as UTF-8.
+ * Waits between tries when git finds another git process's lock file (two tasks of one product
+ * starting together, design 11): five tries in all.
  */
-export function git(args: readonly string[], options: GitOptions): Promise<GitResult> {
+export const GIT_LOCK_RETRY_DELAYS_MS: readonly number[] = [100, 250, 500, 1000];
+
+/** True when git failed only because another git process holds a lock in the repository. */
+export function isGitLockError(stderr: string): boolean {
+  return /index\.lock|packed-refs\.lock|another git process|\.lock'?: File exists/i.test(stderr);
+}
+
+function runGit(args: readonly string[], options: GitOptions): Promise<GitResult> {
   return new Promise((resolvePromise, reject) => {
     execFile(
       "git",
@@ -61,14 +68,29 @@ export function git(args: readonly string[], options: GitOptions): Promise<GitRe
           reject(error);
           return;
         }
-        if (options.allowFailure) {
-          resolvePromise({ stdout, stderr, exitCode: code });
-          return;
-        }
-        reject(new GitError(args, code, stderr));
+        resolvePromise({ stdout, stderr, exitCode: code });
       },
     );
   });
+}
+
+/**
+ * Runs `git` with `execFile` (never a shell). The fixed identity is set so commits never depend
+ * on the Operator's global config, prompts are disabled, and output is decoded as UTF-8. A failure
+ * caused by another git process's lock file is retried with a short backoff.
+ */
+export async function git(args: readonly string[], options: GitOptions): Promise<GitResult> {
+  for (let attempt = 0; ; attempt++) {
+    const result = await runGit(args, options);
+    if (result.exitCode === 0) return result;
+    const delay = GIT_LOCK_RETRY_DELAYS_MS[attempt];
+    if (delay !== undefined && isGitLockError(result.stderr)) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      continue;
+    }
+    if (options.allowFailure) return result;
+    throw new GitError(args, result.exitCode, result.stderr);
+  }
 }
 
 /** Runs git and returns trimmed stdout. Throws `GitError` on a non-zero exit. */

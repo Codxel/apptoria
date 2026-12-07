@@ -37,11 +37,13 @@ export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brai
 export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
 export {
   FACTORY_GIT_IDENTITY,
+  GIT_LOCK_RETRY_DELAYS_MS,
   GitError,
   type GitOptions,
   type GitResult,
   git,
   gitOut,
+  isGitLockError,
 } from "./git/git.js";
 export {
   LocalGitProjectHost,

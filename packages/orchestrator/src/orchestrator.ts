@@ -6,7 +6,7 @@ import {
   TERMINAL_STATES,
 } from "@apptoria/core";
 import { moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
-import { drive, withTaskLock } from "./driver.js";
+import { type DriveOptions, drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
 import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
@@ -17,8 +17,11 @@ import { requireRunState, without, writeRunState } from "./run-state.js";
 
 export type Orchestrator = {
   createTask(input: CreateTaskInput): Promise<TaskRecord>;
-  /** Drives the task until it parks (waiting on a human), is blocked, or reaches a state with no handler. */
-  run(tenantId: string, taskId: string): Promise<TaskRecord>;
+  /**
+   * Drives the task until it parks (waiting on a human), is blocked, reaches a state with no
+   * handler, or `options.shouldContinue` returns false before a step.
+   */
+  run(tenantId: string, taskId: string, options?: DriveOptions): Promise<TaskRecord>;
   /** `awaiting_answers -> analyzing`. Does not continue the run; call `run` for that. */
   submitAnswers(
     tenantId: string,
@@ -47,7 +50,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   return {
     createTask: (input) => createTaskImpl(d, input),
 
-    run: (tenantId, taskId) => drive(d, ref(tenantId, taskId)),
+    run: (tenantId, taskId, options) => drive(d, ref(tenantId, taskId), options),
 
     submitAnswers: (tenantId, taskId, answers, unanswered) =>
       withTaskLock(d, ref(tenantId, taskId), (ctx) => submitAnswersNow(ctx, answers, unanswered)),

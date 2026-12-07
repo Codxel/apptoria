@@ -118,6 +118,11 @@ describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
     expect((await scripted.run(request)).structuredOutput).toEqual({ title: "x" });
     expect(await scripted.hasStep(request)).toBe(false);
     expect(await scripted.hasStep({ ...request, machine: "approver" })).toBe(false);
+    // Lists are kept per task: another task in the same process starts at the top of the script.
+    const other = { ...request, taskId: "T-0002" };
+    expect(await scripted.hasStep(other)).toBe(true);
+    expect((await scripted.run(other)).structuredOutput).toEqual({ title: "x" });
+    expect(await scripted.hasStep(other)).toBe(false);
     rmSync(base, { recursive: true, force: true });
   });
 

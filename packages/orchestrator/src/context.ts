@@ -135,11 +135,24 @@ export async function loadProject(ctx: Ctx): Promise<Project> {
   return project;
 }
 
-/** The task worktree, created on first use and saved in run.json. Idempotent. */
+/**
+ * The task worktree, created on first use and saved in run.json. Idempotent. A saved worktree
+ * whose folder is gone (deleted by hand, or a run folder restored from a backup) is recreated
+ * from the task branch, keeping the recorded base, and run.json is rewritten (self-heal).
+ */
 export async function ensureWorkspace(ctx: Ctx): Promise<{ project: Project; ws: Workspace }> {
   const project = await loadProject(ctx);
   const state = await requireRunState(ctx.d.runLog, ctx.ref);
-  if (state.workspace) return { project, ws: state.workspace };
+  if (state.workspace) {
+    if (ctx.d.pathExists(state.workspace.path)) return { project, ws: state.workspace };
+    const fresh = await ctx.d.host.ensureWorkspace(project, {
+      taskId: ctx.task.id,
+      branch: state.workspace.branch,
+    });
+    const ws: Workspace = { ...state.workspace, path: fresh.path };
+    await writeRunState(ctx.d.runLog, ctx.ref, { ...state, workspace: ws });
+    return { project, ws };
+  }
   const ws = await ctx.d.host.ensureWorkspace(project, {
     taskId: ctx.task.id,
     branch: taskBranchName(ctx.task.id, ctx.task.title),

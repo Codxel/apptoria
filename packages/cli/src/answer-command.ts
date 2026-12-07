@@ -10,7 +10,14 @@ import { RUN_PATHS, RUN_STATE_PATH } from "@apptoria/orchestrator";
 import type { Composed } from "./compose.js";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
-import { parse, readUserFile, report, requireTaskId, setup, UsageError } from "./task-command.js";
+import {
+  continueAndReport,
+  parse,
+  readUserFile,
+  requireTaskId,
+  setup,
+  UsageError,
+} from "./task-command.js";
 
 const USAGE =
   "factory answer T-NNNN --template <file.json>  or  factory answer T-NNNN --answers <file.json> [--no-run]";
@@ -164,7 +171,7 @@ export async function answerCommand(argv: string[], io: Io): Promise<number> {
       io.out(`${id} is ${after.state}. Continue with: ${prefix} resume ${id}`);
       return 0;
     }
-    return report(await app.orchestrator.run(env.tenantId, id), io);
+    return await continueAndReport(app, io, env.tenantId, id);
   } finally {
     await app.close();
   }

@@ -16,6 +16,7 @@ import {
 import { type Composed, compose } from "./compose.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import type { Io } from "./io.js";
+import { continueRun } from "./lease.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { readTextFile } from "./read-text-file.js";
 
@@ -36,6 +37,20 @@ export function exitCodeFor(record: TaskRecord): number {
   if (record.state === "blocked") return EXIT.blocked;
   if (record.state === "cancelled") return EXIT.cancelled;
   return EXIT.ok;
+}
+
+/**
+ * Continues the run by the rule of design 6.2 (`continueRun`) and reports where the task ended.
+ * Exit 1 when another process holds the task.
+ */
+export async function continueAndReport(
+  app: Composed,
+  io: Io,
+  tenantId: string,
+  taskId: string,
+): Promise<number> {
+  const record = await continueRun(app, io, { tenantId, taskId });
+  return record ? report(record, io) : EXIT.error;
 }
 
 export function report(record: TaskRecord, io: Io): number {
@@ -163,7 +178,7 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     io.out(
       `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd})`,
     );
-    return report(await app.orchestrator.run(env.tenantId, t.id), io);
+    return await continueAndReport(app, io, env.tenantId, t.id);
   } finally {
     await app.close();
   }
@@ -266,7 +281,7 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
       if (!instructions) io.out(`Retrying ${id}.`);
       await app.orchestrator.unblock(env.tenantId, id, instructions || undefined);
     }
-    return report(await app.orchestrator.run(env.tenantId, id), io);
+    return await continueAndReport(app, io, env.tenantId, id);
   } finally {
     await app.close();
   }

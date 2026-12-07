@@ -3,7 +3,14 @@ import { planApprovalReasons, RUN_PATHS, RUN_STATE_PATH } from "@apptoria/orches
 import type { Composed } from "./compose.js";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
-import { parse, readUserFile, report, requireTaskId, setup, UsageError } from "./task-command.js";
+import {
+  continueAndReport,
+  parse,
+  readUserFile,
+  requireTaskId,
+  setup,
+  UsageError,
+} from "./task-command.js";
 
 const USAGE =
   'factory plan T-NNNN --show | --approve | --refine "<comments>" | --refine-file <path>';
@@ -97,7 +104,7 @@ export async function planCommand(argv: string[], io: Io): Promise<number> {
         ? `Plan approved for ${id}.`
         : `Sent ${id} back to analysis with your comments.`,
     );
-    return report(await app.orchestrator.run(env.tenantId, id), io);
+    return await continueAndReport(app, io, env.tenantId, id);
   } finally {
     await app.close();
   }

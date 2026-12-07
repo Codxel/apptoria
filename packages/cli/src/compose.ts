@@ -54,7 +54,8 @@ export type Composed = {
 /**
  * Fake runner over a JSON script that survives `factory resume`: each script list starts after
  * the entries earlier processes already used for this task, counted from the task's step metas
- * (every agent call leaves exactly one).
+ * (every agent call leaves exactly one). Lists are kept per task, so one process can run several
+ * fake tasks, each from the start of the script.
  */
 export class ResumableScriptRunner implements AgentEngine, EngineCatalog, ScriptedSteps {
   readonly descriptor = FAKE_ENGINE;
@@ -95,7 +96,8 @@ export class ResumableScriptRunner implements AgentEngine, EngineCatalog, Script
 
   private async list(request: AgentRunRequest) {
     const key = scriptKey(request);
-    let list = this.lists.get(key);
+    const taskKey = `${request.tenantId}/${request.taskId}/${key}`;
+    let list = this.lists.get(taskKey);
     if (!list) {
       const steps = this.script[key];
       if (!Array.isArray(steps)) return undefined;
@@ -108,7 +110,7 @@ export class ResumableScriptRunner implements AgentEngine, EngineCatalog, Script
       ).length;
       const left = steps.slice(used);
       list = { runner: FakeAgentRunner.fromScript({ [key]: left }), left: left.length };
-      this.lists.set(key, list);
+      this.lists.set(taskKey, list);
     }
     return list;
   }
