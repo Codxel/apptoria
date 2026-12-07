@@ -20,7 +20,7 @@ export async function handleLearning(ctx: Ctx): Promise<Outcome> {
   await ctx.d.notifier.notify({
     taskId: ctx.task.id,
     level: "info",
-    message: `${ctx.task.id} is done: merged`,
+    message: "Done: merged",
   });
   return "park";
 }

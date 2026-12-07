@@ -148,8 +148,8 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     expect(git(h.repo, "branch", "--list", ws.branch)).toBe("");
     expect(git(h.repo, "remote")).toBe("");
     expect(git(h.repo, "status", "--porcelain")).toBe("");
-    expect(h.notifier.notices.map((n) => n.message)).toContain(`${id}: ${merged?.note ?? ""}`);
-    expect(h.notifier.notices.at(-1)?.message).toBe(`${id} is done: merged`);
+    expect(h.notifier.notices.map((n) => n.message)).toContain(merged?.note ?? "");
+    expect(h.notifier.notices.at(-1)?.message).toBe("Done: merged");
   });
 
   it("O7: a dirty main tree refuses the merge, keeps everything, and approve merges after the fix", async () => {

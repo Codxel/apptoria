@@ -135,7 +135,7 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
   await d.notifier.notify({
     taskId: ctx.task.id,
     level: "info",
-    message: `${ctx.task.id}: ${autoMergedNote(result.baseBranch, result.mergeSha.slice(0, 12))}`,
+    message: autoMergedNote(result.baseBranch, result.mergeSha.slice(0, 12)),
   });
   return "continue";
 }
