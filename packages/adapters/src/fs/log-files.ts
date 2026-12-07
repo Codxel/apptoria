@@ -1,5 +1,6 @@
-import { existsSync, renameSync, rmSync, statSync } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { copyFileSync, existsSync, renameSync, rmSync, statSync, truncateSync } from "node:fs";
+import { open, readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 
 /** A log over this size is rotated (design 5.7). */
 export const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
@@ -18,6 +19,58 @@ export function rotateIfLarge(path: string, maxBytes = LOG_ROTATE_BYTES, keep = 
   }
   renameSync(path, `${path}.1`);
   return true;
+}
+
+/**
+ * Rotates a log that a running process still appends to (the daemon's own `runner.log`): the
+ * rotated files shift as in `rotateIfLarge`, then `path` is copied to `<path>.1` and truncated in
+ * place, so the writer's append handle keeps writing to `path` on every platform. A line written
+ * between the copy and the truncation can be lost. Returns whether it rotated.
+ */
+export function rotateInPlace(path: string, maxBytes = LOG_ROTATE_BYTES, keep = LOG_KEEP): boolean {
+  if (!existsSync(path) || statSync(path).size <= maxBytes) return false;
+  rmSync(`${path}.${keep}`, { force: true });
+  for (let n = keep - 1; n >= 1; n--) {
+    if (existsSync(`${path}.${n}`)) renameSync(`${path}.${n}`, `${path}.${n + 1}`);
+  }
+  copyFileSync(path, `${path}.1`);
+  truncateSync(path, 0);
+  return true;
+}
+
+/** Task logs of finished tasks older than this are deleted (design 5.8). */
+export const TASK_LOG_MAX_AGE_MS = 30 * 24 * 3600_000;
+
+const TASK_LOG_NAME = /^(T-\d+)\.log$/;
+
+/**
+ * Deletes the task logs (`T-NNNN.log`) in `dir` that were last written more than `maxAgeMs`
+ * before `now` and whose task `isFinished` says is done or cancelled. Returns the deleted ids.
+ */
+export async function pruneTaskLogs(
+  dir: string,
+  isFinished: (taskId: string) => Promise<boolean>,
+  options: { now: Date; maxAgeMs?: number },
+): Promise<string[]> {
+  const maxAgeMs = options.maxAgeMs ?? TASK_LOG_MAX_AGE_MS;
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const deleted: string[] = [];
+  for (const name of names.sort()) {
+    const taskId = TASK_LOG_NAME.exec(name)?.[1];
+    if (!taskId) continue;
+    const file = join(dir, name);
+    const info = await stat(file).catch(() => undefined);
+    if (!info?.isFile() || options.now.getTime() - info.mtimeMs <= maxAgeMs) continue;
+    if (!(await isFinished(taskId))) continue;
+    await rm(file, { force: true });
+    deleted.push(taskId);
+  }
+  return deleted;
 }
 
 /** How much of the end of a file `tailLines` reads at most. */

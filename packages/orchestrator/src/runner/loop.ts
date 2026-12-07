@@ -18,6 +18,7 @@ import {
   handleExit,
   type RunnerSettings,
 } from "./exits.js";
+import type { Housekeeping } from "./housekeeping.js";
 import { RUNNABLE_STATES } from "./runnable.js";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -62,6 +63,8 @@ export type LoopDeps = Omit<ExitDeps, "queue" | "settings"> & {
   ledger?: Pick<CostLedger, "total">;
   /** The factory's daily spend cap in USD; undefined means none. */
   dailyCapUsd?: number;
+  /** Periodic jobs (design 5.8), at most one running at a time. */
+  housekeeping?: Pick<Housekeeping, "tick" | "idle">;
 };
 
 type Running = { lease: Lease; task: RunningTask; exit?: WorkerExit; yieldAsked?: boolean };
@@ -180,8 +183,8 @@ async function stopNow(deps: LoopDeps, state: LoopState): Promise<void> {
 
 /**
  * One iteration of the runner (design 5.5): heartbeat, collect exits, reap dead leases, enforce
- * kill requests, handle a stop, and claim at most one task unless the daily cap is reached.
- * Housekeeping arrives in WP7.
+ * kill requests, handle a stop, claim at most one task unless the daily cap is reached, and
+ * start at most one due housekeeping job.
  */
 export async function runnerTick(
   deps: LoopDeps,
@@ -259,6 +262,9 @@ export async function runnerTick(
     }
   }
 
+  // 7. Housekeeping: start one due job when none runs.
+  await deps.housekeeping?.tick();
+
   // 8. --once: exit when idle.
   if (options.once && state.running.size === 0 && !claimed) return { exit: true, reason: "idle" };
   return { exit: false };
@@ -288,6 +294,8 @@ export async function runLoop(
     }
     await deps.clock.sleep(deps.settings.pollMs);
   }
+  // A housekeeping job in flight finishes before the runner is marked stopped.
+  await deps.housekeeping?.idle();
   try {
     await deps.registry.markStopped(deps.runnerId, reason);
   } catch (error) {

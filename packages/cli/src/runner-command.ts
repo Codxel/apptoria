@@ -9,6 +9,8 @@ import {
   lastLine,
   localLiveness,
   makeScrubber,
+  pruneTaskLogs,
+  rotateInPlace,
   SqliteCostLedger,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -22,14 +24,20 @@ import {
   type RunnerInfo,
   type RuntimeEnv,
   type TaskRecord,
+  TERMINAL_STATES,
 } from "@apptoria/core";
 import {
   backfillSpend,
   dailyCapUsd,
+  every,
+  HOUR_MS,
+  Housekeeping,
+  type HousekeepingJob,
   isRunnable,
   runLoop,
   runnerSettings,
   type StopMode,
+  staleWaitsJob,
 } from "@apptoria/orchestrator";
 import { compose } from "./compose.js";
 import { loadDailyCap, spentToday, todayLine } from "./cost-command.js";
@@ -132,6 +140,31 @@ class LogNotifier implements Notifier {
 }
 
 /**
+ * The hourly log rotation job (design 5.8): `runner.log` over 5 MB is rotated in place (the
+ * daemon itself appends to it), and task logs of finished tasks older than 30 days are deleted.
+ */
+export function logRotationJob(input: {
+  paths: ReturnType<typeof runnerPaths>;
+  isFinished: (taskId: string) => Promise<boolean>;
+  now: () => Date;
+}): HousekeepingJob {
+  return {
+    name: "log rotation",
+    isDue: every(HOUR_MS),
+    run: async () => {
+      const rotated = rotateInPlace(input.paths.log);
+      const deleted = await pruneTaskLogs(input.paths.tasksDir, input.isFinished, {
+        now: input.now(),
+      });
+      const parts: string[] = [];
+      if (rotated) parts.push("rotated runner.log");
+      if (deleted.length > 0) parts.push(`deleted the logs of ${deleted.join(", ")}`);
+      return parts.length > 0 ? parts.join("; ") : undefined;
+    },
+  };
+}
+
+/**
  * The daemon itself (`runner start --foreground`, also the container command): register, write
  * `runner.json`, and run the loop with one worker process per task. It never runs an agent.
  */
@@ -194,6 +227,33 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
       log(`Could not fill the spend ledger: ${(error as Error).message}`);
     }
     const cap = dailyCapUsd(config, env);
+    const clock = new SystemClock();
+    const hints = (record: TaskRecord) => nextStepHints(record, commandPrefix(io.env));
+    // The daily backup job joins these in WP10.
+    const housekeeping = new Housekeeping(
+      [
+        staleWaitsJob({
+          tenantId: env.tenantId,
+          store: app.store,
+          runLog: app.runLog,
+          notifier,
+          clock,
+          orchestrator: app.orchestrator,
+          limits: config.limits,
+          hints,
+          log,
+        }),
+        logRotationJob({
+          paths,
+          isFinished: async (taskId) => {
+            const record = await app.store.get(env.tenantId, taskId);
+            return record !== undefined && TERMINAL_STATES.has(record.state);
+          },
+          now: () => clock.now(),
+        }),
+      ],
+      { clock, log },
+    );
     let localStop: StopMode | undefined;
     const onSignal = () => {
       localStop = "now";
@@ -216,15 +276,16 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
             env: realEnv(io),
           }),
           notifier,
-          clock: new SystemClock(),
+          clock,
           orchestrator: app.orchestrator,
           settings,
           liveness: (now) => localLiveness(now),
-          hints: (record) => nextStepHints(record, commandPrefix(io.env)),
+          hints,
           lastLogLine: (taskId) => lastLine(paths.taskLog(taskId)),
           log,
           ledger: app.ledger,
           ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
+          housekeeping,
         },
         { once: options.once, localStop: () => localStop },
       );

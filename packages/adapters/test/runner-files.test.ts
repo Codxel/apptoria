@@ -1,11 +1,29 @@
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Notifier } from "@apptoria/core";
 import { describe, expect, it } from "vitest";
 import { FakeAgentRunner } from "../src/fake/fake-agent-runner.js";
 import { CompositeNotifier, FileNotifier } from "../src/fs/file-notifier.js";
-import { follow, lastLine, rotateIfLarge, tailLines } from "../src/fs/log-files.js";
+import {
+  follow,
+  lastLine,
+  pruneTaskLogs,
+  rotateIfLarge,
+  rotateInPlace,
+  tailLines,
+} from "../src/fs/log-files.js";
 import { makeScrubber, scrub } from "../src/git/scrub.js";
 
 const temp = () => mkdtempSync(join(tmpdir(), "apptoria-runner-files-"));
@@ -70,6 +88,47 @@ describe("log files (N1)", () => {
     expect(existsSync(`${path}.4`)).toBe(false);
     writeFileSync(path, "small\n");
     expect(rotateIfLarge(path, 10)).toBe(false);
+  });
+
+  it("rotates in place a log that a process still appends to", () => {
+    const path = join(temp(), "runner.log");
+    expect(rotateInPlace(path, 10)).toBe(false);
+    const fd = openSync(path, "a");
+    try {
+      writeSync(fd, "the first generation, over ten bytes\n");
+      expect(rotateInPlace(path, 10)).toBe(true);
+      expect(readFileSync(path, "utf8")).toBe("");
+      // The open append handle keeps writing to the log itself, from its start.
+      writeSync(fd, "after\n");
+      expect(readFileSync(path, "utf8")).toBe("after\n");
+      expect(readFileSync(`${path}.1`, "utf8")).toContain("the first generation");
+      writeSync(fd, "the second generation, over ten bytes\n");
+      expect(rotateInPlace(path, 10)).toBe(true);
+      expect(readFileSync(`${path}.1`, "utf8")).toContain("the second generation");
+      expect(readFileSync(`${path}.2`, "utf8")).toContain("the first generation");
+    } finally {
+      closeSync(fd);
+    }
+  });
+
+  it("deletes task logs of finished tasks older than the age, and nothing else", async () => {
+    const dir = join(temp(), "tasks");
+    mkdirSync(dir);
+    const now = new Date("2026-12-07T09:00:00.000Z");
+    const old = new Date(now.getTime() - 31 * 24 * 3600_000);
+    for (const name of ["T-0001.log", "T-0002.log", "T-0003.log", "notes.txt"]) {
+      writeFileSync(join(dir, name), "x\n");
+      if (name !== "T-0003.log") utimesSync(join(dir, name), old, old);
+    }
+    // T-0001 is done, T-0002 still waits, T-0003 is done but recent.
+    const finished = new Set(["T-0001", "T-0003"]);
+    const deleted = await pruneTaskLogs(dir, async (id) => finished.has(id), { now });
+    expect(deleted).toEqual(["T-0001"]);
+    expect(existsSync(join(dir, "T-0001.log"))).toBe(false);
+    expect(existsSync(join(dir, "T-0002.log"))).toBe(true);
+    expect(existsSync(join(dir, "T-0003.log"))).toBe(true);
+    expect(existsSync(join(dir, "notes.txt"))).toBe(true);
+    expect(await pruneTaskLogs(join(dir, "missing"), async () => true, { now })).toEqual([]);
   });
 
   it("tails the last lines and finds the last non-empty line", async () => {

@@ -79,6 +79,12 @@ export {
   settledNotice,
 } from "./runner/exits.js";
 export {
+  every,
+  HOUR_MS,
+  Housekeeping,
+  type HousekeepingJob,
+} from "./runner/housekeeping.js";
+export {
   type LoopDeps,
   type LoopState,
   newLoopState,
@@ -89,6 +95,12 @@ export {
   type TickResult,
 } from "./runner/loop.js";
 export { isRunnable, RUNNABLE_STATES } from "./runner/runnable.js";
+export {
+  ANSWER_REMINDER_KIND,
+  checkStaleWaits,
+  type StaleWaitDeps,
+  staleWaitsJob,
+} from "./runner/stale-waits.js";
 export {
   ALLOWED_TRANSITIONS,
   appendEvent,

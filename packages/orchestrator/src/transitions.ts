@@ -86,7 +86,7 @@ export type EventInput = Omit<
 
 /** Appends one validated line to `events.jsonl`. */
 export async function appendEvent(
-  runLog: RunLog,
+  runLog: Pick<RunLog, "appendLine">,
   task: Task,
   input: EventInput,
   now: () => Date,

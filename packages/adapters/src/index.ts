@@ -41,7 +41,10 @@ export {
   LOG_KEEP,
   LOG_ROTATE_BYTES,
   lastLine,
+  pruneTaskLogs,
   rotateIfLarge,
+  rotateInPlace,
+  TASK_LOG_MAX_AGE_MS,
   tailLines,
 } from "./fs/log-files.js";
 export {
