@@ -31,7 +31,8 @@ describe("LocalCommandRunner", () => {
   });
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    // On Windows a killed process tree can hold the folder for a moment after the kill returns.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it("captures stdout and stderr with the exit code in the given cwd", async () => {
