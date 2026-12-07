@@ -250,8 +250,17 @@ async function ensureMergeGate(ctx: Ctx, project: Project): Promise<void> {
   });
 }
 
+/**
+ * The brain roots of a workspace: the factory layer (with the learned folder of milestone 5
+ * design 7.6 when a store is wired) and the project's `brain/`.
+ */
 export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
-  return { factoryBrainDir: ctx.d.factoryBrainDir, projectRoot: ws.path };
+  const learned = ctx.d.learned?.dir();
+  return {
+    factoryBrainDir: ctx.d.factoryBrainDir,
+    projectRoot: ws.path,
+    ...(learned !== undefined ? { factoryLearnedDir: learned } : {}),
+  };
 }
 
 /**

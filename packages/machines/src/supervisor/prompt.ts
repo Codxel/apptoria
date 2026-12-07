@@ -58,7 +58,7 @@ const CLIENT_SAFE_RULE =
 
 const ASK_CONDITIONS = [
   "Ask a question only if all three conditions hold:",
-  "   a. The requester, the brain, and the factory standards do not resolve it.",
+  "   a. The requester, the brain, and the factory standards do not resolve it. Before you write a question, search the brain for its subject. When an accepted decision of the product answers it, resolve the point with a brain source and do not ask.",
   "   b. The answer changes what gets built (data, screens, permissions, integrations, cost, or timeline).",
   "   c. Getting it wrong is expensive to fix later.",
   "   Do not ask what has an obvious standard answer, and do not ask about cosmetic details (exact colors, button copy) unless the requester raised them.",

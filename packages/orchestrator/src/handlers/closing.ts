@@ -25,6 +25,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { trimSnapshot } from "../learning/brain-view.js";
 import { collectLearningInput, learningSignals, relatedEntries } from "../learning/collect.js";
 import { buildProposal } from "../learning/proposal.js";
 import { type LearningSwitches, learningSwitches } from "../learning/switches.js";
@@ -232,7 +233,15 @@ async function writeProposalStep(
       task: ctx.task,
       learning,
       limits,
-      brain: await learningBrainView(ctx, roots, full),
+      brain: trimSnapshot(full, {
+        machine: "brainWriter",
+        text: [
+          input.task.title,
+          input.task.description,
+          ...input.questions.map((q) => q.text),
+        ].join("\n"),
+        settings: s,
+      }),
       cwd: ws.path,
       guard: guardFor(brainWriterPolicy({ mcpTools: tools.mcpTools })),
       toolServers: tools.toolServers,
@@ -286,18 +295,6 @@ async function writeProposalStep(
         .catch(() => undefined);
     }
   }
-}
-
-/**
- * The snapshot the writer's prompt gets. Replaced by the capped brain view of design 8.1; the
- * writer gets no guidance block (it gets the related entries of 6.2).
- */
-async function learningBrainView(
-  _ctx: Ctx,
-  _roots: ReturnType<typeof brainRoots>,
-  full: Awaited<ReturnType<Ctx["d"]["brain"]["snapshot"]>>,
-) {
-  return full;
 }
 
 /**

@@ -20,7 +20,6 @@ import { guardFor, riskClassifierPolicy } from "@apptoria/hooks";
 import { riskClassifierCall } from "@apptoria/machines";
 import {
   block,
-  brainRoots,
   budgetLimitNote,
   type Ctx,
   ensureWorkspace,
@@ -31,6 +30,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { taskBrainView } from "../learning/brain-view.js";
 import {
   assessRisk,
   type ProductRisk,
@@ -338,7 +338,7 @@ async function classifyWithModel(
     patch: input.inputs.patch,
     maxPatchChars: settings.maxPatchChars,
     criticalGlobs: input.inputs.product.critical,
-    brain: await ctx.d.brain.snapshot(brainRoots(ctx, ws)),
+    brain: await taskBrainView(ctx, ws, "riskClassifier"),
     cwd: ws.path,
     guard: guardFor(riskClassifierPolicy()),
   });

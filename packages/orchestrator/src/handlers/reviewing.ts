@@ -32,7 +32,6 @@ import {
 } from "@apptoria/machines";
 import {
   block,
-  brainRoots,
   brainTools,
   budgetLimitNote,
   type Ctx,
@@ -44,6 +43,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { taskBrainView } from "../learning/brain-view.js";
 import { splitAllowance } from "../review/allowance.js";
 import { buildReviewBundle, type HostDiff, shapeDiff } from "../review/bundle.js";
 import { planReviewers } from "../review/rerun.js";
@@ -336,7 +336,7 @@ async function runReviewers(
   }
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));
   const brain = brainTools(ctx, ws);
-  const snapshot = await ctx.d.brain.snapshot(brainRoots(ctx, ws));
+  const snapshot = await taskBrainView(ctx, ws, "securityReviewer");
 
   const persist = async (done: Finished, shots: ReviewerScreenshots | undefined) => {
     const folder = paths.reviewer(round, done.kind);

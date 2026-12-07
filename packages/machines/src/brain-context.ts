@@ -1,4 +1,9 @@
-import type { BrainDecision, BrainLayer, BrainSnapshot } from "@apptoria/core";
+import {
+  type BrainDecision,
+  type BrainLayer,
+  type BrainSnapshot,
+  renderGuidanceLine,
+} from "@apptoria/core";
 
 const LAYERS: BrainLayer[] = ["factory", "project"];
 /** The factory security rules cannot be relaxed by a project entry (brain/security.md). */
@@ -49,9 +54,71 @@ function header(tools: BrainContextOptions["tools"]): string[] {
   return tools ? TOOLS_HEADER : FILE_HEADER;
 }
 
+/** The heading of the guidance block (milestone 5 design 8.1). */
+export const GUIDANCE_HEADER =
+  "### Guidance from earlier work on this product (follow it; open the entry with brain_read for the details)";
+const GUIDANCE_HEADER_FILES =
+  "### Guidance from earlier work on this product (follow it; open the entry with Read for the details)";
+
+/** The lines after the layers: what was left out, the lessons, and the guidance (design 8.1). */
+function tail(snapshot: BrainSnapshot, tools: BrainContextOptions["tools"]): string[] {
+  const out: string[] = [];
+  const moreDecisions = snapshot.omitted?.decisions ?? 0;
+  const moreOthers = snapshot.omitted?.others ?? 0;
+  const lessons = snapshot.lessons?.length ?? 0;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const them = (n: number) => (n === 1 ? "it" : "them");
+  if (tools === "none") {
+    if (moreDecisions > 0) {
+      out.push(`${plural(moreDecisions, "more decision is", "more decisions are")} not listed.`);
+    }
+  } else if (tools) {
+    if (moreDecisions > 0) {
+      out.push(
+        `${plural(moreDecisions, "more decision", "more decisions")}: find ${them(moreDecisions)} with brain_search`,
+      );
+    }
+    if (moreOthers > 0) {
+      out.push(
+        `${plural(moreOthers, "more entry", "more entries")}: find ${them(moreOthers)} with brain_search`,
+      );
+    }
+    if (lessons > 0) {
+      out.push(
+        `${plural(lessons, "lesson", "lessons")}: find ${them(lessons)} with brain_search (tag or words)`,
+      );
+    }
+  } else {
+    if (moreDecisions > 0) {
+      out.push(
+        `${plural(moreDecisions, "more decision", "more decisions")}: find ${them(moreDecisions)} under brain/decisions/ with Glob and Read`,
+      );
+    }
+    if (moreOthers > 0) {
+      out.push(
+        `${plural(moreOthers, "more entry", "more entries")}: find ${them(moreOthers)} with Glob and Read`,
+      );
+    }
+    if (lessons > 0) {
+      out.push(
+        `${plural(lessons, "lesson", "lessons")}: find ${them(lessons)} under brain/lessons/ with Glob and Read`,
+      );
+    }
+  }
+  const guidance = snapshot.guidance ?? [];
+  if (guidance.length > 0 && tools !== "none") {
+    if (out.length > 0) out.push("");
+    out.push(tools ? GUIDANCE_HEADER : GUIDANCE_HEADER_FILES);
+    for (const line of guidance) out.push(`- ${renderGuidanceLine(line)}`);
+  }
+  return out;
+}
+
 /**
  * Renders the `<brain>` block for system prompts (design section 6): for each layer the full
- * text of the core files, then one index line per decision, then the other entry paths.
+ * text of the core files, then one index line per decision, then the other entry paths. After the
+ * layers (milestone 5 design 8.1): how many decisions and other entries were left out, how many
+ * lessons there are (never one line per lesson), and the guidance block chosen for the machine.
  */
 export function renderBrainContext(snapshot: BrainSnapshot, options?: BrainContextOptions): string {
   const projectCore = new Set(
@@ -89,6 +156,8 @@ export function renderBrainContext(snapshot: BrainSnapshot, options?: BrainConte
       for (const o of others) out.push(`${o.layer} | ${o.path}`);
     }
   }
+  const after = tail(snapshot, options?.tools);
+  if (after.length > 0) out.push("", ...after);
   out.push("</brain>");
   return out.join("\n");
 }
