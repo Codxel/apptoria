@@ -4,6 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import type { Project, ProjectHost, Workspace } from "@apptoria/core";
 import { ensureNoHooksDir, type GitOptions, type GitResult, git, gitOut } from "./git.js";
 
+/** Per-worktree lock files a killed `git add` or `git commit` leaves behind. */
+const STALE_LOCKS = ["index.lock", "HEAD.lock"] as const;
+
 export type LocalGitProjectHostOptions = {
   /** `<APPTORIA_HOME>/worktrees`, outside every product repo. */
   worktreesDir: string;
@@ -286,6 +289,21 @@ export class LocalGitProjectHost implements ProjectHost {
     );
     const dirtyFiles = parseStatusZ(status.stdout);
     return { sha, clean: dirtyFiles.length === 0, dirtyFiles };
+  }
+
+  async releaseStaleLocks(ws: Workspace): Promise<string[]> {
+    const gitDir = resolve(
+      ws.path,
+      await this.gitOut(["rev-parse", "--git-dir"], { cwd: ws.path }),
+    );
+    const removed: string[] = [];
+    for (const name of STALE_LOCKS) {
+      const file = join(gitDir, name);
+      if (!existsSync(file)) continue;
+      await rm(file, { force: true });
+      removed.push(name);
+    }
+    return removed;
   }
 
   async commitsSince(ws: Workspace, sinceSha: string): Promise<{ sha: string; subject: string }[]> {

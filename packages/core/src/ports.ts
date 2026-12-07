@@ -188,6 +188,12 @@ export interface ProjectHost {
   /** Creates the task worktree and branch, or returns them if they exist. */
   ensureWorkspace(project: Project, input: { taskId: string; branch: string }): Promise<Workspace>;
   head(ws: Workspace): Promise<{ sha: string; clean: boolean; dirtyFiles: string[] }>;
+  /**
+   * Removes lock files that a git process of this workspace left behind when it was killed (a
+   * crashed or stopped worker, milestone 3), so the next step can commit. Call it only while no
+   * other step of the task runs. Returns the files removed.
+   */
+  releaseStaleLocks?(ws: Workspace): Promise<string[]>;
   commitsSince(ws: Workspace, sinceSha: string): Promise<{ sha: string; subject: string }[]>;
   changedFiles(ws: Workspace, fromSha: string): Promise<string[]>;
   readFileAt(project: Project, ref: string, path: string): Promise<string | undefined>;

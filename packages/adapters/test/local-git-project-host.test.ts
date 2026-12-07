@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { Project } from "@apptoria/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LocalGitProjectHost } from "../src/git/local-git-project-host.js";
@@ -102,6 +102,24 @@ describe("LocalGitProjectHost", () => {
     expect(await host.branchSha(project, "main")).toBe(mainSha);
     expect(await host.branchSha(project, branch)).toBe(head.sha);
     expect(await host.branchSha(project, "nope")).toBeUndefined();
+  });
+
+  it("removes a lock a killed git process left in the worktree, so a commit works again", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    expect(await host.releaseStaleLocks(ws)).toEqual([]);
+    const gitDir = resolve(ws.path, sh(ws.path, "rev-parse", "--git-dir"));
+    const lock = sh(ws.path, "rev-parse", "--git-path", "index.lock");
+    writeFileSync(resolve(ws.path, lock), "");
+    writeIn(ws.path, "src/a.ts", "export const a = 1;\n");
+    expect(() => sh(ws.path, "add", "-A")).toThrow(/index\.lock/);
+
+    expect(await host.releaseStaleLocks(ws)).toEqual(["index.lock"]);
+    expect(existsSync(join(gitDir, "index.lock"))).toBe(false);
+    commitInWorktree(ws.path, "src/a.ts", "export const a = 1;\n", "feat(T-0001): a");
+    expect((await host.commitsSince(ws, ws.baseSha)).map((c) => c.subject)).toEqual([
+      "feat(T-0001): a",
+    ]);
+    expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
   });
 
   it("reads files at base and at head", async () => {

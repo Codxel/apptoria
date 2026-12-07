@@ -192,6 +192,16 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const allowed = await gate(ctx, "building");
   if (!allowed.ok) return "park";
   const { project, ws } = await ensureWorkspace(ctx);
+  // No other step of this task runs now, so a lock left in the worktree belongs to a git process
+  // that was killed with its worker (runner crash or `stop --now`); it would make every commit fail.
+  const stale = (await ctx.d.host.releaseStaleLocks?.(ws)) ?? [];
+  if (stale.length > 0) {
+    await event(ctx, {
+      type: "notice",
+      step: "build",
+      note: `Removed a git lock left by a stopped step: ${stale.join(", ")}`,
+    });
+  }
   const plan = await discoverVerification({
     host: ctx.d.host,
     project,
