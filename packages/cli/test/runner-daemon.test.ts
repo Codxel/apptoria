@@ -55,12 +55,15 @@ function makeRepo(dir: string): string {
   return dir;
 }
 
-/** The example script without its question, with a slow builder step. */
+/**
+ * The example script without its question, with a slow builder step. The analysis is listed
+ * twice, so a task that asked its question elsewhere (D2) finds its second analysis here.
+ */
 function writeScript(path: string, builderDelayMs: number): void {
   const script = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8")) as Record<string, unknown[]>;
   const answered = script["supervisor:analyze"]?.[1] as { points: { id: string }[] };
   answered.points = answered.points.filter((p) => p.id !== "P4");
-  script["supervisor:analyze"] = [answered];
+  script["supervisor:analyze"] = [answered, answered];
   const builder = script.builder?.[0] as Record<string, unknown>;
   builder.delayMs = builderDelayMs;
   writeFileSync(path, JSON.stringify(script));
@@ -105,16 +108,16 @@ function fixture(builderDelayMs: number): Fixture {
   return { base, home, env, repos: [makeRepo(join(base, "one")), makeRepo(join(base, "two"))] };
 }
 
-function cli(f: Fixture, args: string[], timeout = 60_000) {
+function cli(f: Fixture, args: string[], extraEnv: Env = {}, timeout = 60_000) {
   const result = spawnSync(
     process.execPath,
     ["--disable-warning=ExperimentalWarning", MAIN, ...args],
-    { cwd: ROOT, env: f.env, encoding: "utf8", timeout, windowsHide: true },
+    { cwd: ROOT, env: { ...f.env, ...extraEnv }, encoding: "utf8", timeout, windowsHide: true },
   );
   return { status: result.status, out: `${result.stdout}${result.stderr}`, pid: result.pid };
 }
 
-/** Creates tasks in this process and hands them to the runner (the CLI flag arrives in WP5). */
+/** Creates tasks in this process and hands them to the runner, faster than `task --queue`. */
 async function queue(
   f: Fixture,
   repo: string,
@@ -226,16 +229,47 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     rmSync(current.base, { recursive: true, force: true, maxRetries: 3 });
   });
 
-  it("D2: three queued tasks for two repos run in the background, then the runner stops", async () => {
+  it("D2: queued tasks for two repos run in the background, an answer hands one back, then the runner stops", async () => {
     f = fixture(1500);
     const fx = f;
     const started = cli(fx, ["runner", "start"]);
     expect(started.status, started.out).toBe(0);
     expect(started.out).toMatch(/Runner started \(pid \d+\)/);
-    const ids = [
-      ...(await queue(fx, fx.repos[0] as string, "one", 2)),
-      ...(await queue(fx, fx.repos[1] as string, "two", 1)),
-    ];
+    const created = (out: string) => /Created (T-\d{4})/.exec(out)?.[1] as string;
+    const ids: string[] = [];
+    for (const repo of [fx.repos[0], fx.repos[1]] as string[]) {
+      const queued = cli(fx, ["task", "add a health endpoint", "--repo", repo, "--queue"]);
+      expect(queued.status, queued.out).toBe(0);
+      const id = created(queued.out);
+      expect(queued.out).toContain(`${id} is queued for the runner`);
+      ids.push(id);
+    }
+    // The ambiguous task asks its question in this terminal: its script has the question, the
+    // runner's does not (one fake script per process).
+    const asked = cli(
+      fx,
+      [
+        "task",
+        "add a health endpoint",
+        "--repo",
+        fx.repos[0] as string,
+        "--foreground",
+        "--no-input",
+      ],
+      { APPTORIA_FAKE_SCRIPT: EXAMPLE_SCRIPT },
+    );
+    expect(asked.status, asked.out).toBe(0);
+    const ambiguous = created(asked.out);
+    expect(asked.out).toContain(`${ambiguous} is awaiting_answers`);
+    await waitFor("two tasks at risk", () => ids.every((id) => stateOf(fx, id) === "risk"));
+    expect(stateOf(fx, ambiguous)).toBe("awaiting_answers");
+
+    const answers = join(fx.base, "answers.json");
+    expect(cli(fx, ["answer", ambiguous, "--template", answers]).status).toBe(0);
+    const answered = cli(fx, ["answer", ambiguous, "--answers", answers]);
+    expect(answered.status, answered.out).toBe(0);
+    expect(answered.out).toContain(`${ambiguous} is queued for the runner`);
+    ids.push(ambiguous);
     await waitFor("three tasks at risk", () => ids.every((id) => stateOf(fx, id) === "risk"));
     const peak = peakOverlap(fx);
     expect(peak).toBeGreaterThanOrEqual(2);
@@ -248,6 +282,9 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     await waitFor("the settle notices", () =>
       ids.every((id) => notices().includes(`"message":"${id} is risk`)),
     );
+    const status = cli(fx, ["status"]);
+    expect(status.out).toMatch(/Runner: running \(pid \d+, 0 of 3 slots, since /);
+    expect(status.out).toContain("Waiting for you (3)");
 
     const daemon = query<{ pid: number }>(fx, "SELECT pid FROM runners")[0]?.pid as number;
     const stopped = cli(fx, ["runner", "stop"]);

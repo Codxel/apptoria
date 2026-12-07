@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { FsRunLog, SqliteTaskStore } from "@apptoria/adapters";
+import { FsRunLog, SqliteRunnerRegistry, SqliteTaskStore } from "@apptoria/adapters";
 import {
   CostSummarySchema,
   checkEngineAssignments,
@@ -11,6 +11,7 @@ import {
   RunEventSchema,
   type RunLog,
   RunStateSchema,
+  type RuntimeEnv,
   type TaskRecord,
   type TaskRef,
   type Verdict,
@@ -26,8 +27,15 @@ import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { planCommand } from "./plan-command.js";
 import { runnerCommand } from "./runner-command.js";
-import { VERSION } from "./runner-process.js";
-import { mergeDenied, renderStatus, renderTaskDetail, type StatusDetails } from "./status.js";
+import { buildId, isRunnerDead, VERSION } from "./runner-process.js";
+import {
+  mergeDenied,
+  type RunnerBoard,
+  renderRunnerLine,
+  renderStatus,
+  renderTaskDetail,
+  type StatusDetails,
+} from "./status.js";
 import {
   cancelCommand,
   parse,
@@ -51,22 +59,30 @@ Commands:
       --project <id>                            Project id (default: the repo folder name)
       --budget <usd>                            Spend cap for the task (default from the config)
       --no-input                                Never prompt: park at questions or plan review
+      --queue                                   Hand it to the runner, even when it is not running
+      --foreground                              Run it in this terminal, even when a runner runs
+      --priority low|normal|urgent              Order in the runner's queue (default normal)
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
       --instructions-file <path>                The same, read from a text file
       --force                                   Retry after the same non-retryable failure twice
       --no-input                                Never prompt
+      --foreground                              Run it here, even when a runner runs
   answer T-NNNN                 Answer the questions of a parked task without prompting
       --template <file.json>                    Write an answers file with the suggestions selected
       --answers <file.json>                     Submit the edited file, then continue the run
       --no-run                                  Only record the answers
+      --foreground                              Continue here, even when a runner runs
   plan T-NNNN                   Review the plan of a parked task without prompting
       --show                                    Print the plan and why it needs approval
       --approve                                 Approve it, then continue the run
       --refine "<comments>"                     Send it back to analysis with comments
       --refine-file <path>                      The same, comments read from a text file
-  cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
-  status [T-NNNN]               Show every task and its state, or the details of one task
+      --foreground                              Continue here, even when a runner runs
+  cancel T-NNNN                 Cancel a task (a running one is stopped first); its worktree goes
+                                away, a branch with commits stays
+  status [T-NNNN]               Show the runner, every task and its state, and what waits for
+                                you; or the details of one task
   runner start                  Start the background runner (it keeps running when the terminal closes)
       --foreground                              Run the runner in this terminal instead
       --once                                    Exit when nothing is left to run
@@ -82,8 +98,11 @@ Commands:
   doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
 
-Exit codes for task, resume, answer, and plan: 0 parked or ready for review, 2 blocked,
-3 cancelled. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+When a runner is running, task, resume, answer, and plan hand the run to it and return at
+once; --foreground keeps it in this terminal. A human wait is always handled here.
+
+Exit codes for task, resume, answer, and plan: 0 handed to the runner, parked, or ready for
+review, 2 blocked, 3 cancelled. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
@@ -125,6 +144,21 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
     });
   }
   return details;
+}
+
+/** The live runner and the live leases, for the board of `factory status` (design 6.3). */
+async function runnerBoard(env: RuntimeEnv, store: SqliteTaskStore): Promise<RunnerBoard> {
+  const registry = new SqliteRunnerRegistry({ path: env.dbPath });
+  try {
+    const runner = await registry.live(env.tenantId, isRunnerDead);
+    return {
+      ...(runner ? { runner } : {}),
+      leases: await store.liveLeases(env.tenantId),
+      now: new Date(),
+    };
+  } finally {
+    await registry.close();
+  }
 }
 
 /** Review round extras for the detail view: reviews of the round, the latest verdict, backlog lines. */
@@ -188,6 +222,8 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...(cost.success ? { cost: cost.data } : {}),
           denied: mergeDenied(metas, events),
           ...review,
+          leases: await store.leaseHistory(env.tenantId, id, 3),
+          abandonCount: await store.abandonCount(env.tenantId, id),
         },
         nextStepHints(record, commandPrefix(io.env)),
       ),
@@ -218,14 +254,26 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const store = new SqliteTaskStore({ path: env.dbPath });
       try {
         const records = await store.list(env.tenantId);
+        const prefix = commandPrefix(io.env);
+        const board = await runnerBoard(env, store);
         io.out(`Factory data: ${env.home}  (tenant ${env.tenantId})`);
+        io.out(renderRunnerLine(board, prefix));
+        if (board.runner && board.runner.build !== buildId(io.factoryRoot)) {
+          io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);
+        }
         const catalog = describeEngines(env, io);
         const report = await engineReport(env, catalog);
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
         io.out(
-          renderStatus(records, await statusDetails(env.runsDir, records), commandPrefix(io.env)),
+          renderStatus(
+            records,
+            await statusDetails(env.runsDir, records),
+            prefix,
+            board,
+            (record) => nextStepHints(record, prefix),
+          ),
         );
       } finally {
         await store.close();

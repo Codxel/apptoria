@@ -25,6 +25,13 @@ export type Lease = {
 /** How a lease ended. `crashed` and `expired` count as an abandon; `settled` resets the count. */
 export type LeaseOutcome = "settled" | "yielded" | "stopped" | "locked" | "crashed" | "expired";
 
+/** A lease with how it ended, for the history in `factory status T-NNNN` (design 6.3). */
+export type LeaseHistoryEntry = Lease & {
+  releasedAt?: string;
+  outcome?: LeaseOutcome;
+  outcomeNote?: string;
+};
+
 export const LEASE_OUTCOMES: readonly LeaseOutcome[] = [
   "settled",
   "yielded",

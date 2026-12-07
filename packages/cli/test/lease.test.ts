@@ -1,5 +1,5 @@
 import { SqliteTaskStore } from "@apptoria/adapters";
-import type { Lease, NewTask, TaskRecord, TaskState } from "@apptoria/core";
+import type { Lease, NewTask, RunnerInfo, TaskRecord, TaskState } from "@apptoria/core";
 import type { DriveOptions } from "@apptoria/orchestrator";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -301,7 +301,7 @@ describe("withLease and continueRun", () => {
       },
       { liveness: live },
     );
-    expect(record?.state).toBe("risk");
+    expect(record).toMatchObject({ status: "ran", record: { state: "risk" } });
     expect(calls).toEqual([
       { state: "awaiting_answers", leases: 0, waitsOnly: true },
       { state: "analyzing", leases: 1, waitsOnly: false },
@@ -325,9 +325,8 @@ describe("withLease and continueRun", () => {
       homeDir: "/x",
       factoryRoot: "/x",
     };
-    expect(
-      (await continueRun({ store, orchestrator: { run } }, io, ref, { liveness: live }))?.state,
-    ).toBe("blocked");
+    const parked = await continueRun({ store, orchestrator: { run } }, io, ref, { liveness: live });
+    expect(parked).toMatchObject({ status: "ran", record: { state: "blocked" } });
     expect(run).toHaveBeenCalledOnce();
     expect(await store.activeCount("local")).toBe(0);
 
@@ -339,13 +338,123 @@ describe("withLease and continueRun", () => {
     });
     expect(
       await continueRun({ store, orchestrator: { run } }, io, ref, { liveness: live }),
-    ).toBeUndefined();
+    ).toMatchObject({ status: "refused" });
     expect(err.join("\n")).toMatch(
       new RegExp(
         `^${task.id} is running in the runner since .+\\. See: factory runner logs --task ${task.id}$`,
       ),
     );
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  const runnerRow: RunnerInfo = {
+    runnerId: "r1",
+    tenantId: "local",
+    host: "pc",
+    pid: 4312,
+    build: "b",
+    slots: 3,
+    startedAt: new Date().toISOString(),
+    heartbeatAt: new Date().toISOString(),
+  };
+
+  function lines() {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      env: {},
+      homeDir: "/x",
+      factoryRoot: "/x",
+    };
+    return { out, err, io };
+  }
+
+  it("continueRun hands a runnable task to a live runner and runs nothing here", async () => {
+    const { task } = await store.create(newTask());
+    const ref = { tenantId: "local", taskId: task.id };
+    const run = vi.fn(
+      async (tenantId: string, taskId: string) => (await store.get(tenantId, taskId)) as TaskRecord,
+    );
+    const runners = { live: vi.fn(async () => runnerRow) };
+    const t = lines();
+    const result = await continueRun({ store, orchestrator: { run }, runners }, t.io, ref, {
+      liveness: live,
+    });
+    expect(result).toMatchObject({ status: "queued", record: { dispatch: "runner" } });
+    expect(run).not.toHaveBeenCalled();
+    expect(t.out).toEqual([
+      `${task.id} is queued for the runner (0 of 3 slots in use)`,
+      `Follow it: factory runner logs --task ${task.id}, or factory status`,
+    ]);
+
+    // --foreground runs here and takes the task back from the runner.
+    const f = lines();
+    const ran = await continueRun({ store, orchestrator: { run }, runners }, f.io, ref, {
+      liveness: live,
+      foreground: true,
+    });
+    expect(ran).toMatchObject({ status: "ran", record: { dispatch: "manual" } });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("continueRun with --queue and no runner queues and says how to start it", async () => {
+    const { task } = await store.create(newTask());
+    const run = vi.fn();
+    const runners = { live: async () => undefined };
+    const t = lines();
+    const result = await continueRun(
+      { store, orchestrator: { run }, runners },
+      t.io,
+      { tenantId: "local", taskId: task.id },
+      { liveness: live, queue: true, slots: 3 },
+    );
+    expect(result.status).toBe("queued");
+    expect(run).not.toHaveBeenCalled();
+    expect(t.out).toEqual([
+      `${task.id} is queued for the runner (0 of 3 slots in use)`,
+      "The runner is not running. Start it with: factory runner start",
+    ]);
+  });
+
+  it("continueRun handles a wait here before the hand-off, and refuses a task another process runs", async () => {
+    const { task } = await store.create(newTask());
+    const ref = { tenantId: "local", taskId: task.id };
+    await store.transition("local", task.id, "queued", "analyzing");
+    await store.transition("local", task.id, "analyzing", "awaiting_answers");
+    const run = vi.fn(async (tenantId: string, taskId: string) => {
+      const leases = await store.activeCount(tenantId);
+      expect(leases).toBe(0);
+      return (await store.transition(
+        tenantId,
+        taskId,
+        "awaiting_answers",
+        "analyzing",
+      )) as TaskRecord;
+    });
+    const runners = { live: async () => runnerRow };
+    const t = lines();
+    const result = await continueRun({ store, orchestrator: { run }, runners }, t.io, ref, {
+      liveness: live,
+    });
+    expect(result).toMatchObject({ status: "queued", record: { state: "analyzing" } });
+    expect(run).toHaveBeenCalledOnce();
+
+    await store.claimTask({
+      ...ref,
+      owner: { kind: "cli", host: "pc", pid: process.pid },
+      leaseMs: 90_000,
+    });
+    const busy = lines();
+    expect(
+      (
+        await continueRun({ store, orchestrator: { run }, runners }, busy.io, ref, {
+          liveness: live,
+        })
+      ).status,
+    ).toBe("refused");
+    expect(busy.err.join("\n")).toContain("is running in another terminal");
   });
 
   it("names another terminal for a cli lease", () => {

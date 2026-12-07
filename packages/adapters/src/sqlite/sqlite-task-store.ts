@@ -5,6 +5,7 @@ import {
   type ClaimOwner,
   formatTaskId,
   type Lease,
+  type LeaseHistoryEntry,
   type LeaseOutcome,
   type NewTask,
   type TaskDispatch,
@@ -459,6 +460,26 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
 
   async activeCount(tenantId: string): Promise<number> {
     return this.countLive(tenantId);
+  }
+
+  /** The task's latest leases, newest first, with how each ended (design 6.3). */
+  async leaseHistory(tenantId: string, taskId: string, limit = 3): Promise<LeaseHistoryEntry[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM task_leases WHERE tenant_id = ? AND task_id = ?
+         ORDER BY claimed_at DESC, lease_id LIMIT ?`,
+      )
+      .all(tenantId, taskId, limit) as (LeaseRow & {
+      released_at: string | null;
+      outcome: string | null;
+      outcome_note: string | null;
+    })[];
+    return rows.map((row) => ({
+      ...toLease(row),
+      ...(row.released_at !== null ? { releasedAt: row.released_at } : {}),
+      ...(row.outcome !== null ? { outcome: row.outcome as LeaseOutcome } : {}),
+      ...(row.outcome_note !== null ? { outcomeNote: row.outcome_note } : {}),
+    }));
   }
 
   /** Consecutive runs of the task that ended with no clean exit. */

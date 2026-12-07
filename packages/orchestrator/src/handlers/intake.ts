@@ -4,6 +4,7 @@ import {
   type Project,
   type Task,
   type TaskKind,
+  type TaskPriority,
   type TaskRecord,
 } from "@apptoria/core";
 import { guardFor, noToolsPolicy } from "@apptoria/hooks";
@@ -18,6 +19,8 @@ export type CreateTaskInput = {
   kind?: TaskKind;
   language?: Language;
   budgetUsd?: number;
+  /** Order in the runner's queue (design 6.1). Default normal. */
+  priority?: TaskPriority;
   /** Defaults to the Operator. */
   requestedBy?: string;
 };
@@ -96,7 +99,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     title: normalized?.title ?? fallbackTitle(text),
     description: normalized?.description ?? text,
     attachments: [],
-    priority: "normal",
+    priority: input.priority ?? "normal",
     requestedBy,
     budgetUsd,
     previews: defaultPreviewConfig(kind),

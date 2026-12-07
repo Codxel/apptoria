@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   type BrowserCandidate,
@@ -8,11 +8,13 @@ import {
   findBrowsers,
   noBrowserReason,
 } from "@apptoria/adapters";
-import { loadRuntimeEnv } from "@apptoria/core";
+import { loadRuntimeEnv, type RunnerInfo, type RuntimeEnv } from "@apptoria/core";
 import { describeEngines, engineOverride } from "./compose.js";
 import { claudeBinary } from "./engine-binary.js";
 import { apiKeyLine, engineReport, providersInUse } from "./engine-report.js";
+import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
+import { buildId, liveRunner } from "./runner-process.js";
 import { parse } from "./task-command.js";
 
 /** What `doctor` looks at outside the factory's own files, injectable for tests. */
@@ -25,7 +27,32 @@ export type DoctorProbes = {
   playwrightCore(): boolean;
   /** The first browser the screenshot capturer would launch, undefined when none is present. */
   browser(input: { browsersDir: string; channel?: string }): BrowserCandidate | undefined;
+  /** The live runner, undefined when none runs. */
+  runner(env: RuntimeEnv): Promise<RunnerInfo | undefined>;
 };
+
+/** Whether `git --version` output names at least `min` (major, minor). */
+export function gitAtLeast(output: string, min: [number, number]): boolean {
+  const match = /(\d+)\.(\d+)/.exec(output);
+  if (!match) return true;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > min[0] || (major === min[0] && minor >= min[1]);
+}
+
+/** A UNC path, such as `\\\\server\\share` or `//server/share`: WAL needs a local disk (design 6.3). */
+export function isNetworkPath(path: string): boolean {
+  return /^(\\\\|\/\/)[^\\/]/.test(path);
+}
+
+function targetWritable(dir: string): boolean {
+  try {
+    if (!statSync(dir).isDirectory()) return false;
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Providers whose engine runs a platform binary that ships as an optional dependency. */
 export const ENGINE_BINARIES: ReadonlySet<string> = new Set([CLAUDE_ENGINE.provider]);
@@ -48,6 +75,7 @@ export const defaultProbes: DoctorProbes = {
     }
   },
   browser: (input) => findBrowsers(input)[0],
+  runner: (env) => liveRunner(env),
 };
 
 /**
@@ -117,6 +145,35 @@ export async function doctorCommand(
     git ? `git: ${git}` : "git: not found on the path (install Git and reopen the terminal)",
     !git,
   );
+  if (git && !gitAtLeast(git, [2, 31])) {
+    line("git: 2.31 or later is needed to publish with a token; update Git");
+  }
+
+  const runner = await probes.runner(env);
+  const prefix = commandPrefix(io.env);
+  if (!runner) {
+    line(`Runner: not running. Start it with: ${prefix} runner start`);
+  } else {
+    const build = buildId(io.factoryRoot);
+    line(`Runner: running (pid ${runner.pid}, build ${runner.build})`);
+    if (runner.build !== build) {
+      line(`Runner: it runs an older build than ${build}. Restart it: ${prefix} runner restart`);
+    }
+  }
+  if (env.backupTargetDir) {
+    line(
+      targetWritable(env.backupTargetDir)
+        ? `Backup target: ${env.backupTargetDir} (exists, writable)`
+        : `Backup target: ${env.backupTargetDir} is missing or not writable (APPTORIA_BACKUP_DIR); backups stay local until it is`,
+    );
+  } else {
+    line(`Backup target: not set (APPTORIA_BACKUP_DIR); backups stay in ${env.backupsDir}`);
+  }
+  if (isNetworkPath(env.home)) {
+    line(
+      `Factory data: ${env.home} is on a network path; the database needs a local disk. Set APPTORIA_HOME to a local folder`,
+    );
+  }
 
   if (probes.playwrightCore()) {
     line("playwright-core: present");

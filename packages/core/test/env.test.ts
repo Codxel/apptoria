@@ -23,6 +23,7 @@ describe("loadRuntimeEnv", () => {
       fakeFallthrough: false,
       browsersDir: join(data, "browsers"),
       runnerDir: join(data, "runner"),
+      backupsDir: join(data, "backups"),
     });
   });
 
@@ -39,6 +40,7 @@ describe("loadRuntimeEnv", () => {
         APPTORIA_TENANT_ID: "acme",
         APPTORIA_OPERATOR: "ops",
         APPTORIA_CONFIG: config,
+        APPTORIA_BACKUP_DIR: "~/backups",
       },
       homeDir,
       ROOT,
@@ -57,6 +59,8 @@ describe("loadRuntimeEnv", () => {
       fakeFallthrough: false,
       browsersDir: join(data, "browsers"),
       runnerDir: join(data, "runner"),
+      backupsDir: join(data, "backups"),
+      backupTargetDir: join(homeDir, "backups"),
     });
   });
 

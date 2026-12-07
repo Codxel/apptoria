@@ -15,6 +15,7 @@ import {
   PlaywrightScreenshotCapturer,
   type ScriptedSteps,
   SqliteProjectRegistry,
+  SqliteRunnerRegistry,
   SqliteTaskStore,
   TerminalNotifier,
   TerminalRequesterChannel,
@@ -48,7 +49,10 @@ export type Composed = {
   projects: SqliteProjectRegistry;
   host: LocalGitProjectHost;
   runLog: FsRunLog;
+  /** The runner registry, to find a live runner to hand a run to (design 6.2). */
+  runners: SqliteRunnerRegistry;
   env: RuntimeEnv;
+  config: FactoryConfig;
   close(): Promise<void>;
 };
 
@@ -223,6 +227,7 @@ export function compose(
   const output = io.stdout ?? lineWriter(io.out);
   const store = new SqliteTaskStore({ path: env.dbPath });
   const projects = new SqliteProjectRegistry({ path: env.dbPath });
+  const runners = new SqliteRunnerRegistry({ path: env.dbPath });
   const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
   const orchestrator = createOrchestrator({
     store,
@@ -249,10 +254,13 @@ export function compose(
     projects,
     host,
     runLog,
+    runners,
     env,
+    config,
     close: async () => {
       await store.close();
       await projects.close();
+      await runners.close();
     },
   };
 }

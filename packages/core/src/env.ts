@@ -43,6 +43,10 @@ export type RuntimeEnv = {
   browsersDir: string;
   /** The background runner's files: `runner.json`, logs, and notices. Always `<home>/runner`. */
   runnerDir: string;
+  /** Local backups. Always `<home>/backups`. */
+  backupsDir: string;
+  /** Off-machine copy of every backup. `APPTORIA_BACKUP_DIR`, absolute after `~` expansion. */
+  backupTargetDir?: string;
   /** Browser channel for screenshots, for example `chrome`. `APPTORIA_BROWSER_CHANNEL`. */
   browserChannel?: string;
 };
@@ -73,6 +77,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
   const fakeScript = value("APPTORIA_FAKE_SCRIPT");
   const runner = value("APPTORIA_AGENT_RUNNER");
   const channel = value("APPTORIA_BROWSER_CHANNEL");
+  const backupTarget = value("APPTORIA_BACKUP_DIR");
   return {
     home,
     dbPath: absolute(value("APPTORIA_DB_PATH") ?? join(home, "factory.db"), homeDir),
@@ -90,6 +95,8 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     tempDir: join(home, "tmp"),
     browsersDir: join(home, "browsers"),
     runnerDir: join(home, "runner"),
+    backupsDir: join(home, "backups"),
+    ...(backupTarget ? { backupTargetDir: absolute(backupTarget, homeDir) } : {}),
     ...(channel ? { browserChannel: channel } : {}),
   };
 }

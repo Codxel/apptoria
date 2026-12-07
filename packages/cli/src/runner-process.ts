@@ -66,6 +66,7 @@ export function daemonEnv(io: Io, env: RuntimeEnv): Record<string, string | unde
   set("APPTORIA_CONFIG", env.configPath);
   set("APPTORIA_BRAIN_DIR", env.factoryBrainDir);
   set("APPTORIA_FAKE_SCRIPT", env.fakeScriptPath);
+  set("APPTORIA_BACKUP_DIR", env.backupTargetDir);
   return out;
 }
 

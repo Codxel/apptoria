@@ -1,7 +1,10 @@
 import {
   type CostSummary,
+  type Lease,
+  type LeaseHistoryEntry,
   type Review,
   type RunEvent,
+  type RunnerInfo,
   type RunState,
   SeveritySchema,
   type StepMeta,
@@ -10,15 +13,67 @@ import {
   type TaskState,
   type Verdict,
 } from "@apptoria/core";
+import { isRunnable } from "@apptoria/orchestrator";
 
 /** Per-task extras from the run folder, when `run.json` exists. */
 export type StatusDetails = Map<string, { spentUsd?: number; branch?: string }>;
 
-/** Renders the task board shown by `factory status`. Pure, so it is easy to test. */
+/** What the board knows about the runner and the live leases (design 6.3). */
+export type RunnerBoard = {
+  /** The live runner, if any. */
+  runner?: RunnerInfo;
+  leases: Lease[];
+  now: Date;
+};
+
+/** States in the closing "Waiting for you" block. */
+const WAITING_FOR_OPERATOR: ReadonlySet<TaskState> = new Set([
+  "awaiting_answers",
+  "plan_review",
+  "risk",
+  "blocked",
+]);
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Local time as `HH:MM` when it is on the same local day as `now`, else `YYYY-MM-DD HH:MM`. */
+export function shortTime(iso: string, now: Date): string {
+  const d = new Date(iso);
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return d.toDateString() === now.toDateString()
+    ? time
+    : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
+}
+
+/** The `Runner:` header line of `factory status`. */
+export function renderRunnerLine(board: RunnerBoard, prefix = "factory"): string {
+  const { runner } = board;
+  if (!runner) return `Runner: not running. Start it with: ${prefix} runner start`;
+  return `Runner: running (pid ${runner.pid}, ${board.leases.length} of ${runner.slots} slots, since ${shortTime(runner.startedAt, board.now)})`;
+}
+
+/** `[running]`, `[queued for the runner]`, or `[waits until 00:00: <reason>]`; empty if none. */
+export function taskMarker(record: TaskRecord, board: RunnerBoard): string {
+  if (board.leases.some((l) => l.taskId === record.task.id)) return "[running]";
+  if (record.dispatch !== "runner" || !isRunnable(record.state)) return "";
+  if (record.notBefore && Date.parse(record.notBefore) > board.now.getTime()) {
+    const reason = record.waitReason ? `: ${record.waitReason}` : "";
+    return `[waits until ${shortTime(record.notBefore, board.now)}${reason}]`;
+  }
+  return "[queued for the runner]";
+}
+
+/**
+ * Renders the task board shown by `factory status`. Pure, so it is easy to test. With `board`,
+ * each task gets its runner marker and a closing "Waiting for you" block lists every task that
+ * waits on the Operator with its next command (`hints`).
+ */
 export function renderStatus(
   records: TaskRecord[],
   details: StatusDetails = new Map(),
   prefix = "factory",
+  board?: RunnerBoard,
+  hints: (record: TaskRecord) => string[] = () => [],
 ): string {
   if (records.length === 0) {
     return `No tasks yet. Create one with: ${prefix} task "<description>" --repo <path>`;
@@ -34,15 +89,27 @@ export function renderStatus(
     const list = byState.get(state);
     if (!list) continue;
     lines.push(`${state} (${list.length})`);
-    for (const { task, note } of list) {
+    for (const record of list) {
+      const { task, note } = record;
       const extra = details.get(task.id);
       const spent =
         extra?.spentUsd !== undefined
           ? `  $${extra.spentUsd.toFixed(2)} of $${task.budgetUsd.toFixed(2)}`
           : "";
       const branch = extra?.branch ? `  ${extra.branch}` : "";
-      const suffix = note ? `  [${note}]` : "";
+      const marker = board ? taskMarker(record, board) : "";
+      const suffix = `${marker ? `  ${marker}` : ""}${note ? `  [${note}]` : ""}`;
       lines.push(`  ${task.id}  ${task.projectId}  ${task.title}${spent}${branch}${suffix}`);
+    }
+  }
+  if (board) {
+    const waiting = records.filter((r) => WAITING_FOR_OPERATOR.has(r.state));
+    if (waiting.length > 0) {
+      lines.push("", `Waiting for you (${waiting.length})`);
+      for (const record of waiting) {
+        const next = hints(record)[0] ?? `Details: ${prefix} status ${record.task.id}`;
+        lines.push(`  ${record.task.id}  ${record.state}  ${next}`);
+      }
     }
   }
   return lines.join("\n");
@@ -63,6 +130,10 @@ export type TaskDetail = {
   verdict?: Verdict;
   /** Lines in `backlog.jsonl` (out-of-scope findings). */
   backlogCount?: number;
+  /** The task's latest leases, newest first (design 6.3). */
+  leases?: LeaseHistoryEntry[];
+  /** Consecutive runs with no clean exit; shown when above zero. */
+  abandonCount?: number;
 };
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -123,6 +194,23 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
       const items = groups.map((g) => `${g.tool} x${g.count} (${g.ruleId})`);
       lines.push(`  ${step}: ${items.join(", ")}`);
     }
+  }
+  if (detail.leases && detail.leases.length > 0) {
+    const now = new Date();
+    lines.push(`Runs (last ${detail.leases.length}):`);
+    for (const l of detail.leases) {
+      const owner = l.ownerKind === "runner" ? "runner" : "terminal";
+      const pid = l.pid !== undefined ? ` pid ${l.pid}` : "";
+      const end = l.releasedAt
+        ? `${l.outcome ?? "ended"} at ${shortTime(l.releasedAt, now)}${l.outcomeNote ? ` (${l.outcomeNote})` : ""}`
+        : "running";
+      lines.push(
+        `  ${shortTime(l.claimedAt, now)}  ${owner}${pid}, from ${l.stateAtClaim}: ${end}`,
+      );
+    }
+  }
+  if (detail.abandonCount !== undefined && detail.abandonCount > 0) {
+    lines.push(`Runs that stopped unexpectedly in a row: ${detail.abandonCount}`);
   }
   const last = run?.lastFailure;
   if (last) {

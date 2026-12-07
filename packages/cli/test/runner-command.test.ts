@@ -194,6 +194,7 @@ describe("the daemon's environment", () => {
       tempDir: "/abs/home/tmp",
       browsersDir: "/abs/home/browsers",
       runnerDir: "/abs/home/runner",
+      backupsDir: "/abs/home/backups",
     });
     expect(env).toEqual({
       PATH: "/bin",
