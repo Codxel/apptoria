@@ -41,6 +41,8 @@ export type RuntimeEnv = {
   tempDir: string;
   /** Browsers the Operator installed for screenshots. Always `<home>/browsers`. */
   browsersDir: string;
+  /** The background runner's files: `runner.json`, logs, and notices. Always `<home>/runner`. */
+  runnerDir: string;
   /** Browser channel for screenshots, for example `chrome`. `APPTORIA_BROWSER_CHANNEL`. */
   browserChannel?: string;
 };
@@ -87,6 +89,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),
     browsersDir: join(home, "browsers"),
+    runnerDir: join(home, "runner"),
     ...(channel ? { browserChannel: channel } : {}),
   };
 }

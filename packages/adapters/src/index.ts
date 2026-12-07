@@ -34,7 +34,16 @@ export {
 } from "./fake/fake-agent-runner.js";
 export { FallthroughRunner, type ScriptedSteps } from "./fake/fallthrough-runner.js";
 export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";
+export { CompositeNotifier, FileNotifier } from "./fs/file-notifier.js";
 export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
+export {
+  follow,
+  LOG_KEEP,
+  LOG_ROTATE_BYTES,
+  lastLine,
+  rotateIfLarge,
+  tailLines,
+} from "./fs/log-files.js";
 export {
   FACTORY_GIT_IDENTITY,
   GIT_LOCK_RETRY_DELAYS_MS,
@@ -49,6 +58,12 @@ export {
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
 } from "./git/local-git-project-host.js";
+export { makeScrubber, scrub, secretNeedles } from "./git/scrub.js";
+export {
+  ChildProcessTaskRunner,
+  type ChildProcessTaskRunnerOptions,
+} from "./process/child-task-runner.js";
+export { openLogFd, spawnDetached } from "./process/detached.js";
 export {
   InProcessTaskRunner,
   type InProcessTaskRunnerOptions,

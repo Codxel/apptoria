@@ -25,6 +25,8 @@ import { commandPrefix, nextStepHints } from "./hints.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { planCommand } from "./plan-command.js";
+import { runnerCommand } from "./runner-command.js";
+import { VERSION } from "./runner-process.js";
 import { mergeDenied, renderStatus, renderTaskDetail, type StatusDetails } from "./status.js";
 import {
   cancelCommand,
@@ -34,11 +36,10 @@ import {
   taskCommand,
   UsageError,
 } from "./task-command.js";
+import { workerCommand } from "./worker-command.js";
 
 export { apiKeyLine, apiKeyLines, providersInUse } from "./engine-report.js";
 export type { Io } from "./io.js";
-
-const VERSION = "0.1.0";
 
 const HELP = `Usage: corepack pnpm factory <command> [options]
 (from the factory folder; pnpm factory with pnpm on the path, or factory when linked)
@@ -66,12 +67,24 @@ Commands:
       --refine-file <path>                      The same, comments read from a text file
   cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
   status [T-NNNN]               Show every task and its state, or the details of one task
+  runner start                  Start the background runner (it keeps running when the terminal closes)
+      --foreground                              Run the runner in this terminal instead
+      --once                                    Exit when nothing is left to run
+      --slots <n>                               Tasks at once (default limits.maxConcurrentTasks)
+  runner stop                   Stop the runner after the current steps
+      --now                                     Stop at once; the steps in flight run again later
+      --wait <seconds>                          How long to wait for it (default 600)
+  runner status                 Show the runner, its running tasks, and the queue (--json)
+  runner logs                   Show the runner log (--task T-NNNN, --notices, --lines <n>, --follow)
+  runner restart                Stop, then start the runner (after updating the factory)
+  runner autostart --print      Print how to start the runner at logon; installs nothing
   config                        Show the provider and model per machine, budgets, and limits
   doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
 
 Exit codes for task, resume, answer, and plan: 0 parked or ready for review, 2 blocked,
-3 cancelled. doctor: 0 ready for a real run, 1 not ready. Other commands: 0 success.
+3 cancelled. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+running. runner stop: 1 still running after the wait. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
 Environment:
@@ -225,6 +238,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return planCommand(rest, io);
     case "doctor":
       return doctorCommand(rest, io);
+    case "runner":
+      return runnerCommand(rest, io);
+    case "worker":
+      return workerCommand(rest, io);
     case "config": {
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const config = await loadFactoryConfig(env.configPath);

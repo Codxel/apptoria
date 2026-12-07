@@ -22,6 +22,7 @@ describe("loadRuntimeEnv", () => {
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
       browsersDir: join(data, "browsers"),
+      runnerDir: join(data, "runner"),
     });
   });
 
@@ -55,6 +56,7 @@ describe("loadRuntimeEnv", () => {
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
       browsersDir: join(data, "browsers"),
+      runnerDir: join(data, "runner"),
     });
   });
 

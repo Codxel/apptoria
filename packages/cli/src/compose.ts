@@ -27,6 +27,7 @@ import type {
   EngineCatalog,
   EngineDescriptor,
   FactoryConfig,
+  Notifier,
   RunLog,
   RuntimeEnv,
   ScreenshotCapturer,
@@ -211,7 +212,7 @@ export function compose(
   envIn: RuntimeEnv,
   config: FactoryConfig,
   io: Io,
-  options: { interactive: boolean },
+  options: { interactive: boolean; notifier?: Notifier },
 ): Composed {
   const env: RuntimeEnv = {
     ...envIn,
@@ -236,7 +237,7 @@ export function compose(
       output,
       interactive: options.interactive,
     }),
-    notifier: new TerminalNotifier({ output }),
+    notifier: options.notifier ?? new TerminalNotifier({ output }),
     config,
     env,
     brainTools: createBrainToolServer,

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { hostname, uptime } from "node:os";
 import type { Liveness } from "@apptoria/core";
 
@@ -7,15 +8,29 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * On Linux, a process that exited but was not reaped yet (a zombie, state Z) still answers
+ * signal 0. It is not running, so it does not count as alive.
+ */
+function isZombie(pid: number): boolean {
+  if (process.platform !== "linux") return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) === "Z";
+  } catch {
+    return false;
+  }
+}
+
 /** True if a process with this pid exists (EPERM means it exists but belongs to someone else). */
 export function isAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return errorCode(error) === "EPERM";
   }
+  return !isZombie(pid);
 }
 
 /** When this machine booted, from the system uptime. */

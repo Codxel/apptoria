@@ -28,7 +28,7 @@ export class UsageError extends Error {
   }
 }
 
-export const EXIT = { ok: 0, error: 1, blocked: 2, cancelled: 3 } as const;
+export const EXIT = { ok: 0, error: 1, blocked: 2, cancelled: 3, notRunning: 4 } as const;
 
 const KINDS = ["feature", "bugfix", "chore", "new_project"] as const;
 
