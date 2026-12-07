@@ -82,6 +82,17 @@ export const FactoryConfigSchema = z
         crashRetrySeconds: z.number().min(0).optional(),
       })
       .optional(),
+    /** Backup retention and the daily backup (milestone 3 design 9). */
+    backup: z
+      .strictObject({
+        /** Complete local backups kept (default 7). */
+        keep: z.number().int().min(1).optional(),
+        /** Backups kept in the off-machine folder (default 30). */
+        keepOffMachine: z.number().int().min(1).optional(),
+        /** Hours between daily backups from the runner (default 24). */
+        intervalHours: z.number().positive().optional(),
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

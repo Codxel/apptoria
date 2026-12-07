@@ -24,6 +24,7 @@ import {
 } from "@apptoria/core";
 import { dailyCapUsd, RUN_PATHS, readMetas } from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
+import { backupCommand, lastBackupLine } from "./backup-command.js";
 import { describeEngines } from "./compose.js";
 import { costCommand, spentToday, todayLine } from "./cost-command.js";
 import { approveCommand, rejectCommand } from "./decision-command.js";
@@ -112,6 +113,15 @@ Commands:
       --project <id>                            Only one project
       --json                                    Machine-readable output
       --rebuild                                 Rescan the run folders into the spend ledger
+  backup                        Back up the database, the run folders, and every product repo
+                                (git bundles) into <home>/backups; copied to APPTORIA_BACKUP_DIR
+      --to <dir>                                Copy it to this folder instead (it must exist)
+      --no-mirror                               Keep it local only
+      --list                                    List the local backups
+      --verify <id>                             Check a backup's files against their hashes
+  backup restore <id|path>      Restore a backup into a new folder (never in place)
+      --into <empty folder>                     Where to restore (required)
+      --keep-locations                          Keep the products' original paths
   runner start                  Start the background runner (it keeps running when the terminal closes)
       --foreground                              Run the runner in this terminal instead
       --once                                    Exit when nothing is left to run
@@ -131,7 +141,8 @@ When a runner is running, task, resume, answer, plan, approve, and reject hand t
 and return at once; --foreground keeps it in this terminal. A human wait is always handled here.
 
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
-ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
+the off-machine copy failed (the local backup stands), 1 failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
@@ -151,7 +162,7 @@ Environment:
                          examples/planted-flaw)
   APPTORIA_DAILY_BUDGET_USD  Factory spend cap per local day, over limits.dailyBudgetUsd
                          (0 or off: no cap)
-  APPTORIA_BACKUP_DIR    Off-machine folder for backups (checked by doctor)
+  APPTORIA_BACKUP_DIR    Off-machine folder every backup is copied to (it must exist)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
 
@@ -302,6 +313,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         } finally {
           await ledger.close();
         }
+        io.out(await lastBackupLine(env, prefix, new Date()));
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
@@ -335,6 +347,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return costCommand(rest, io);
     case "runner":
       return runnerCommand(rest, io);
+    case "backup":
+      return backupCommand(rest, io);
     case "worker":
       return workerCommand(rest, io);
     case "config": {

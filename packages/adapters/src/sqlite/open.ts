@@ -77,3 +77,35 @@ export function openDatabase(path: string): DatabaseSync {
   }
   return db;
 }
+
+/**
+ * Writes a consistent copy of the database at `dbPath` to `target` with `VACUUM INTO`, on its
+ * own connection (design 9, step 1). It reads one snapshot and does not block writers in WAL
+ * mode. Works on every supported Node version (`node:sqlite` `backup` needs 22.16). The target
+ * must not exist. No migration runs on this connection.
+ */
+export function snapshotTo(dbPath: string, target: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.prepare("VACUUM INTO ?").run(target);
+  } finally {
+    db.close();
+  }
+}
+
+/** `PRAGMA integrity_check` and `user_version` of a database file, opened read-only. */
+export function integrityCheck(path: string): {
+  ok: boolean;
+  detail: string;
+  schemaVersion: number;
+} {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = db.prepare("PRAGMA integrity_check").all() as { integrity_check: string }[];
+    const detail = rows.map((r) => r.integrity_check).join("; ");
+    return { ok: detail === "ok", detail, schemaVersion: schemaVersionOf(db) };
+  } finally {
+    db.close();
+  }
+}

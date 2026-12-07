@@ -72,6 +72,16 @@ describe("SqliteProjectRegistry", () => {
     await registry.close();
   });
 
+  it("lists the products of one tenant by id", async () => {
+    const registry = new SqliteProjectRegistry({ path: ":memory:", now });
+    await registry.upsert({ tenantId: "local", projectId: "zeta", location: "/repos/zeta" });
+    await registry.upsert({ tenantId: "local", projectId: "alpha", location: "/repos/alpha" });
+    await registry.upsert({ tenantId: "acme", projectId: "other", location: "/repos/other" });
+    expect((await registry.list("local")).map((p) => p.projectId)).toEqual(["alpha", "zeta"]);
+    expect(await registry.list("nobody")).toEqual([]);
+    await registry.close();
+  });
+
   it("rejects the same id with another location", async () => {
     const registry = new SqliteProjectRegistry({ path: ":memory:", now });
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });

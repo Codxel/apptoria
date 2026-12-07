@@ -134,6 +134,13 @@ function parseStatusZ(text: string): string[] {
   return files;
 }
 
+function splitLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+}
+
 function splitZ(text: string): string[] {
   return text.split("\0").filter((s) => s.length > 0);
 }
@@ -491,6 +498,53 @@ export class LocalGitProjectHost implements ProjectHost {
     } finally {
       await this.dropMergeWorktree(cwd, path);
     }
+  }
+
+  /**
+   * `git bundle create <file> --all` in the product repo, then `git bundle verify` (design 9,
+   * step 3), with the product's hooks off. Every branch and tag is included, the task branches
+   * too. A repository with no commits gives `refs: 0` and no file.
+   */
+  async bundle(project: Project, file: string): ReturnType<ProjectHost["bundle"]> {
+    const cwd = project.location;
+    const refs = splitLines(
+      await this.gitOut(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags"], {
+        cwd,
+      }),
+    );
+    const status = await this.git(
+      ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+      { cwd, allowFailure: true },
+    );
+    const dirty = status.exitCode === 0 && status.stdout.length > 0;
+    if (refs.length === 0) return { refs: 0, headSha: "", dirty };
+    const defaultBranch = await this.defaultBranch(cwd);
+    const headSha = await this.gitOut(["rev-parse", "--verify", `refs/heads/${defaultBranch}`], {
+      cwd,
+    });
+    const target = resolve(file);
+    await mkdir(dirname(target), { recursive: true });
+    await this.git(["bundle", "create", target, "--all"], { cwd });
+    await this.git(["bundle", "verify", target], { cwd });
+    return { refs: refs.length, defaultBranch, headSha, dirty };
+  }
+
+  /**
+   * Recreates a product repository from a bundle in `dir`, which must be missing or empty
+   * (design 9, restore step 1): `git init`, fetch every ref of the bundle, and check out the
+   * default branch. Hooks are off; the new repository has none anyway.
+   */
+  async restoreBundle(file: string, dir: string, defaultBranch: string): Promise<void> {
+    checkRef(defaultBranch);
+    if (existsSync(dir) && readdirSync(dir).length > 0) {
+      throw new Error(`${dir} is not empty`);
+    }
+    await mkdir(dir, { recursive: true });
+    await this.git(["init", "--quiet", "-b", defaultBranch], { cwd: dir });
+    await this.git(["fetch", "--quiet", "--update-head-ok", resolve(file), "+refs/*:refs/*"], {
+      cwd: dir,
+    });
+    await this.git(["reset", "--quiet", "--hard", `refs/heads/${defaultBranch}`], { cwd: dir });
   }
 
   /** `git merge --no-ff` in one tree; a conflict or a refusal leaves the tree as it was. */

@@ -68,6 +68,15 @@ export class SqliteProjectRegistry implements ProjectRegistry {
     return row ? toProject(row) : undefined;
   }
 
+  async list(tenantId: string): Promise<Project[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT tenant_id, project_id, location, created_at FROM projects WHERE tenant_id = ? ORDER BY project_id",
+      )
+      .all(tenantId) as ProjectRow[];
+    return rows.map(toProject);
+  }
+
   async close(): Promise<void> {
     this.db.close();
   }

@@ -1,4 +1,29 @@
 export {
+  BACKUP_DEFAULTS,
+  BACKUP_EXCLUDED,
+  type BackupEntry,
+  BackupLockedError,
+  type BundleRestorer,
+  backupIdFor,
+  backupSize,
+  type CreateBackupInput,
+  createBackup,
+  hashFile,
+  isInside,
+  listBackups,
+  lockBackups,
+  type MirrorResult,
+  mirrorBackup,
+  newestComplete,
+  PARTIAL_MAX_AGE_MS,
+  pruneBackups,
+  RestoreRefusedError,
+  type RestoreResult,
+  readManifest,
+  restoreBackup,
+  verifyBackup,
+} from "./backup/fs-backup.js";
+export {
   AGENT_ENV_ALLOWLIST,
   APPTORIA_CLIENT_VERSION,
   buildAgentEnv,
@@ -47,6 +72,13 @@ export {
   TASK_LOG_MAX_AGE_MS,
   tailLines,
 } from "./fs/log-files.js";
+export {
+  acquirePidLock,
+  type LockHolder,
+  lockIsHeld,
+  type PidLock,
+  parseLockHolder,
+} from "./fs/pid-lock.js";
 export {
   FACTORY_GIT_IDENTITY,
   GIT_LOCK_RETRY_DELAYS_MS,
@@ -104,7 +136,7 @@ export {
   type ScreenshotDriver,
   VIEWPORTS,
 } from "./screenshots/playwright-capturer.js";
-export { NewerSchemaError } from "./sqlite/open.js";
+export { integrityCheck, NewerSchemaError, snapshotTo } from "./sqlite/open.js";
 export { type SpendRow, SqliteCostLedger } from "./sqlite/sqlite-cost-ledger.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";

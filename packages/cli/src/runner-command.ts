@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import {
+  BACKUP_DEFAULTS,
   ChildProcessTaskRunner,
   CompositeNotifier,
   FileNotifier,
@@ -39,6 +40,7 @@ import {
   type StopMode,
   staleWaitsJob,
 } from "@apptoria/orchestrator";
+import { dailyBackupJob, runScheduledBackup } from "./backup-command.js";
 import { compose } from "./compose.js";
 import { loadDailyCap, spentToday, todayLine } from "./cost-command.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
@@ -229,9 +231,15 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
     const cap = dailyCapUsd(config, env);
     const clock = new SystemClock();
     const hints = (record: TaskRecord) => nextStepHints(record, commandPrefix(io.env));
-    // The daily backup job joins these in WP10.
     const housekeeping = new Housekeeping(
       [
+        dailyBackupJob({
+          backupsDir: env.backupsDir,
+          intervalHours: config.backup?.intervalHours ?? BACKUP_DEFAULTS.intervalHours,
+          run: () => runScheduledBackup({ factoryRoot: io.factoryRoot, env: realEnv(io) }),
+          notifier,
+          scrub,
+        }),
         staleWaitsJob({
           tenantId: env.tenantId,
           store: app.store,

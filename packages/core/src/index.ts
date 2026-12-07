@@ -3,6 +3,7 @@ export * from "./analysis.js";
 export * from "./analysis-output.js";
 export * from "./audience.js";
 export * from "./audit.js";
+export * from "./backup.js";
 export * from "./build.js";
 export * from "./config.js";
 export * from "./cost.js";

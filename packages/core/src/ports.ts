@@ -175,6 +175,8 @@ export interface ProjectRegistry {
   /** Throws if the ID is already registered with another location. */
   upsert(project: Omit<Project, "createdAt">): Promise<Project>;
   get(ref: ProjectRef): Promise<Project | undefined>;
+  /** Every product of the tenant, by project id. */
+  list(tenantId: string): Promise<Project[]>;
 }
 
 export type Workspace = { path: string; branch: string; baseRef: string; baseSha: string };
@@ -229,6 +231,16 @@ export interface ProjectHost {
     | { status: "already_merged"; mergeSha: string }
     | { status: "refused"; reason: "dirty" | "branch_moved" | "conflict"; detail: string }
   >;
+  /**
+   * Writes every branch and tag of the product to a git bundle file and verifies it (design 9).
+   * `refs` is 0, and no file is written, for a repository with no commits. `dirty` reports
+   * uncommitted changes, which a bundle does not hold. A local-phase tool: on GitHub the product
+   * is already off the machine.
+   */
+  bundle(
+    project: Project,
+    file: string,
+  ): Promise<{ refs: number; defaultBranch?: string; headSha: string; dirty: boolean }>;
 }
 
 export type TaskRef = { tenantId: string; taskId: string };
