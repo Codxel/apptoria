@@ -125,15 +125,37 @@ corepack pnpm factory backup --verify <id>   # check every file against its hash
 Nothing goes to GitHub on its own. `factory publish <project>` is the only code path that pushes, only you run it, and the runner, workers, and agents never do.
 
 1. Create an empty repository yourself (private recommended).
-2. Check what would be pushed, then push:
+2. Set your own git name and email in the product repo (once): the delivery is authored by you, never by the factory.
+   ```powershell
+   git -C <product folder> config user.name "Your Name"
+   git -C <product folder> config user.email "you@example.com"
+   ```
+   A global git identity works too. Without one, publish refuses and prints these commands.
+3. Check what would be delivered, then deliver:
    ```powershell
    corepack pnpm factory projects                     # products, locations, remotes, last publication
    corepack pnpm factory publish demo-app --url https://github.com/<you>/<repo>.git --dry-run
-   corepack pnpm factory publish demo-app             # shows each branch and asks Push? [y/N]
+   corepack pnpm factory publish demo-app             # shows the delivery and asks Push? [y/N]
    ```
    `--url` adds the remote (`origin`, or `--remote <name>`) after you confirm; later publishes need no flag.
 
-What it pushes: the default branch only, with everything committed on it. That includes the product's `brain/` folder, so the decisions and lessons the factory recorded there (section 11) become visible wherever the product is published. That has always been true of `brain/`; milestone 5 only adds commits to it. Open question for the Operator: whether some brain entries should stay out of a published history (for example a client repository); until that is decided, publish to a private repository or review `brain/` before publishing. `--branch <name>` adds a branch (task branches `factory/*` only when named), `--tags` adds tags. There is no force, no `--all`, and no mirror. Before pushing it refuses: a URL with a password or token in it, the factory's own folder as the product, and any branch whose files include `.apptoria/`, `factory.db`, or a secret file (`.env`, `.env.*` other than examples, key files). A push the remote rejects (for example the remote has commits your branch lacks) exits 2 with what to do; merge by hand and publish again.
+**What it delivers: the product only.** Publish delivers the product and everything it needs to run, never the factory's internal elements (decision 0020, amended on 2026-12-07). It does not push your local history. It builds one delivery commit:
+
+- **Files**: the files of the default branch tip, minus the factory-internal paths. Today that is the `brain/` folder at the repo root (decisions, lessons, glossary, `factory.json`); the list lives in one place, `INTERNAL_DELIVERY_PATHS` in `packages/core/src/delivery.ts`. Your working tree, your index, and your local branches are never touched.
+- **Parent**: the remote branch tip, fetched first, so every push is a fast-forward. When the remote has no branch yet, the first delivery is a root commit. The last delivered commit is kept in the local ref `refs/apptoria/delivery/<branch>`.
+- **Message**: neutral: `Release <YYYY-MM-DD>` by default, or `--message "<text>"`. A message that names a task id, the factory, its notes, or a model is refused.
+- **Author and committer**: your git `user.name` and `user.email` from the product repo.
+- **Tag**: `--tag <name>` also tags the delivery on the remote. A tag the remote already has on another commit is refused; tags are never moved.
+
+The screen before `Push? [y/N]` shows the number of files delivered, the internal paths left out, the parent, the message, and the author. When the delivered files equal the remote tip's files (for example only `brain/` changed), it says `up to date, nothing to deliver` and pushes nothing. `--dry-run` shows the same screen and pushes nothing; `--yes` skips the question (required without a terminal).
+
+Task branches, brain branches, local tags, and factory commit messages ("Merge T-0001: ...", "Record project notes from T-0001") never leave the machine: `--branch` and `--tags` are refused, because every other ref carries that internal history.
+
+Warnings on the screen:
+- **The remote has commits that did not come from your deliveries** (someone pushed to it): the delivery still parents on them so the push is a fast-forward, but its files are your local default branch, so what those commits changed and your branch lacks is undone in the delivered files. Bring their changes into your branch first to keep them.
+- **The remote history already contains `brain/`** from a publish made before this change, when publish pushed the local history: the new delivery leaves `brain/` out, but the old commits keep it, along with their factory messages. Rewriting the remote history (or starting a new repository) is the Operator's call; publish never force-pushes.
+
+Before pushing it refuses: a URL with a password or token in it, the factory's own folder as the product, and a default branch whose files include `.apptoria/`, `factory.db`, or a secret file (`.env`, `.env.*` other than examples, key files), anywhere, `brain/` included: those are refused, never silently left out. A push the remote rejects (for example the remote branch moved while you were publishing) exits 2 with what to do; publish again.
 
 **Sign-in.** Without `GITHUB_TOKEN`, git uses your own sign-in (Git Credential Manager on Windows, or the SSH agent for an SSH URL). With `GITHUB_TOKEN` in `.env` and an `https://github.com/` remote, the token goes to that one git process as environment config, never in the URL, a command-line argument, or git config on disk. Use a fine-grained token limited to the product repositories with Contents read and write. Token publishing needs git 2.31 or later; `factory doctor` prints the version. Every attempt is recorded and shown by `factory projects`.
 

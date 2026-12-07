@@ -575,6 +575,8 @@ The command refuses a folder that is not empty and never restores in place.
 
 `factory publish <project>` is the only code path that pushes, and only the Operator's foreground command calls it. The runner, the workers, and the housekeeping jobs never do.
 
+> **Amended on 2026-12-07 (decision 0020):** publish no longer pushes the local history. It delivers the product only: one commit whose tree is the default branch's tree minus the factory-internal paths (`brain/`, from `INTERNAL_DELIVERY_PATHS` in `core/src/delivery.ts`), built in a temporary index (`read-tree`, `rm --cached`, `write-tree`, `commit-tree`), authored by the product repo's own git identity, with a neutral message (`Release <date>` or a checked `--message`), parented on the fetched remote tip (a root commit when the remote has no branch), and recorded in `refs/apptoria/delivery/<branch>`. Nothing is pushed when the stripped tree equals the remote tip's tree. `--branch` and `--tags` are refused; `--tag <name>` tags the delivery. Steps 3 (credentials, secret files, factory data), 6, and 7 below are unchanged; in steps 3 to 5 read "the delivery" for "each ref". See docs/operations.md section 6.
+
 1. **Resolve**: the project from the registry; `--remote` (default `origin`) from the product repo's own git config.
 2. **No remote**: with `--url`, the factory runs `git remote add <name> <url>` in the product repo (after confirmation) and continues. Without it: exit 1 with `Product <id> has no remote named origin. Create an empty repository (private recommended), then run: ... publish <id> --url https://github.com/<owner>/<repo>.git`. The factory does not create repositories in this milestone.
 3. **Preflight, each a refusal with a clear message**:
