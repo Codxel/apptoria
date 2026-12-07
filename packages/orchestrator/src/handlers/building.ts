@@ -182,7 +182,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const call = builderCall({
     task: ctx.task,
     spec,
-    incrementIndex: state.incrementIndex,
+    unit: { kind: "increment", index: state.incrementIndex },
     attempt: state.attempt,
     ...(ciFailure ? { ciFailure } : {}),
     ...(state.operatorInstructions !== undefined

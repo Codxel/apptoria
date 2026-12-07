@@ -23,9 +23,11 @@ export {
   resolvePath,
 } from "./paths.js";
 export {
+  approverPolicy,
   builderPolicy,
   noToolsPolicy,
   type PolicyKind,
+  reviewerPolicy,
   supervisorPolicy,
   type ToolPolicy,
 } from "./policies.js";

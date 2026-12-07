@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ANALYZE_PROMPT_VERSION,
   type AnalysisRound,
+  APPROVER_PROMPT_VERSION,
   analyzeCall,
   BUILDER_PROMPT_VERSION,
   builderCall,
@@ -10,7 +11,9 @@ import {
   PLAN_PROMPT_VERSION,
   planCall,
   promptVersion,
+  REVIEWER_PROMPT_VERSION,
   renderBrainContext,
+  SCOPE_PROMPT_VERSION,
 } from "../src/index.js";
 import { allowAll, analysis, analysisWithQuestion, brain, spec, task } from "./fixtures.js";
 
@@ -51,9 +54,12 @@ describe("promptVersion", () => {
       ANALYZE_PROMPT_VERSION,
       PLAN_PROMPT_VERSION,
       BUILDER_PROMPT_VERSION,
+      REVIEWER_PROMPT_VERSION,
+      APPROVER_PROMPT_VERSION,
+      SCOPE_PROMPT_VERSION,
     ];
     for (const v of versions) expect(v).toMatch(/^[0-9a-f]{12}$/);
-    expect(new Set(versions).size).toBe(4);
+    expect(new Set(versions).size).toBe(7);
   });
 });
 
@@ -221,7 +227,7 @@ describe("builder prompt", () => {
   const input = {
     task,
     spec,
-    incrementIndex: 1,
+    unit: { kind: "increment" as const, index: 1 },
     attempt: 2,
     verifyCommands: { lint: "pnpm run lint", types: "pnpm exec tsc --noEmit", test: "pnpm test" },
     cwd: "/ws",
@@ -272,6 +278,8 @@ describe("builder prompt", () => {
   });
 
   it("rejects an increment index out of range", () => {
-    expect(() => builderCall({ ...input, incrementIndex: 5 })).toThrow(/out of range/);
+    expect(() => builderCall({ ...input, unit: { kind: "increment", index: 5 } })).toThrow(
+      /out of range/,
+    );
   });
 });

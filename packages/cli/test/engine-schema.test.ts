@@ -3,34 +3,25 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { engineSchema } from "@apptoria/adapters";
-import {
-  ApproverOutputSchema,
-  ReviewerOutputSchema,
-  ScopeRulingOutputSchema,
-} from "@apptoria/core";
-import {
-  BuilderOutputSchema,
-  NormalizerOutputSchema,
-  SupervisorAnalyzeWireSchema,
-  SupervisorPlanOutputSchema,
-  wireJsonSchema,
-} from "@apptoria/machines";
+import { WIRE_SCHEMAS, wireJsonSchema } from "@apptoria/machines";
 import { describe, expect, it } from "vitest";
 import { claudeBinary } from "./claude-binary.js";
+import { ENGINE_SAMPLES } from "./engine-samples.js";
 
-const SCHEMAS = {
-  normalizer: NormalizerOutputSchema,
-  supervisorAnalyze: SupervisorAnalyzeWireSchema,
-  supervisorPlan: SupervisorPlanOutputSchema,
-  builder: BuilderOutputSchema,
-  // Milestone 2 wire schemas; the WIRE_SCHEMAS registry (work package 6) replaces this map.
-  supervisorScope: ScopeRulingOutputSchema,
-  reviewer: ReviewerOutputSchema,
-  approver: ApproverOutputSchema,
-};
-
+// E1 (design section 9): every schema an engine can receive comes from WIRE_SCHEMAS.
 describe("schemas sent to the engine", () => {
-  it.each(Object.entries(SCHEMAS))("%s carries no $schema dialect line", (_name, schema) => {
+  it.skipIf(!process.env.CI)("has the engine binary in CI, so these tests never skip there", () => {
+    expect(claudeBinary()).toBeDefined();
+  });
+
+  it.each(Object.entries(WIRE_SCHEMAS))("%s has a valid engine sample", (name, schema) => {
+    const sample = ENGINE_SAMPLES[name as keyof typeof ENGINE_SAMPLES];
+    expect(sample, `no sample for ${name}`).toBeDefined();
+    const parsed = schema.safeParse(sample);
+    expect(parsed.error?.issues ?? []).toEqual([]);
+  });
+
+  it.each(Object.entries(WIRE_SCHEMAS))("%s carries no $schema dialect line", (_name, schema) => {
     const sent = engineSchema(wireJsonSchema(schema));
     expect(sent.$schema).toBeUndefined();
     expect(sent.type).toBe("object");
@@ -39,7 +30,7 @@ describe("schemas sent to the engine", () => {
   // Key-free: the process validates --json-schema before it authenticates, so a fake key is
   // enough (the call then fails with 401, or times out offline) to prove the schema is accepted.
   const bin = claudeBinary();
-  it.skipIf(bin === undefined).each(Object.entries(SCHEMAS))(
+  it.skipIf(bin === undefined).each(Object.entries(WIRE_SCHEMAS))(
     "the Claude Code process accepts the %s schema",
     (_name, schema) => {
       const home = join(tmpdir(), "apptoria-engine-schema");

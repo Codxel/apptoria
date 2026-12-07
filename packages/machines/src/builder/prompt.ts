@@ -1,15 +1,37 @@
-import {
-  type BrainSnapshot,
-  type BuilderOutput,
-  BuilderOutputSchema,
-  type Spec,
-  type Task,
-  type ToolGuard,
+import type {
+  AgentToolServer,
+  BrainSnapshot,
+  BuilderOutput,
+  ReviewerKind,
+  Severity,
+  Spec,
+  Task,
+  ToolGuard,
 } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
 import { fill, jsonBlock, RULES_BLOCK } from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
+import { WIRE_SCHEMAS } from "../wire-schemas.js";
+import { BuilderOutputSchema } from "./schema.js";
+
+/** One review finding the builder must fix, joined with the approver's instruction. */
+export type FixItem = {
+  findingId: string;
+  reviewer: ReviewerKind;
+  severity: Severity;
+  title: string;
+  detail: string;
+  file?: string;
+  line?: number;
+  suggestedFix?: string;
+  instruction: string;
+};
+
+/** What one builder run works on: an increment of the spec or a fix round after review. */
+export type BuilderUnit =
+  | { kind: "increment"; index: number }
+  | { kind: "fix"; round: number; changes: FixItem[] };
 
 const APPEND = {
   conventions:
@@ -26,6 +48,19 @@ const APPEND = {
     "The factory will run these exact commands after you finish. Run them yourself first and make them pass:",
   output:
     "Report the result in the output schema: status, a summary, the tests you added, which tests cover each criterion of this increment, and any scope questions.",
+  brainTools:
+    "Search the brain with brain_search and open entries with brain_read when a decision or rule may apply.",
+};
+
+/** Role lines of a fix unit; they replace the increment role, TDD, and output lines. */
+const FIX_APPEND = {
+  role: "You fix review findings of an approved spec in this worktree. Every increment is already built. Fix every item of the review fixes, in the order given. Do not change scope and do not rewrite unrelated code.",
+  tests:
+    "For each security or correctness finding, add a regression test that fails before the fix and passes after it, where practical. Never delete or weaken a test to make it pass.",
+  clarify:
+    "If an item cannot be fixed within the approved spec, stop and return status needs_clarification with your questions in scopeQuestions.",
+  output:
+    "Report the result in the output schema: status, a summary, the tests you added, which tests cover each criterion you touched, any scope questions, and in findingsAddressed one entry per finding id saying what you did.",
 };
 
 const USER = {
@@ -38,16 +73,21 @@ const USER = {
   operator: "Instructions from the operator, which take precedence over earlier attempts:",
   retry:
     "The previous attempt failed verification. Fix these failures; do not weaken or delete tests to make them pass.",
+  fixIntro:
+    "Fix the review findings below for task {taskId}. This is fix round {round}, build attempt {attempt}. All increments of the spec are already built.",
+  fixes: "The review findings to fix, highest priority first:",
 };
 
 export const PROMPT_VERSION = promptVersion(
-  [RULES_BLOCK, JSON.stringify(APPEND), JSON.stringify(USER)].join("\n"),
+  [RULES_BLOCK, JSON.stringify(APPEND), JSON.stringify(FIX_APPEND), JSON.stringify(USER)].join(
+    "\n",
+  ),
 );
 
 export function builderCall(input: {
   task: Task;
   spec: Spec;
-  incrementIndex: number;
+  unit: BuilderUnit;
   attempt: number;
   /** From the last failed CiReport. */
   ciFailure?: { summary: string; tail: string };
@@ -58,60 +98,93 @@ export function builderCall(input: {
   cwd: string;
   guard: ToolGuard;
   tools: string[];
+  /** The brain tool server. With it, the brain block points at the brain tools. */
+  toolServers?: AgentToolServer[];
   env?: Record<string, string>;
 }): MachineCall<BuilderOutput> {
-  const increment = input.spec.increments[input.incrementIndex];
-  if (!increment) {
+  const unit = input.unit;
+  const increment = unit.kind === "increment" ? input.spec.increments[unit.index] : undefined;
+  if (unit.kind === "increment" && !increment) {
     throw new Error(
-      `increment index ${input.incrementIndex} is out of range (${input.spec.increments.length} increments)`,
+      `increment index ${unit.index} is out of range (${input.spec.increments.length} increments)`,
     );
   }
+  if (unit.kind === "fix" && unit.changes.length === 0) {
+    throw new Error(`fix round ${unit.round} has no changes to make`);
+  }
+  const unitId = unit.kind === "fix" ? `R${unit.round}` : (increment?.id ?? "");
+  const hasBrainTools = (input.toolServers ?? []).length > 0;
   const commands = [
     ...(input.verifyCommands.lint ? [`- lint: \`${input.verifyCommands.lint}\``] : []),
     ...(input.verifyCommands.types ? [`- types: \`${input.verifyCommands.types}\``] : []),
     `- test: \`${input.verifyCommands.test}\``,
   ];
+  const roleLines =
+    unit.kind === "increment"
+      ? [APPEND.role, APPEND.tdd]
+      : [FIX_APPEND.role, FIX_APPEND.tests, FIX_APPEND.clarify];
   const append = [
-    ...(input.brain ? [renderBrainContext(input.brain), APPEND.conventions] : []),
+    ...(input.brain
+      ? [
+          renderBrainContext(input.brain, hasBrainTools ? { tools: true } : undefined),
+          APPEND.conventions,
+        ]
+      : []),
     RULES_BLOCK,
     "<instructions>",
-    `- ${APPEND.role}`,
-    `- ${APPEND.tdd}`,
+    ...roleLines.map((line) => `- ${line}`),
+    ...(hasBrainTools ? [`- ${APPEND.brainTools}`] : []),
     `- ${fill(APPEND.commit, { taskId: input.task.id })}`,
     `- ${APPEND.never}`,
     `- ${APPEND.shell}`,
     `- ${APPEND.commands}`,
     ...commands.map((c) => `  ${c}`),
-    `- ${APPEND.output}`,
+    `- ${unit.kind === "increment" ? APPEND.output : FIX_APPEND.output}`,
     "</instructions>",
   ].join("\n");
 
-  const criteriaById = new Map(input.spec.acceptanceCriteria.map((c) => [c.id, c]));
-  const current = {
-    id: increment.id,
-    title: increment.title,
-    ...(increment.description !== undefined ? { description: increment.description } : {}),
-    criteria: increment.criteria.map((id) => ({
-      id,
-      text: criteriaById.get(id)?.text ?? "(unknown criterion)",
-      checkedBy: criteriaById.get(id)?.checkedBy ?? "test",
-    })),
-  };
-  const done = input.spec.increments.slice(0, input.incrementIndex).map((i) => ({
-    id: i.id,
-    title: i.title,
-    ...(i.description !== undefined ? { description: i.description } : {}),
-  }));
+  const unitBlocks: string[] = [];
+  if (unit.kind === "increment" && increment) {
+    const criteriaById = new Map(input.spec.acceptanceCriteria.map((c) => [c.id, c]));
+    const current = {
+      id: increment.id,
+      title: increment.title,
+      ...(increment.description !== undefined ? { description: increment.description } : {}),
+      criteria: increment.criteria.map((id) => ({
+        id,
+        text: criteriaById.get(id)?.text ?? "(unknown criterion)",
+        checkedBy: criteriaById.get(id)?.checkedBy ?? "test",
+      })),
+    };
+    const done = input.spec.increments.slice(0, unit.index).map((i) => ({
+      id: i.id,
+      title: i.title,
+      ...(i.description !== undefined ? { description: i.description } : {}),
+    }));
+    unitBlocks.push(
+      fill(USER.intro, {
+        incrementId: increment.id,
+        taskId: input.task.id,
+        attempt: String(input.attempt),
+      }),
+      `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
+      `${USER.increment}\n${jsonBlock("increment", current)}`,
+      done.length > 0 ? `${USER.done}\n${jsonBlock("done_increments", done)}` : USER.noneDone,
+    );
+  } else if (unit.kind === "fix") {
+    unitBlocks.push(
+      fill(USER.fixIntro, {
+        taskId: input.task.id,
+        round: String(unit.round),
+        attempt: String(input.attempt),
+      }),
+      `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
+      `${USER.fixes}\n${jsonBlock("review_fixes", unit.changes)}`,
+    );
+  }
 
   const prompt = [
-    fill(USER.intro, {
-      incrementId: increment.id,
-      taskId: input.task.id,
-      attempt: String(input.attempt),
-    }),
-    `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
-    `${USER.increment}\n${jsonBlock("increment", current)}`,
-    done.length > 0 ? `${USER.done}\n${jsonBlock("done_increments", done)}` : USER.noneDone,
+    ...unitBlocks,
     ...(input.operatorInstructions
       ? [
           `${USER.operator}\n<operator_instructions>\n${input.operatorInstructions}\n</operator_instructions>`,
@@ -127,14 +200,15 @@ export function builderCall(input: {
   return {
     machine: "builder",
     step: "build",
-    incrementId: increment.id,
+    incrementId: unitId,
     systemPrompt: { kind: "coding_agent", append },
     prompt,
     promptVersion: PROMPT_VERSION,
     cwd: input.cwd,
     tools: input.tools,
+    ...(input.toolServers !== undefined ? { toolServers: input.toolServers } : {}),
     guard: input.guard,
-    wireSchema: BuilderOutputSchema,
+    wireSchema: WIRE_SCHEMAS.builder,
     schema: BuilderOutputSchema,
     ...(input.env !== undefined ? { env: input.env } : {}),
   };

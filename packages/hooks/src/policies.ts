@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export type PolicyKind = "supervisor" | "builder" | "none";
+export type PolicyKind = "supervisor" | "builder" | "reviewer" | "approver" | "none";
 
 /** What one agent run may do. Pure data: `evaluateToolCall` applies it. */
 export type ToolPolicy = {
@@ -66,6 +66,38 @@ export function builderPolicy(input: {
     worktree,
     extraAllow: Object.freeze([...extraAllow]),
     mcpTools: mcpList(input.mcpTools),
+  });
+}
+
+/**
+ * Reviewer: read-only access to the worktree and, for the ui and ux reviewers, the one
+ * screenshots folder of the round. No worktree field, so Write, Edit, and Bash are denied (B1,
+ * B5). The run folder is not a read root, so builder transcripts stay unreachable (G3).
+ */
+export function reviewerPolicy(input: {
+  worktree: string;
+  screenshotsDir?: string;
+  mcpTools?: readonly string[];
+}): ToolPolicy {
+  const roots = [
+    input.worktree,
+    ...(input.screenshotsDir !== undefined ? [input.screenshotsDir] : []),
+  ];
+  return Object.freeze({
+    kind: "reviewer" as const,
+    tools: ["Read", "Glob", "Grep"],
+    readRoots: Object.freeze(roots.map((r) => path.resolve(r))),
+    mcpTools: mcpList(input.mcpTools),
+  });
+}
+
+/** Approver: no built-in tools and nothing to read; brain tools only. */
+export function approverPolicy(input?: { mcpTools?: readonly string[] }): ToolPolicy {
+  return Object.freeze({
+    kind: "approver" as const,
+    tools: [],
+    readRoots: Object.freeze([]),
+    mcpTools: mcpList(input?.mcpTools),
   });
 }
 

@@ -154,6 +154,8 @@ export function buildQueryOptions(
     abortController: AbortController;
     /** Required when the request has tool servers. */
     mcp?: McpFactories;
+    /** Test only: tool names left out of `allowedTools`, to prove the engine refuses them. */
+    withholdApproval?: readonly string[];
   },
 ): Options {
   const servers = request.toolServers ?? [];
@@ -177,7 +179,9 @@ export function buildQueryOptions(
     tools: [...request.tools],
     // The structured answer tool and every tool server tool must be pre-approved too, or
     // dontAsk mode refuses them. The PreToolUse hook still decides each call.
-    allowedTools: [...request.tools, STRUCTURED_OUTPUT_TOOL, ...toolServerNames(servers)],
+    allowedTools: [...request.tools, STRUCTURED_OUTPUT_TOOL, ...toolServerNames(servers)].filter(
+      (name) => !deps.withholdApproval?.includes(name),
+    ),
     ...(servers.length > 0 && deps.mcp !== undefined
       ? { mcpServers: buildMcpServers(servers, deps.mcp) }
       : {}),
@@ -223,6 +227,11 @@ export type ClaudeAgentRunnerOptions = {
    * the environment, so a stray `ANTHROPIC_BASE_URL` cannot send the key elsewhere.
    */
   apiBaseUrl?: string;
+  /**
+   * Test only, set only in code: tool names left out of the pre-approved list, so a test can
+   * prove that the engine's permission mode refuses them and the refusal is classified.
+   */
+  withholdApproval?: readonly string[];
 };
 
 /** The `anthropic` engine: `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
@@ -233,6 +242,7 @@ export class ClaudeAgentRunner implements AgentEngine {
   private readonly configDir: string | undefined;
   private readonly tempDir: string | undefined;
   private readonly apiBaseUrl: string | undefined;
+  private readonly withholdApproval: readonly string[] | undefined;
 
   constructor(options: ClaudeAgentRunnerOptions = {}) {
     this.env = options.env;
@@ -240,6 +250,7 @@ export class ClaudeAgentRunner implements AgentEngine {
     this.configDir = options.configDir;
     this.tempDir = options.tempDir;
     this.apiBaseUrl = options.apiBaseUrl;
+    this.withholdApproval = options.withholdApproval;
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
@@ -277,6 +288,7 @@ export class ClaudeAgentRunner implements AgentEngine {
       hook: makePreToolUseHook(request.guard, denials),
       abortController,
       mcp: { createSdkMcpServer: sdk.createSdkMcpServer, tool: sdk.tool },
+      ...(this.withholdApproval !== undefined ? { withholdApproval: this.withholdApproval } : {}),
     });
     const mapper = new ClaudeResultMapper({
       requestedModel: request.model,

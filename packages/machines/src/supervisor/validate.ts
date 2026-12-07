@@ -2,6 +2,7 @@ import {
   type BrainLayer,
   findLeaks,
   type LeakOptions,
+  type ScopeRulingOutput,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   validateSpec,
@@ -287,5 +288,33 @@ export async function validatePlan(
     fields.push({ where: `increment ${inc.id} description`, text: inc.description });
   }
   errors.push(...leakErrors(fields, input.leakOptions));
+  return errors;
+}
+
+/**
+ * Semantic checks on a scope ruling (design 3.7): exactly one ruling per flagged finding, none
+ * for anything else, and a backlog note for every `out_of_scope` ruling.
+ */
+export function validateScopeRuling(
+  output: ScopeRulingOutput,
+  flaggedIds: readonly string[],
+): string[] {
+  const errors: string[] = [];
+  const flagged = new Set(flaggedIds);
+  const counts = new Map<string, number>();
+  for (const r of output.rulings) {
+    counts.set(r.findingId, (counts.get(r.findingId) ?? 0) + 1);
+    if (!flagged.has(r.findingId)) {
+      errors.push(`ruling for ${r.findingId}, which is not a flagged finding`);
+    }
+    if (r.ruling === "out_of_scope" && r.backlog === undefined) {
+      errors.push(`ruling for ${r.findingId} is out_of_scope and needs a backlog note`);
+    }
+  }
+  for (const id of flaggedIds) {
+    const n = counts.get(id) ?? 0;
+    if (n === 0) errors.push(`flagged finding ${id} has no ruling`);
+    else if (n > 1) errors.push(`flagged finding ${id} has ${n} rulings; give exactly one`);
+  }
   return errors;
 }

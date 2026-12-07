@@ -148,3 +148,18 @@ export function toolResultTexts(request: CapturedRequest): string[] {
   }
   return out;
 }
+
+/** Number of image blocks inside tool result blocks of a request's messages. */
+export function toolResultImageCount(request: CapturedRequest): number {
+  let count = 0;
+  for (const message of request.messages as { content?: unknown }[]) {
+    if (!Array.isArray(message.content)) continue;
+    for (const block of message.content as { type?: string; content?: unknown }[]) {
+      if (block.type !== "tool_result" || !Array.isArray(block.content)) continue;
+      for (const part of block.content as { type?: string }[]) {
+        if (part.type === "image") count++;
+      }
+    }
+  }
+  return count;
+}

@@ -1,0 +1,28 @@
+import type { z } from "zod";
+import { ApproverOutputSchema } from "./approver/schema.js";
+import { BuilderOutputSchema } from "./builder/schema.js";
+import { NormalizerOutputSchema } from "./normalizer/schema.js";
+import { ReviewerOutputSchema } from "./reviewers/schema.js";
+import { RiskClassifierOutputSchema } from "./risk/schema.js";
+import { SupervisorAnalyzeWireSchema, SupervisorPlanOutputSchema } from "./supervisor/schema.js";
+import { ScopeRulingOutputSchema } from "./supervisor/scope-schema.js";
+
+/**
+ * The single source of every schema sent to an engine (design 7.6). Every call builder takes its
+ * `wireSchema` from this map and the engine tests iterate over it, so a schema cannot reach an
+ * engine without being covered. Wire schemas are plain strict objects: no refinements, no
+ * defaults, no transforms.
+ */
+export const WIRE_SCHEMAS = {
+  normalizer: NormalizerOutputSchema,
+  supervisorAnalyze: SupervisorAnalyzeWireSchema,
+  supervisorPlan: SupervisorPlanOutputSchema,
+  supervisorScope: ScopeRulingOutputSchema,
+  builder: BuilderOutputSchema,
+  reviewer: ReviewerOutputSchema,
+  approver: ApproverOutputSchema,
+  /** Strict `{ level, reasons }`; used from milestone 4. */
+  riskClassifier: RiskClassifierOutputSchema,
+} as const satisfies Record<string, z.ZodType>;
+
+export type WireSchemaKey = keyof typeof WIRE_SCHEMAS;

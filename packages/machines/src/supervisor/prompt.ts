@@ -9,10 +9,10 @@ import { renderBrainContext } from "../brain-context.js";
 import { fill, jsonBlock, LANGUAGE_NAMES, RULES_BLOCK } from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
+import { WIRE_SCHEMAS } from "../wire-schemas.js";
 import {
   type AnalysisRound,
   SupervisorAnalyzeOutputSchema,
-  SupervisorAnalyzeWireSchema,
   SupervisorPlanOutputSchema,
 } from "./schema.js";
 
@@ -26,7 +26,8 @@ export const FACTORY_STANDARDS: { name: string; text: string }[] = [
   { name: "bilingual-es-en", text: "Apps are bilingual in Spanish and English by default." },
 ];
 
-const ROLE = [
+/** The Supervisor role block, shared by every Supervisor mode. */
+export const SUPERVISOR_ROLE = [
   "You are the product supervisor for this product. You own its scope: you decide what gets built and why, and you resolve every open point with the best available source before anything is built.",
   "You are read-only. You may inspect the repository in the working directory and the brain with Read, Glob, and Grep. You never change files.",
 ].join("\n");
@@ -137,7 +138,7 @@ const ANALYZE_USER = {
 /** Hash of every static piece of the analyze prompt, including the round 3 variant. */
 export const ANALYZE_PROMPT_VERSION = promptVersion(
   [
-    ROLE,
+    SUPERVISOR_ROLE,
     standardsBlock(),
     RULES_BLOCK,
     analyzeInstructions(3, "{language}"),
@@ -159,7 +160,7 @@ export function analyzeCall(input: {
 }): MachineCall<SupervisorAnalyzeOutput> {
   const language = LANGUAGE_NAMES[input.task.language];
   const system = [
-    ROLE,
+    SUPERVISOR_ROLE,
     renderBrainContext(input.brain),
     standardsBlock(),
     RULES_BLOCK,
@@ -195,7 +196,7 @@ export function analyzeCall(input: {
     additionalDirectories: [input.factoryBrainDir],
     tools: input.tools,
     guard: input.guard,
-    wireSchema: SupervisorAnalyzeWireSchema,
+    wireSchema: WIRE_SCHEMAS.supervisorAnalyze,
     schema: SupervisorAnalyzeOutputSchema,
     validate: input.validate,
   };
@@ -225,7 +226,9 @@ const PLAN_USER = {
 };
 
 export const PLAN_PROMPT_VERSION = promptVersion(
-  [ROLE, RULES_BLOCK, planInstructions("{language}"), JSON.stringify(PLAN_USER)].join("\n"),
+  [SUPERVISOR_ROLE, RULES_BLOCK, planInstructions("{language}"), JSON.stringify(PLAN_USER)].join(
+    "\n",
+  ),
 );
 
 export function planCall(input: {
@@ -241,7 +244,7 @@ export function planCall(input: {
 }): MachineCall<SupervisorPlanOutput> {
   const language = LANGUAGE_NAMES[input.task.language];
   const system = [
-    ROLE,
+    SUPERVISOR_ROLE,
     renderBrainContext(input.brain),
     RULES_BLOCK,
     planInstructions(language),
@@ -266,7 +269,7 @@ export function planCall(input: {
     additionalDirectories: [input.factoryBrainDir],
     tools: input.tools,
     guard: input.guard,
-    wireSchema: SupervisorPlanOutputSchema,
+    wireSchema: WIRE_SCHEMAS.supervisorPlan,
     schema: SupervisorPlanOutputSchema,
     validate: input.validate,
   };
