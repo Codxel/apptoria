@@ -1,6 +1,6 @@
 # 0022. Risk gate and automatic merge
 
-- Status: proposed (draft for the Operator to accept or edit)
+- Status: accepted (by the Operator on 2026-12-07)
 - Date: 2026-12-07
 - Author: Factory (drafted in milestone 4)
 - Scope: factory
