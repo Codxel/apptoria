@@ -67,6 +67,23 @@ describe("renderBrainContext", () => {
     );
     expect(text).toContain("project | brain/product.md");
     expect(text).toContain("except the factory brain/security.md");
+    expect(text).toContain("Open an entry with Read");
+    expect(text).not.toContain("brain_search");
+  });
+
+  it("inlines only the chosen core files and lists the others by path", () => {
+    const text = renderBrainContext(brain, { coreFiles: ["conventions.md"] });
+    expect(text).not.toContain("### factory: brain/security.md");
+    expect(text).toContain("factory | brain/security.md");
+    expect(text).toContain("### factory: brain/conventions.md");
+  });
+
+  it("points at the brain tools instead of Read when the agent has them", () => {
+    const text = renderBrainContext(brain, { tools: true });
+    expect(text).toContain("Search the brain with brain_search and open an entry with brain_read");
+    expect(text).not.toContain("Open an entry with Read");
+    expect(text).not.toContain("additional directory");
+    expect(text).toContain("### factory: brain/security.md\n# Security");
   });
 });
 

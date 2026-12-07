@@ -5,9 +5,11 @@ import {
   type AgentEngine,
   type AgentRunRequest,
   type AgentRunResult,
+  type AgentToolResult,
   ALL_CAPABILITIES,
   type EngineCatalog,
   type EngineDescriptor,
+  mcpToolName,
 } from "@apptoria/core";
 import { git } from "../git/git.js";
 
@@ -71,6 +73,45 @@ export async function fakeToolCalls(
   const list = recordedDenials.get(request);
   if (list) list.push(...denied);
   return { allowed, denied };
+}
+
+/**
+ * Simulates a tool server call: finds `tool` in `request.toolServers`, runs `request.guard` with
+ * the full MCP name (a denial is recorded like `fakeToolCalls` does), validates the input against
+ * the tool's input shape, and calls the real handler. Input that fails validation comes back as
+ * an error result, as an engine would report it to the model.
+ */
+export async function fakeMcpCall(
+  request: AgentRunRequest,
+  tool: string,
+  input: unknown,
+): Promise<{ denied?: Denial; result?: AgentToolResult }> {
+  for (const server of request.toolServers ?? []) {
+    const def = server.tools.find((t) => t.name === tool);
+    if (def === undefined) continue;
+    const name = mcpToolName(server.name, def.name);
+    const { denied } = await fakeToolCalls(request, [{ tool: name, input }]);
+    if (denied[0] !== undefined) return { denied: denied[0] };
+    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+      return { result: { text: "Invalid input: expected an object", isError: true } };
+    }
+    const raw = input as Record<string, unknown>;
+    const parsed: Record<string, unknown> = {};
+    const problems: string[] = [];
+    for (const [key, schema] of Object.entries(def.inputShape)) {
+      const field = schema.safeParse(raw[key]);
+      if (field.success) {
+        if (field.data !== undefined) parsed[key] = field.data;
+      } else {
+        problems.push(`${key}: ${field.error.issues.map((i) => i.message).join(", ")}`);
+      }
+    }
+    if (problems.length > 0) {
+      return { result: { text: `Invalid input: ${problems.join("; ")}`, isError: true } };
+    }
+    return { result: await def.handler(parsed) };
+  }
+  throw new Error(`The request has no tool server tool named ${tool}`);
 }
 
 /**

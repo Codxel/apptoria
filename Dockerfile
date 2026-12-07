@@ -7,6 +7,7 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/hooks/package.json packages/hooks/
+COPY packages/brain-mcp/package.json packages/brain-mcp/
 COPY packages/machines/package.json packages/machines/
 COPY packages/orchestrator/package.json packages/orchestrator/
 COPY packages/adapters/package.json packages/adapters/
@@ -27,6 +28,7 @@ ENV NODE_ENV=production \
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/hooks/package.json packages/hooks/
+COPY packages/brain-mcp/package.json packages/brain-mcp/
 COPY packages/machines/package.json packages/machines/
 COPY packages/orchestrator/package.json packages/orchestrator/
 COPY packages/adapters/package.json packages/adapters/
@@ -37,6 +39,7 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts \
     && rm -rf .pnpm-store .pnpm-cache .pnpm-state
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/hooks/dist packages/hooks/dist
+COPY --from=build /app/packages/brain-mcp/dist packages/brain-mcp/dist
 COPY --from=build /app/packages/machines/dist packages/machines/dist
 COPY --from=build /app/packages/orchestrator/dist packages/orchestrator/dist
 COPY --from=build /app/packages/adapters/dist packages/adapters/dist

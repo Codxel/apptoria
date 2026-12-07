@@ -81,10 +81,14 @@ describe("supervisorPolicy", () => {
     ["WebFetch", { url: "https://example.com" }],
     ["WebSearch", { query: "x" }],
     ["Agent", { prompt: "x" }],
-    ["mcp__fs__read_file", { path: "package.json" }],
     ["SomethingNew", {}],
   ])("denies %s with G1", (tool, input) => {
     expect(ruleOf(evaluateToolCall(policy, call(tool, input)))).toBe("G1");
+  });
+
+  it("denies a tool server tool it was not granted with MCP1", () => {
+    const decision = evaluateToolCall(policy, call("mcp__fs__read_file", { path: "package.json" }));
+    expect(ruleOf(decision)).toBe("MCP1");
   });
 
   it("denies reading secrets with G2", () => {

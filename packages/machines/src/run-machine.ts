@@ -3,6 +3,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   AgentSystemPrompt,
+  AgentToolServer,
   FactoryConfig,
   FailureCause,
   Fallback,
@@ -41,6 +42,8 @@ export type MachineCall<T> = {
   cwd: string;
   additionalDirectories?: string[];
   tools: string[];
+  /** In-process tool servers (the brain tools), passed through to the engine. */
+  toolServers?: AgentToolServer[];
   guard: ToolGuard;
   /** Plain schema used for `z.toJSONSchema`, sent to the runner as `outputSchema`. */
   wireSchema: z.ZodType;
@@ -189,6 +192,7 @@ export async function runMachine<T>(
         ? { additionalDirectories: call.additionalDirectories }
         : {}),
       tools: call.tools,
+      ...(call.toolServers !== undefined ? { toolServers: call.toolServers } : {}),
       guard: call.guard,
       outputSchema,
       ...(call.env !== undefined ? { env: call.env } : {}),

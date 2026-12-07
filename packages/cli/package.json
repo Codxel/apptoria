@@ -19,5 +19,8 @@
   },
   "bin": {
     "factory": "./dist/main.js"
+  },
+  "devDependencies": {
+    "@apptoria/brain-mcp": "workspace:*"
   }
 }

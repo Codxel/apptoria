@@ -2,11 +2,14 @@ export {
   AGENT_ENV_ALLOWLIST,
   APPTORIA_CLIENT_VERSION,
   buildAgentEnv,
+  buildMcpServers,
   buildQueryOptions,
   ClaudeAgentRunner,
   type ClaudeAgentRunnerOptions,
   engineSchema,
+  type McpFactories,
   MISSING_API_KEY_MESSAGE,
+  toolServerNames,
 } from "./claude/claude-agent-runner.js";
 export { CLAUDE_ENGINE } from "./claude/descriptor.js";
 export {
@@ -26,6 +29,7 @@ export {
   type FakeHandlers,
   type FakeResult,
   type FakeToolCall,
+  fakeMcpCall,
   fakeToolCalls,
 } from "./fake/fake-agent-runner.js";
 export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";

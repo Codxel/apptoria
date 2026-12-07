@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { GuardDecision, ToolCall, ToolGuard } from "@apptoria/core";
 import { evaluateBash } from "./bash-rules.js";
+import { evaluateMcpCall } from "./mcp-rules.js";
 import { canonicalRoot, isInside, relativeSegments, resolvePath } from "./paths.js";
 import type { ToolPolicy } from "./policies.js";
 import { isSecretGlob, isSecretPath, splitSegments } from "./secrets.js";
@@ -100,6 +101,7 @@ function evaluate(policy: ToolPolicy, call: ToolCall): GuardDecision {
     return deny("G4", "The tool call is malformed");
   }
   const tool = call.tool;
+  if (tool.startsWith("mcp__")) return evaluateMcpCall(policy, call);
   if (!policy.tools.includes(tool)) {
     return deny("G1", `The tool ${tool} is not available to this agent`);
   }

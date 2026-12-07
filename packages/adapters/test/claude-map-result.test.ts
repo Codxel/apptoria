@@ -279,6 +279,31 @@ describe("makePreToolUseHook", () => {
     ]);
   });
 
+  it("forwards the tool server provenance of an MCP call to the guard", async () => {
+    const seen: unknown[] = [];
+    const hook = makePreToolUseHook((call) => {
+      seen.push(call);
+      return { decision: "allow" };
+    }, []);
+    await hook(
+      input({
+        tool_name: "mcp__brain__brain_search",
+        tool_input: { query: "security" },
+        mcp_server: { name: "brain", source: "sdk", built_in: true },
+      }),
+      "toolu_1",
+      options,
+    );
+    expect(seen).toEqual([
+      {
+        tool: "mcp__brain__brain_search",
+        input: { query: "security" },
+        cwd: "/work",
+        mcpServer: { name: "brain", source: "sdk" },
+      },
+    ]);
+  });
+
   it("returns the exact deny shape and records the denial", async () => {
     const denials: DeniedToolCall[] = [];
     const hook = makePreToolUseHook(

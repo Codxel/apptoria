@@ -68,6 +68,20 @@ describe("runMachine", () => {
     expect(req?.outputSchema).toMatchObject({ type: "object" });
   });
 
+  it("passes tool servers through to the engine, on retries too", async () => {
+    const toolServers = [{ name: "brain", tools: [] }];
+    const runner = new ScriptedRunner([
+      { structuredOutput: { value: "" } },
+      { structuredOutput: { value: "x" } },
+    ]);
+    const result = await runMachine(ctx(runner), call({ toolServers }));
+    expect(result.ok).toBe(true);
+    expect(runner.requests.map((r) => r.toolServers)).toEqual([toolServers, toolServers]);
+    const plain = new ScriptedRunner([{ structuredOutput: { value: "x" } }]);
+    await runMachine(ctx(plain), call());
+    expect("toolServers" in (plain.requests[0] ?? {})).toBe(false);
+  });
+
   it("caps the budget at what is left of the task and passes maxTurns", async () => {
     const runner = new ScriptedRunner([{ structuredOutput: { value: "x" } }]);
     await runMachine(ctx(runner, 0.05), call({ machine: "normalizer", step: "normalize" }));

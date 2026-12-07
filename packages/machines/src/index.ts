@@ -1,4 +1,4 @@
-export { renderBrainContext } from "./brain-context.js";
+export { type BrainContextOptions, renderBrainContext } from "./brain-context.js";
 export { builderCall, PROMPT_VERSION as BUILDER_PROMPT_VERSION } from "./builder/prompt.js";
 export { type BuilderOutput, BuilderOutputSchema } from "./builder/schema.js";
 export {

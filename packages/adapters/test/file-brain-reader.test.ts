@@ -112,6 +112,34 @@ describe("FileBrainReader", () => {
     expect(await reader.exists(roots, "factory", "brain/../../outside.md")).toBe(false);
   });
 
+  it("lists every entry of both layers with titles, status, and tags", async () => {
+    write(projectRoot, "brain/security.md", "Intro line\r\n# Shop security\r\nNo card data.\r\n");
+    const entries = await reader.entries({ factoryBrainDir, projectRoot });
+    expect(entries.map((e) => `${e.layer}:${e.path}`)).toEqual([
+      "factory:brain/README.md",
+      "factory:brain/architecture.md",
+      "factory:brain/conventions.md",
+      "factory:brain/decisions/0004-client-app-stack.md",
+      "factory:brain/decisions/notes.md",
+      "factory:brain/glossary.md",
+      "factory:brain/notes/extra.md",
+      "factory:brain/product.md",
+      "factory:brain/security.md",
+      "project:brain/security.md",
+    ]);
+    expect(entries[3]).toEqual({
+      layer: "factory",
+      path: "brain/decisions/0004-client-app-stack.md",
+      title: "0004. Client app stack",
+      status: "accepted",
+      tags: ["stack", "frontend", "backend"],
+      text: DECISION,
+    });
+    expect(entries[4]).toMatchObject({ title: "notes.md", tags: [] });
+    expect(entries[4]?.status).toBeUndefined();
+    expect(entries[9]).toMatchObject({ title: "Shop security", tags: [] });
+  });
+
   it("parses CRLF decision files", () => {
     const parsed = parseDecision(DECISION.replaceAll("\n", "\r\n"), "factory", "brain/x.md");
     expect(parsed?.tags).toEqual(["stack", "frontend", "backend"]);

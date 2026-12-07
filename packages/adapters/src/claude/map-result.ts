@@ -39,6 +39,9 @@ export function makePreToolUseHook(guard: ToolGuard, denials: DeniedToolCall[]):
       input: input.tool_input,
       cwd: input.cwd,
       ...(input.agent_id !== undefined ? { agentId: input.agent_id } : {}),
+      ...(input.mcp_server !== undefined
+        ? { mcpServer: { name: input.mcp_server.name, source: input.mcp_server.source } }
+        : {}),
     });
     if (decision.decision === "allow") return {};
     denials.push({ tool: input.tool_name, ruleId: decision.ruleId, reason: decision.reason });
