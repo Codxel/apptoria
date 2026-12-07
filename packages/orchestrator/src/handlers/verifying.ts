@@ -16,8 +16,9 @@ import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
 import { currentUnit } from "./unit.js";
 
+/** Note of the move into review round 1 after the last increment is verified. */
 export function reviewingNote(branch: string): string {
-  return `Verified. Ready for review (reviewers arrive in milestone 2). Branch ${branch}`;
+  return `Verified. Review round 1. Branch ${branch}`;
 }
 
 /** headShaBefore of the first attempt of this unit, so earlier commits do not count. */
@@ -158,10 +159,12 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
       await moveTask(ctx, "verifying", "building", `increment ${unit.id} green`);
       return "continue";
     }
-    const note = reviewingNote(ws.branch);
-    await moveTask(ctx, "verifying", "reviewing", note);
-    await ctx.d.notifier.notify({ taskId: ctx.task.id, level: "info", message: note });
-    return "park";
+    await writeRunState(runLog, ctx.ref, {
+      ...without(state, "lastCiFailure"),
+      reviewRound: 1,
+    });
+    await moveTask(ctx, "verifying", "reviewing", reviewingNote(ws.branch));
+    return "continue";
   }
 
   const max = ctx.d.config.limits.maxCiAttempts;

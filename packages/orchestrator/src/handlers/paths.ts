@@ -25,4 +25,6 @@ export const paths = {
   screenshotRecord: (n: number) => `04-review/round-${n}/screenshots/capture.json`,
   reviewer: (n: number, kind: string) => `04-review/round-${n}/${kind}`,
   review: (n: number, kind: string) => `04-review/round-${n}/${kind}/review.json`,
+  reviewerInput: (n: number, kind: string) => `04-review/round-${n}/${kind}/input.json`,
+  verdict: (n: number) => `05-approve/verdict-${n}.json`,
 };

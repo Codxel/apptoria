@@ -46,6 +46,7 @@ export {
   FACTORY_STANDARDS,
   PLAN_PROMPT_VERSION,
   planCall,
+  SUPERVISOR_BRAIN_TOOLS,
   SUPERVISOR_ROLE,
 } from "./supervisor/prompt.js";
 export {

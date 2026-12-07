@@ -201,5 +201,17 @@
         "scopeQuestions": []
       }
     }
+  ],
+  "securityReviewer": [
+    {
+      "summary": "No security issue in the health check.",
+      "findings": []
+    }
+  ],
+  "codeReviewer": [
+    {
+      "summary": "The health check follows the conventions and has a test.",
+      "findings": []
+    }
   ]
 }

@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   analysis,
   buildStep,
+  cleanReviewers,
   FABLE,
   git,
   type Harness,
@@ -80,6 +81,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
           structuredOutput: spec(2, { sensitiveAreas: ["auth"] }),
         }),
         builder: [buildStep(passingFiles(1)), buildStep(passingFiles(2))],
+        ...cleanReviewers(),
       },
     });
     mainBefore = git(h.repo, "rev-parse", "main");
@@ -95,7 +97,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
     await h.dispose();
   });
 
-  it("walks the exact state sequence and parks at reviewing", async () => {
+  it("walks the exact state sequence through review and parks at approving", async () => {
     expect(await stateSequence(h, taskId)).toEqual([
       "queued",
       "analyzing",
@@ -108,11 +110,14 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
       "building",
       "verifying",
       "reviewing",
+      "approving",
     ]);
     const record = await h.store.get(h.env.tenantId, taskId);
-    expect(record?.state).toBe("reviewing");
-    expect(record?.note).toMatch(
-      /^Verified\. Ready for review \(reviewers arrive in milestone 2\)\. Branch factory\/T-0001-add-a-greeting-helper$/,
+    expect(record?.state).toBe("approving");
+    expect(record?.note).toBe("4 reviews ready (round 1): 0 blocking, 0 findings");
+    const events = await h.store.events(h.env.tenantId, taskId);
+    expect(events.map((e) => e.note)).toContain(
+      "Verified. Review round 1. Branch factory/T-0001-add-a-greeting-helper",
     );
   });
 

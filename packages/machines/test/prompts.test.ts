@@ -14,6 +14,7 @@ import {
   REVIEWER_PROMPT_VERSION,
   renderBrainContext,
   SCOPE_PROMPT_VERSION,
+  SUPERVISOR_BRAIN_TOOLS,
 } from "../src/index.js";
 import { allowAll, analysis, analysisWithQuestion, brain, spec, task } from "./fixtures.js";
 
@@ -129,6 +130,42 @@ describe("supervisor analyze prompt", () => {
       additionalDirectories: ["/factory/brain"],
       promptVersion: ANALYZE_PROMPT_VERSION,
     });
+  });
+
+  it("points at the brain tools and passes the server only when it is given", () => {
+    const plain = analyze(1);
+    expect("toolServers" in plain).toBe(false);
+    expect(systemText(plain)).not.toContain("brain_search");
+    const server = { name: "brain", tools: [] };
+    const withTools = analyzeCall({
+      task,
+      round: 1,
+      history: [],
+      brain,
+      cwd: "/ws",
+      factoryBrainDir: "/factory/brain",
+      guard: allowAll,
+      tools: ["Read", "Glob", "Grep"],
+      toolServers: [server],
+      validate: noErrors,
+    });
+    expect(withTools.toolServers).toEqual([server]);
+    expect(systemText(withTools)).toContain(SUPERVISOR_BRAIN_TOOLS);
+    expect(withTools.additionalDirectories).toEqual(["/factory/brain"]);
+    const plan = planCall({
+      task,
+      analysis: analysis(),
+      history: [],
+      brain,
+      cwd: "/ws",
+      factoryBrainDir: "/factory/brain",
+      guard: allowAll,
+      tools: ["Read", "Glob", "Grep"],
+      toolServers: [server],
+      validate: noErrors,
+    });
+    expect(plan.toolServers).toEqual([server]);
+    expect(systemText(plan)).toContain("brain_read");
   });
 
   it("writes client-facing fields in the task language", () => {

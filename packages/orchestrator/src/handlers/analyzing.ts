@@ -13,6 +13,7 @@ import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
+  brainTools,
   type Ctx,
   ensureWorkspace,
   event,
@@ -41,8 +42,16 @@ export async function handleQueued(ctx: Ctx): Promise<Outcome> {
 }
 
 function supervisorTools(ctx: Ctx, ws: Workspace) {
-  const policy = supervisorPolicy({ readRoots: [ws.path, ctx.d.factoryBrainDir] });
-  return { guard: guardFor(policy), tools: [...policy.tools] };
+  const brain = brainTools(ctx, ws);
+  const policy = supervisorPolicy({
+    readRoots: [ws.path, ctx.d.factoryBrainDir],
+    mcpTools: brain.mcpTools,
+  });
+  return {
+    guard: guardFor(policy),
+    tools: [...policy.tools],
+    ...(brain.toolServers.length > 0 ? { toolServers: brain.toolServers } : {}),
+  };
 }
 
 /** analyzing (design 5.2): analysis rounds, then plan mode when a round has no questions. */

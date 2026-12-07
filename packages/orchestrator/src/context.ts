@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type {
   AgentRunner,
   AgentRunResult,
+  AgentToolServer,
   BrainReader,
   BrainRoots,
   CommandRunner,
@@ -15,6 +16,7 @@ import type {
   RequesterChannel,
   RunLog,
   RuntimeEnv,
+  ScreenshotCapturer,
   StepMeta,
   Task,
   TaskRef,
@@ -22,7 +24,7 @@ import type {
   TaskStore,
   Workspace,
 } from "@apptoria/core";
-import { taskBranchName } from "@apptoria/core";
+import { mcpToolName, taskBranchName } from "@apptoria/core";
 import { type MachineCall, type MachineResult, runMachine } from "@apptoria/machines";
 import { checkLimits, computeCost, writeCost } from "./budget.js";
 import { requireRunState, updateRunState, without, writeRunState } from "./run-state.js";
@@ -46,11 +48,29 @@ export type OrchestratorDeps = {
   now?: () => Date;
   /** Local file check for the workspace (node_modules). Defaults to `fs.existsSync`. */
   pathExists?: (path: string) => boolean;
+  /**
+   * Builds the brain tool server for one workspace (`createBrainToolServer` from
+   * `@apptoria/brain-mcp`, wired by the caller). Without it, agents get no brain tools and read
+   * the brain as files only.
+   */
+  brainTools?: (input: { reader: BrainReader; roots: BrainRoots }) => AgentToolServer;
+  /** UI screenshots for the ui and ux reviewers. Defaults to one that always skips. */
+  screenshots?: ScreenshotCapturer;
 };
 
-export type Resolved = Omit<OrchestratorDeps, "now" | "pathExists"> & {
+/** The capturer used when none is given: every capture is skipped as not configured. */
+export const NOT_CONFIGURED_CAPTURER: ScreenshotCapturer = {
+  capture: async () => ({
+    status: "skipped",
+    code: "not_configured",
+    reason: "no screenshot capturer is configured",
+  }),
+};
+
+export type Resolved = Omit<OrchestratorDeps, "now" | "pathExists" | "screenshots"> & {
   now: () => Date;
   pathExists: (path: string) => boolean;
+  screenshots: ScreenshotCapturer;
   factoryBrainDir: string;
   /** Model ids, fallback model ids, and provider names from the config: forbidden in client artifacts. */
   internalTerms: string[];
@@ -74,6 +94,7 @@ export function resolveDeps(deps: OrchestratorDeps): Resolved {
     ...deps,
     now: deps.now ?? (() => new Date()),
     pathExists: deps.pathExists ?? existsSync,
+    screenshots: deps.screenshots ?? NOT_CONFIGURED_CAPTURER,
     factoryBrainDir,
     internalTerms: [...internalTerms],
   };
@@ -129,6 +150,23 @@ export async function ensureWorkspace(ctx: Ctx): Promise<{ project: Project; ws:
 
 export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
   return { factoryBrainDir: ctx.d.factoryBrainDir, projectRoot: ws.path };
+}
+
+/**
+ * The brain tool server for this workspace and the full names of its tools, for the agent run
+ * and the guard's `mcpTools` (milestone 2 design 6.2). Empty when no server is wired.
+ */
+export function brainTools(
+  ctx: Ctx,
+  ws: Workspace,
+): { toolServers: AgentToolServer[]; mcpTools: string[] } {
+  const make = ctx.d.brainTools;
+  if (!make) return { toolServers: [], mcpTools: [] };
+  const server = make({ reader: ctx.d.brain, roots: brainRoots(ctx, ws) });
+  return {
+    toolServers: [server],
+    mcpTools: server.tools.map((t) => mcpToolName(server.name, t.name)),
+  };
 }
 
 /**

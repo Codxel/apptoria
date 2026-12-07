@@ -4,11 +4,12 @@ import { handleAnalyzing, handleQueued } from "./handlers/analyzing.js";
 import { handleAwaitingAnswers } from "./handlers/awaiting-answers.js";
 import { handleBuilding } from "./handlers/building.js";
 import { handlePlanReady, handlePlanReview } from "./handlers/plan.js";
+import { handleReviewing } from "./handlers/reviewing.js";
 import type { Handler } from "./handlers/types.js";
 import { handleVerifying } from "./handlers/verifying.js";
 import { leakNote } from "./publish.js";
 
-/** States the milestone 1 driver acts on. Every other state parks the loop. */
+/** States the driver acts on. Every other state parks the loop. */
 export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   queued: handleQueued,
   analyzing: handleAnalyzing,
@@ -17,6 +18,7 @@ export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   plan_review: handlePlanReview,
   building: handleBuilding,
   verifying: handleVerifying,
+  reviewing: handleReviewing,
 };
 
 /** Another process holds the task lock. */
@@ -53,7 +55,7 @@ export async function withTaskLock<T>(
 
 /**
  * The loop: read the state from the store, dispatch to its handler, repeat until a handler parks
- * (waiting on a human, blocked, or at `reviewing`) or the state has no handler.
+ * (waiting on a human or blocked) or the state has no handler.
  */
 export async function drive(d: Resolved, ref: TaskRef): Promise<TaskRecord> {
   return withTaskLock(d, ref, async (ctx) => {

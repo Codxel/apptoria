@@ -228,7 +228,18 @@ export class FakeAgentRunner implements AgentEngine, EngineCatalog {
   }
 }
 
-const SCRIPT_KEYS = ["normalizer", "supervisor:analyze", "supervisor:plan", "builder"];
+const SCRIPT_KEYS = [
+  "normalizer",
+  "supervisor:analyze",
+  "supervisor:plan",
+  "builder",
+  "securityReviewer",
+  "uxReviewer",
+  "uiReviewer",
+  "codeReviewer",
+  "approver",
+  "supervisor:scope",
+];
 
 type BuilderStep = { files: Record<string, string>; commit?: string; output?: unknown };
 

@@ -11,6 +11,7 @@ import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
+  brainTools,
   type Ctx,
   ensureWorkspace,
   event,
@@ -138,9 +139,14 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   for (const problem of plan.problems)
     await event(ctx, { type: "notice", step: "build", note: problem });
 
+  const brain = brainTools(ctx, ws);
   let policy: ToolPolicy;
   try {
-    policy = builderPolicy({ worktree: ws.path, extraAllow: plan.extraAllow });
+    policy = builderPolicy({
+      worktree: ws.path,
+      extraAllow: plan.extraAllow,
+      mcpTools: brain.mcpTools,
+    });
   } catch (error) {
     await block(ctx, "building", `brain/factory.json: ${(error as Error).message}`);
     return "park";
@@ -195,6 +201,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     cwd: ws.path,
     guard: guardFor(policy),
     tools: [...policy.tools],
+    ...(brain.toolServers.length > 0 ? { toolServers: brain.toolServers } : {}),
     env: { ...BUILDER_GIT_ENV },
   });
   const { result, denials } = await runStep(ctx, call, {

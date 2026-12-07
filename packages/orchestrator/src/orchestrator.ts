@@ -16,7 +16,7 @@ import { requireRunState, without, writeRunState } from "./run-state.js";
 
 export type Orchestrator = {
   createTask(input: CreateTaskInput): Promise<TaskRecord>;
-  /** Drives the task until it parks (waiting on a human), is blocked, reaches `reviewing`, or ends. */
+  /** Drives the task until it parks (waiting on a human), is blocked, or reaches a state with no handler. */
   run(tenantId: string, taskId: string): Promise<TaskRecord>;
   /** `awaiting_answers -> analyzing`. Does not continue the run; call `run` for that. */
   submitAnswers(
@@ -26,7 +26,10 @@ export type Orchestrator = {
     unanswered: string[],
   ): Promise<void>;
   decidePlan(tenantId: string, taskId: string, decision: PlanDecision): Promise<void>;
-  /** `blocked -> building` (approved plan, blocked while building) or `blocked -> analyzing`. */
+  /**
+   * `blocked -> building` (approved plan, blocked while building), `blocked -> reviewing`
+   * (blocked while reviewing or approving), or `blocked -> analyzing`.
+   */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
   cancel(tenantId: string, taskId: string, by: string): Promise<void>;
 };
@@ -71,6 +74,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             attempt: nextCycleAttempt(state.attempt, d.config.limits.maxCiAttempts),
           });
           await moveTask(ctx, "blocked", "building", "unblocked by the Operator");
+          return;
+        }
+        if (state.blockedFrom === "reviewing" || state.blockedFrom === "approving") {
+          // A failed reviewer, approver, or budget (design 8.5): retry the review round, which
+          // reuses every valid artifact. Instructions go to the next builder run only.
+          await writeRunState(d.runLog, ctx.ref, {
+            ...base,
+            ...(text !== undefined ? { operatorInstructions: text } : {}),
+          });
+          await moveTask(ctx, "blocked", "reviewing", "unblocked by the Operator");
           return;
         }
         await writeRunState(d.runLog, ctx.ref, {

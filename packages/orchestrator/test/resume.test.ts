@@ -5,6 +5,7 @@ import { TaskLockedError } from "../src/index.js";
 import {
   analysis,
   buildStep,
+  cleanReviewers,
   type Harness,
   makeHarness,
   normalized,
@@ -42,6 +43,7 @@ function handlers(): FakeHandlers {
     }),
     "supervisor:plan": () => ({ structuredOutput: spec(1) }),
     builder: buildStep(passingFiles(1)),
+    ...cleanReviewers(),
   };
 }
 
@@ -89,8 +91,9 @@ describe("resume", { timeout: 120_000 }, () => {
       decidedBy: "operator",
       role: "operator",
     });
-    expect((await third.orchestrator.run(third.env.tenantId, id)).state).toBe("reviewing");
-    expect(steps(third)).toEqual(["builder"]);
+    expect((await third.orchestrator.run(third.env.tenantId, id)).state).toBe("approving");
+    expect(steps(third)[0]).toBe("builder");
+    expect(steps(third).slice(1).sort()).toEqual(["codeReviewer", "securityReviewer"]);
   });
 
   it("resumes after a crash between analysis.json and the transition", async () => {

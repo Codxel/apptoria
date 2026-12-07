@@ -17,6 +17,7 @@ import {
   analysis,
   builderOutput,
   buildStep,
+  cleanReviewers,
   failingFiles,
   fixFile,
   git,
@@ -111,7 +112,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
       handlers: simpleHandlers([buildStep(failingFiles(1)), buildStep(fixFile(1))]),
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("reviewing");
+    expect(record.state).toBe("approving");
     expect(await stateSequence(h, id)).toEqual([
       "queued",
       "analyzing",
@@ -121,6 +122,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
       "building",
       "verifying",
       "reviewing",
+      "approving",
     ]);
     const events = await h.store.events(h.env.tenantId, id);
     expect(events.map((e) => e.note)).toContain("CI failed, attempt 1");
@@ -146,7 +148,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     expect(commit?.status).toBe("failed");
     expect(commit?.reason).toContain("No commit since this increment started");
     expect(commit?.reason).toContain("not clean");
-    expect(record.state).toBe("reviewing");
+    expect(record.state).toBe("approving");
   });
 
   it("blocks when a point has no source twice", async () => {
@@ -209,6 +211,64 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     expect(after.lastFailure?.costUsd).toBeCloseTo(0.02);
   });
 
+  it("stops on a refused tool after one run and probes once after a plain unblock (test 10, reviewing)", async () => {
+    const refusedRun = () => ({
+      outcome: "invalid_output" as const,
+      cause: "tool_refused" as const,
+      structuredOutput: undefined,
+      errors: ["the result has no structured output"],
+      deniedToolCalls: [
+        {
+          tool: "StructuredOutput",
+          ruleId: ENGINE_PERMISSION_RULE,
+          reason: "the engine's permission mode refused this tool",
+        },
+      ],
+    });
+    h = await makeHarness({
+      handlers: { ...simpleHandlers(buildStep(passingFiles(1))), securityReviewer: refusedRun },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    const security = () => h?.runner.requests.filter((r) => r.machine === "securityReviewer") ?? [];
+    const code = () => h?.runner.requests.filter((r) => r.machine === "codeReviewer") ?? [];
+    expect(security()).toHaveLength(1);
+    expect(record.state).toBe("blocked");
+    expect(record.note).toContain(
+      "Review step failed: securityReviewer (invalid_output, cause tool_refused)",
+    );
+    expect(record.note).toContain("Denied tool calls: StructuredOutput x1 (engine_permission).");
+    expect(record.note).toContain(failureHint("tool_refused"));
+    expect(record.note).not.toContain("Same failure");
+    type Run = {
+      blockedFrom?: string;
+      lastFailure?: { count: number; cause: string; step: string; machine: string };
+    };
+    const first = (await readJson(h, id, "run.json")) as Run;
+    expect(first.blockedFrom).toBe("reviewing");
+    expect(first.lastFailure).toMatchObject({
+      count: 1,
+      cause: "tool_refused",
+      step: "review",
+      machine: "securityReviewer",
+    });
+    const meta = StepMetaSchema.parse(
+      await readJson(h, id, "04-review/round-1/security/meta.json"),
+    );
+    expect(meta.cause).toBe("tool_refused");
+    expect(await readJson(h, id, "04-review/round-1/security/review.json")).toBeUndefined();
+    expect(await readJson(h, id, "04-review/round-1/code/review.json")).toBeDefined();
+
+    await h.orchestrator.unblock(h.env.tenantId, id);
+    expect((await h.store.get(h.env.tenantId, id))?.state).toBe("reviewing");
+    const second = await h.orchestrator.run(h.env.tenantId, id);
+    expect(security()).toHaveLength(2);
+    expect(code()).toHaveLength(1);
+    expect(second.state).toBe("blocked");
+    expect(second.note).toContain("Same failure 2 times ($0.02 spent on it).");
+    const after = (await readJson(h, id, "run.json")) as Run;
+    expect(after.lastFailure?.count).toBe(2);
+  });
+
   it("retries an unknown error once, then probes once after the unblock and clears lastFailure on success", async () => {
     const boom = () => ({
       outcome: "error" as const,
@@ -230,6 +290,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
         ],
         "supervisor:plan": () => ({ structuredOutput: spec(1) }),
         builder: buildStep(passingFiles(1)),
+        ...cleanReviewers(),
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
@@ -248,7 +309,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     await h.orchestrator.unblock(h.env.tenantId, id);
     const third = await h.orchestrator.run(h.env.tenantId, id);
     expect(analyze()).toHaveLength(4);
-    expect(third.state).toBe("reviewing");
+    expect(third.state).toBe("approving");
     const run = (await readJson(h, id, "run.json")) as { lastFailure?: unknown };
     expect(run.lastFailure).toBeUndefined();
   });
@@ -333,7 +394,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     });
     const mainBefore = git(h.repo, "rev-parse", "main");
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("reviewing");
+    expect(record.state).toBe("approving");
     const meta = StepMetaSchema.parse(await readJson(h, id, "02-build/I1-a1/meta.json"));
     expect(meta.deniedToolCalls).toBe(2);
     const events = ((await h.runLog.readText(ref(h, id), "events.jsonl")) ?? "")
@@ -381,7 +442,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     await h.orchestrator.unblock(h.env.tenantId, id, "Use en-US everywhere.");
     expect((await h.store.get(h.env.tenantId, id))?.state).toBe("building");
     const final = await h.orchestrator.run(h.env.tenantId, id);
-    expect(final.state).toBe("reviewing");
+    expect(final.state).toBe("approving");
     const builder = h.runner.requests.filter((r) => r.machine === "builder");
     expect(builder).toHaveLength(2);
     expect(builder[1]?.prompt).toContain("Use en-US everywhere.");
