@@ -1,0 +1,16 @@
+{
+  "description": "A CI workflow.",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "status": "added",
+      "additions": 4,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H4"]
+  }
+}

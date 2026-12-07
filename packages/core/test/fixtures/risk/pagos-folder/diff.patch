@@ -1,0 +1,7 @@
+diff --git a/src/pagos/resumen.ts b/src/pagos/resumen.ts
+new file mode 100644
+index 0000000..6163e1a
+--- /dev/null
++++ b/src/pagos/resumen.ts
+@@ -0,0 +1 @@
++export const total = 0;

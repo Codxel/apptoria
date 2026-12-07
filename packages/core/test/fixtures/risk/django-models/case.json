@@ -1,0 +1,16 @@
+{
+  "description": "Django models.",
+  "files": [
+    {
+      "path": "app/notes/models.py",
+      "status": "added",
+      "additions": 4,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H1"]
+  }
+}

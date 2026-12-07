@@ -1,0 +1,16 @@
+{
+  "description": "The product's factory settings.",
+  "files": [
+    {
+      "path": "brain/factory.json",
+      "status": "added",
+      "additions": 5,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H5"]
+  }
+}

@@ -1,0 +1,10 @@
+diff --git a/src/components/Welcome.tsx b/src/components/Welcome.tsx
+index 2f040be..10954d2 100644
+--- a/src/components/Welcome.tsx
++++ b/src/components/Welcome.tsx
+@@ -1,3 +1,5 @@
++const query = "select title from notes where id = 1";
++
+ export function Welcome() {
+   return (
+     <section className="welcome">

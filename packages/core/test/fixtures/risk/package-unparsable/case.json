@@ -1,0 +1,23 @@
+{
+  "description": "A package.json that is not valid JSON.",
+  "files": [
+    {
+      "path": "package.json",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "binary": false
+    }
+  ],
+  "manifests": [
+    {
+      "path": "package.json",
+      "before": "{\n  \"name\": \"notes\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"vite build\",\n    \"test\": \"vitest run\"\n  },\n  \"dependencies\": {\n    \"react\": \"^19.0.0\"\n  },\n  \"devDependencies\": {\n    \"vite\": \"^7.0.0\"\n  }\n}\n",
+      "after": "{\n  \"name\": \"notes\",\n  \"version\": \"1.0.0\",\n  \"private\": true,,\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"vite build\",\n    \"test\": \"vitest run\"\n  },\n  \"dependencies\": {\n    \"react\": \"^19.0.0\"\n  },\n  \"devDependencies\": {\n    \"vite\": \"^7.0.0\"\n  }\n}\n"
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H8"]
+  }
+}

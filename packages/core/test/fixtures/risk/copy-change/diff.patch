@@ -1,0 +1,13 @@
+diff --git a/src/components/Welcome.tsx b/src/components/Welcome.tsx
+index 2f040be..fb7a888 100644
+--- a/src/components/Welcome.tsx
++++ b/src/components/Welcome.tsx
+@@ -2,7 +2,7 @@ export function Welcome() {
+   return (
+     <section className="welcome">
+       <h1>Welcome to Notes</h1>
+-      <p>Write down what matters.</p>
++      <p>Write down what matters today.</p>
+     </section>
+   );
+ }

@@ -1,0 +1,8 @@
+{
+  "description": "No files changed.",
+  "files": [],
+  "expect": {
+    "level": "high",
+    "rules": ["F1"]
+  }
+}

@@ -1,0 +1,7 @@
+diff --git a/.husky/pre-commit b/.husky/pre-commit
+new file mode 100644
+index 0000000..72c4429
+--- /dev/null
++++ b/.husky/pre-commit
+@@ -0,0 +1 @@
++npm test

@@ -1,0 +1,16 @@
+{
+  "description": "A translation file.",
+  "files": [
+    {
+      "path": "src/locales/es.json",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

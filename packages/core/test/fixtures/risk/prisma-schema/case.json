@@ -1,0 +1,16 @@
+{
+  "description": "A Prisma schema.",
+  "files": [
+    {
+      "path": "prisma/schema.prisma",
+      "status": "added",
+      "additions": 4,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H1"]
+  }
+}

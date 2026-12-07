@@ -1,0 +1,14 @@
+diff --git a/package.json b/package.json
+index 57d417e..f2ca0f7 100644
+--- a/package.json
++++ b/package.json
+@@ -5,7 +5,8 @@
+   "scripts": {
+     "dev": "vite",
+     "build": "vite build",
+-    "test": "vitest run"
++    "test": "vitest run",
++    "postinstall": "node setup.js"
+   },
+   "dependencies": {
+     "react": "^19.0.0"

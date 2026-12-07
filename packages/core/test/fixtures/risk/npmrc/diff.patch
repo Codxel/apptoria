@@ -1,0 +1,7 @@
+diff --git a/.npmrc b/.npmrc
+new file mode 100644
+index 0000000..214c29d
+--- /dev/null
++++ b/.npmrc
+@@ -0,0 +1 @@
++registry=https://registry.npmjs.org/

@@ -1,0 +1,9 @@
+diff --git a/src/locales/es.json b/src/locales/es.json
+new file mode 100644
+index 0000000..46eef1c
+--- /dev/null
++++ b/src/locales/es.json
+@@ -0,0 +1,3 @@
++{
++  "welcome": "Bienvenido a Notes"
++}

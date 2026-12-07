@@ -1,0 +1,16 @@
+{
+  "description": "An OpenAPI description.",
+  "files": [
+    {
+      "path": "openapi.yaml",
+      "status": "added",
+      "additions": 4,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M4"]
+  }
+}

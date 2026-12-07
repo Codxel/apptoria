@@ -1,0 +1,16 @@
+{
+  "description": "Design tokens.",
+  "files": [
+    {
+      "path": "styles/tokens.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

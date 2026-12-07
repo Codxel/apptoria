@@ -1,0 +1,10 @@
+diff --git a/openapi.yaml b/openapi.yaml
+new file mode 100644
+index 0000000..615bc67
+--- /dev/null
++++ b/openapi.yaml
+@@ -0,0 +1,4 @@
++openapi: 3.1.0
++info:
++  title: Notes
++  version: 1.0.0

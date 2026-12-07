@@ -1,0 +1,9 @@
+diff --git a/public/icon.svg b/public/icon.svg
+new file mode 100644
+index 0000000..e9344d8
+--- /dev/null
++++ b/public/icon.svg
+@@ -0,0 +1,3 @@
++<svg xmlns="http://www.w3.org/2000/svg">
++  <script>alert(1)</script>
++</svg>

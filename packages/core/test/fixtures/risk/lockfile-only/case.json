@@ -1,0 +1,16 @@
+{
+  "description": "Only the lock file.",
+  "files": [
+    {
+      "path": "pnpm-lock.yaml",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M3"]
+  }
+}

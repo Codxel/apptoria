@@ -22,6 +22,7 @@ export * from "./review.js";
 export * from "./review-bundle.js";
 export * from "./risk.js";
 export * from "./risk-gate.js";
+export * from "./risk-rules.js";
 export * from "./runner.js";
 export * from "./scope.js";
 export * from "./sensitive-paths.js";

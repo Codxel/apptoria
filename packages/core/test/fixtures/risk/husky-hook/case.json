@@ -1,0 +1,16 @@
+{
+  "description": "A git hook.",
+  "files": [
+    {
+      "path": ".husky/pre-commit",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H4"]
+  }
+}

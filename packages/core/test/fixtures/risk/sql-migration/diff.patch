@@ -1,0 +1,7 @@
+diff --git a/migrations/0001_notes.sql b/migrations/0001_notes.sql
+new file mode 100644
+index 0000000..948ebe3
+--- /dev/null
++++ b/migrations/0001_notes.sql
+@@ -0,0 +1 @@
++CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT);

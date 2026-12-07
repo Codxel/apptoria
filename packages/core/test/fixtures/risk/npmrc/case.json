@@ -1,0 +1,16 @@
+{
+  "description": "A registry setting.",
+  "files": [
+    {
+      "path": ".npmrc",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H4"]
+  }
+}

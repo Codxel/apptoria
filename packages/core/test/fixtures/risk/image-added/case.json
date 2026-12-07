@@ -1,0 +1,16 @@
+{
+  "description": "A new image.",
+  "files": [
+    {
+      "path": "public/logo.png",
+      "status": "added",
+      "additions": 0,
+      "deletions": 0,
+      "binary": true
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

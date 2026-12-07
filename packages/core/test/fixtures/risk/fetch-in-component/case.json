@@ -1,0 +1,16 @@
+{
+  "description": "A network call in a component.",
+  "files": [
+    {
+      "path": "src/components/Welcome.tsx",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M6"]
+  }
+}

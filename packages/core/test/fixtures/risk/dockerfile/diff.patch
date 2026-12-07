@@ -1,0 +1,7 @@
+diff --git a/Dockerfile b/Dockerfile
+new file mode 100644
+index 0000000..e03838f
+--- /dev/null
++++ b/Dockerfile
+@@ -0,0 +1 @@
++FROM node:22

@@ -1,0 +1,16 @@
+{
+  "description": "One stylesheet.",
+  "files": [
+    {
+      "path": "src/app.css",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "A backend helper.",
+  "files": [
+    {
+      "path": "src/lib/dates.ts",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M5"]
+  }
+}

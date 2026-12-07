@@ -1,0 +1,16 @@
+{
+  "description": "A file under pagos/.",
+  "files": [
+    {
+      "path": "src/pagos/resumen.ts",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H3"]
+  }
+}

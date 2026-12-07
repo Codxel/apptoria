@@ -1,0 +1,23 @@
+{
+  "description": "A new component and its test.",
+  "files": [
+    {
+      "path": "src/components/Badge.test.tsx",
+      "status": "added",
+      "additions": 5,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/components/Badge.tsx",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

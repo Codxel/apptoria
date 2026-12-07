@@ -1,0 +1,9 @@
+diff --git a/src/components/InvoicePdf.tsx b/src/components/InvoicePdf.tsx
+new file mode 100644
+index 0000000..cb662cf
+--- /dev/null
++++ b/src/components/InvoicePdf.tsx
+@@ -0,0 +1,3 @@
++export function InvoicePdf() {
++  return <div>Invoice</div>;
++}

@@ -1,0 +1,17 @@
+{
+  "description": "A file the product lists as critical.",
+  "files": [
+    {
+      "path": "src/pricing/plans.ts",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "criticalGlobs": ["src/pricing/**"],
+  "expect": {
+    "level": "high",
+    "rules": ["H7"]
+  }
+}

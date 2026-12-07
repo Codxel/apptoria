@@ -1,0 +1,16 @@
+{
+  "description": "A file under drizzle/.",
+  "files": [
+    {
+      "path": "drizzle/0001_notes.ts",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H1"]
+  }
+}

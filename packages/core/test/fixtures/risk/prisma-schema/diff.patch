@@ -1,0 +1,10 @@
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+new file mode 100644
+index 0000000..d7d716a
+--- /dev/null
++++ b/prisma/schema.prisma
+@@ -0,0 +1,4 @@
++model Note {
++  id    Int    @id
++  title String
++}

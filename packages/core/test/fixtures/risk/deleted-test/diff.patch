@@ -1,0 +1,11 @@
+diff --git a/src/components/Welcome.test.tsx b/src/components/Welcome.test.tsx
+deleted file mode 100644
+index 752609b..0000000
+--- a/src/components/Welcome.test.tsx
++++ /dev/null
+@@ -1,5 +0,0 @@
+-import { Welcome } from "./Welcome";
+-
+-it("renders", () => {
+-  expect(Welcome).toBeDefined();
+-});

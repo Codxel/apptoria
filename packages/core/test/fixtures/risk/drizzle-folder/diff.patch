@@ -1,0 +1,7 @@
+diff --git a/drizzle/0001_notes.ts b/drizzle/0001_notes.ts
+new file mode 100644
+index 0000000..f6242af
+--- /dev/null
++++ b/drizzle/0001_notes.ts
+@@ -0,0 +1 @@
++export const up = () => {};

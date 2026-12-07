@@ -1,0 +1,16 @@
+{
+  "description": "An invoice component.",
+  "files": [
+    {
+      "path": "src/components/InvoicePdf.tsx",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H3"]
+  }
+}

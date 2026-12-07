@@ -29,6 +29,13 @@ export {
   ReviewerOutputSchema,
 } from "./reviewers/schema.js";
 export { validateReview } from "./reviewers/validate.js";
+export {
+  type ClippedPatch,
+  clipPatch,
+  type PatchSection,
+  patchSections,
+  splitPatch,
+} from "./risk/patch.js";
 export { type RiskClassifierOutput, RiskClassifierOutputSchema } from "./risk/schema.js";
 export {
   formatZodIssues,
