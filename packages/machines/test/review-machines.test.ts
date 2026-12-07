@@ -17,6 +17,7 @@ import {
   normalizerCall,
   REVIEWER_PROMPT_VERSION,
   reviewerCall,
+  riskClassifierCall,
   SCOPE_PROMPT_VERSION,
   scopeCall,
   validateReview,
@@ -666,6 +667,18 @@ describe("WIRE_SCHEMAS", () => {
         cwd: "/ws",
         guard: allowAll,
         toolServers: [],
+      }),
+      riskClassifierCall({
+        task,
+        spec,
+        round: 1,
+        files: [],
+        patch: "",
+        maxPatchChars: 1000,
+        criticalGlobs: [],
+        brain,
+        cwd: "/ws",
+        guard: allowAll,
       }),
     ];
     for (const call of calls) expect(values.has(call.wireSchema)).toBe(true);

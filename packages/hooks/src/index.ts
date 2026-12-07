@@ -28,6 +28,7 @@ export {
   noToolsPolicy,
   type PolicyKind,
   reviewerPolicy,
+  riskClassifierPolicy,
   supervisorPolicy,
   type ToolPolicy,
 } from "./policies.js";

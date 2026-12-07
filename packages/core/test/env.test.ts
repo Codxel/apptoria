@@ -21,6 +21,7 @@ describe("loadRuntimeEnv", () => {
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
+      autoMergeOff: false,
       browsersDir: join(data, "browsers"),
       runnerDir: join(data, "runner"),
       backupsDir: join(data, "backups"),
@@ -57,6 +58,7 @@ describe("loadRuntimeEnv", () => {
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
+      autoMergeOff: false,
       browsersDir: join(data, "browsers"),
       runnerDir: join(data, "runner"),
       backupsDir: join(data, "backups"),
@@ -124,5 +126,13 @@ describe("loadRuntimeEnv", () => {
 
   it("ignores blank values", () => {
     expect(loadRuntimeEnv({ APPTORIA_TENANT_ID: "  " }, "/h", ROOT).tenantId).toBe("local");
+  });
+
+  it("turns automatic merge off with APPTORIA_AUTO_MERGE 0, off, or false only (K6)", () => {
+    const off = (value: string) =>
+      loadRuntimeEnv({ APPTORIA_AUTO_MERGE: value }, "/h", ROOT).autoMergeOff;
+    expect(loadRuntimeEnv({}, "/h", ROOT).autoMergeOff).toBe(false);
+    for (const value of ["0", "off", "false", "OFF", " False "]) expect(off(value)).toBe(true);
+    for (const value of ["1", "on", "true", "", "no"]) expect(off(value)).toBe(false);
   });
 });

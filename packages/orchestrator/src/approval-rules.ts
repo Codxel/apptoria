@@ -1,19 +1,15 @@
-import type {
-  ApprovalReason,
-  Spec,
-  SupervisorAnalyzeOutput,
-  SupervisorPlanOutput,
-  Task,
+import {
+  type ApprovalReason,
+  SENSITIVE_PATH_PATTERNS,
+  type SensitiveArea,
+  type Spec,
+  type SupervisorAnalyzeOutput,
+  type SupervisorPlanOutput,
+  type Task,
 } from "@apptoria/core";
 
-type Sensitive = "data_model" | "auth" | "payments";
-
-/** Code patterns on `affectedFiles`. They can only add reasons, never remove one. */
-export const SENSITIVE_PATH_PATTERNS: Record<Sensitive, RegExp[]> = {
-  data_model: [/(^|\/)(migrations?|prisma|drizzle)\//i, /schema\.(prisma|sql)$/i, /\.sql$/i],
-  auth: [/(auth|login|session|password|oauth|jwt)/i],
-  payments: [/(payment|billing|invoice|stripe|checkout)/i],
-};
+/** Moved to core (milestone 4 design 5.1); re-exported for existing importers. */
+export { SENSITIVE_PATH_PATTERNS };
 
 const ORDER: ApprovalReason[] = [
   "new_project",
@@ -48,7 +44,7 @@ export function planApprovalReasons(
   for (const file of spec.affectedFiles) {
     const normalized = file.replaceAll("\\", "/");
     for (const [area, patterns] of Object.entries(SENSITIVE_PATH_PATTERNS) as [
-      Sensitive,
+      SensitiveArea,
       RegExp[],
     ][]) {
       if (patterns.some((p) => p.test(normalized))) reasons.add(area);

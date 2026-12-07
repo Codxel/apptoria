@@ -23,6 +23,7 @@ import {
   engineOverride,
   ResumableScriptRunner,
 } from "../src/compose.js";
+import { nextStepHints } from "../src/hints.js";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 import { renderStatus } from "../src/status.js";
@@ -174,7 +175,17 @@ describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
       /supervisor +anthropic\/claude-fable-5-2 \(fallback anthropic\/claude-opus-5-5\) {2}max \$3/,
     );
     expect(text).toMatch(/builder +anthropic\/claude-opus-5-5 {2}max \$1/);
+    expect(text).toMatch(/riskClassifier +anthropic\/claude-opus-5-5 {2}max \$1/);
+    expect(text).toContain(
+      "risk: autoMerge true, installHook true, skipModelWhenRulesHigh true, maxPatchChars 100000, mediumLines 400, mediumFiles 15",
+    );
     expect(text).not.toContain("Engine problem");
+
+    const off = capture({ ...setup(), APPTORIA_AUTO_MERGE: "off" });
+    expect(await run(["config"], off.io)).toBe(0);
+    expect(off.out.join("\n")).toContain(
+      "risk: autoMerge true (off in this session: APPTORIA_AUTO_MERGE), installHook true",
+    );
   });
 
   it("status and config report engine problems without failing", async () => {
@@ -235,6 +246,69 @@ describe("renderStatus", () => {
         "blocked (1)",
         "  T-0002  demo  Second  [budget exhausted]",
       ].join("\n"),
+    );
+  });
+
+  it("marks human_review with its risk and lists risk as waiting only for a manual task", () => {
+    const base: Omit<Task, "id" | "title"> = {
+      tenantId: "local",
+      projectId: "demo",
+      source: "manual",
+      kind: "feature",
+      description: "",
+      attachments: [],
+      priority: "normal",
+      requestedBy: "operator",
+      budgetUsd: 10,
+      previews: { mode: "off" },
+      language: "en",
+      createdAt: "2026-12-06T00:00:00.000Z",
+    };
+    const at = base.createdAt;
+    const records = [
+      { task: { ...base, id: "T-0001", title: "High" }, state: "human_review", updatedAt: at },
+      { task: { ...base, id: "T-0002", title: "Medium" }, state: "human_review", updatedAt: at },
+      { task: { ...base, id: "T-0003", title: "Moved" }, state: "human_review", updatedAt: at },
+      {
+        task: { ...base, id: "T-0004", title: "Old" },
+        state: "risk",
+        dispatch: "manual",
+        updatedAt: at,
+      },
+      {
+        task: { ...base, id: "T-0005", title: "Runner" },
+        state: "risk",
+        dispatch: "runner",
+        updatedAt: at,
+      },
+    ] as const;
+    const details = new Map([
+      ["T-0001", { risk: { level: "high" as const, blockers: ["risk_high" as const] } }],
+      ["T-0002", { risk: { level: "medium" as const, blockers: ["risk_medium" as const] } }],
+      ["T-0003", { risk: { level: "low" as const, blockers: ["base_moved" as const] } }],
+    ]);
+    const board = { leases: [], now: new Date(at) };
+    const text = renderStatus([...records], details, "factory", board, (r) =>
+      nextStepHints(r, "factory"),
+    );
+    expect(text).toContain("  T-0005  demo  Runner  [queued for the runner]");
+    expect(text).toContain("Waiting for you (4)");
+    expect(text).toContain("  T-0001  human_review  [risk high]  Run: factory review T-0001");
+    expect(text).toContain("  T-0002  human_review  [risk medium]  Run: factory review T-0002");
+    expect(text).toContain(
+      "  T-0003  human_review  [risk low: the default branch moved since this change started]  Run: factory review T-0003",
+    );
+    expect(text).toContain("  T-0004  risk  Run: factory review T-0004");
+    expect(text).not.toContain("  T-0005  risk");
+
+    expect(nextStepHints({ ...records[3] }, "factory")).toEqual([
+      "Run: factory review T-0004  (the change, its reviews, and the verdicts)",
+      'Then: factory approve T-0004 to merge it into the default branch, or factory reject T-0004 --comments "<what to change>"',
+      "Or: factory resume T-0004 to classify it and let a low-risk change merge on its own",
+    ]);
+    expect(nextStepHints({ ...records[4] }, "factory")).toEqual([]);
+    expect(nextStepHints({ ...records[0] }, "factory", "high")[0]).toBe(
+      "Run: factory review T-0001  (risk high: the change, its reviews, and the verdicts)",
     );
   });
 });
@@ -346,14 +420,14 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toContain("Run: factory resume T-0001");
   });
 
-  it("resumes on a terminal, takes the suggested answer, and ends at risk", async () => {
+  it("resumes on a terminal, takes the suggested answer, and ends at human_review", async () => {
     const c = io({ tty: true, input: "\n\n" });
     const code = await run(["resume", "T-0001"], c.io);
     expect(c.err).toEqual([]);
     expect(c.text()).toContain("What should the health check return?");
     expect(c.text()).toContain("approved automatically");
     expect(c.text()).toContain(
-      "T-0001 is risk: Approved in round 1. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-0001-add-a-health-endpoint",
+      "T-0001 is human_review: Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. Waiting for your review. Branch factory/T-0001-add-a-health-endpoint",
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
@@ -365,13 +439,18 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     const c = io();
     expect(await run(["status", "T-0001"], c.io)).toBe(0);
     const text = c.text();
-    expect(text).toContain("State: risk: Approved in round 1.");
+    expect(text).toContain("State: human_review: Risk medium: ");
     expect(text).toContain("Review round: 1");
     expect(text).toContain("Reviews:\n  security: completed, no findings");
     expect(text).toMatch(/ {2}ux: skipped \([^)]+\), no findings/);
     expect(text).toContain("  code: completed, no findings");
     expect(text).toContain("Last verdict: round 1, approve by rule");
     expect(text).not.toContain("Backlog notes");
+    expect(text).toContain("Risk: medium (rules medium, model low)");
+    expect(text).toContain("Risk gate: action_required: the change is medium risk");
+    expect(text).toContain(
+      "Run: factory review T-0001  (risk medium: the change, its reviews, and the verdicts)",
+    );
   });
 
   it("runs a whole task in one call when the terminal answers", async () => {
@@ -382,7 +461,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     );
     expect(c.err).toEqual([]);
     expect(code).toBe(0);
-    expect(c.text()).toContain("T-0002 is risk: Approved in round 1.");
+    expect(c.text()).toContain("T-0002 is human_review: Risk medium: ");
   });
 
   it("shows cost and branch in status", async () => {
@@ -391,7 +470,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toMatch(
       /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$10\.00 {2}factory\/T-0001-add-a-health-endpoint/,
     );
-    expect(c.text()).toContain("$0.07 of $2.00");
+    expect(c.text()).toContain("$0.08 of $2.00");
   });
 
   it("parks without a terminal and cancels with exit code 0", async () => {
@@ -544,7 +623,7 @@ describe("examples/planted-flaw (key-free replay of the smoke)", { timeout: 120_
     }
   });
 
-  it("the scripted part commits the flaw; scripted reviews then fix it and park at risk", async () => {
+  it("the scripted part commits the flaw; scripted reviews then fix it and wait at human_review", async () => {
     base = mkdtempSync(join(tmpdir(), "apptoria-cli-planted-"));
     const repo = join(base, "planted-flaw");
     cpSync(join(exampleDir, "app"), repo, { recursive: true });
@@ -616,7 +695,7 @@ describe("examples/planted-flaw (key-free replay of the smoke)", { timeout: 120_
       factoryRoot: base,
     });
     expect(err).toEqual([]);
-    expect(out.join("\n")).toContain("T-0001 is risk: Approved in round 2.");
+    expect(out.join("\n")).toContain("T-0001 is human_review: Risk ");
     expect(code).toBe(0);
     const verdict = JSON.parse(
       readFileSync(join(home, "runs", "T-0001", "05-approve", "verdict-1.json"), "utf8"),

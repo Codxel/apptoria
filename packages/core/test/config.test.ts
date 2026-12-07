@@ -100,4 +100,26 @@ describe("factory.config.ts", () => {
     expect(FactoryConfigSchema.safeParse(withBackup({ keep: 0 })).success).toBe(false);
     expect(FactoryConfigSchema.safeParse(withBackup({ target: "D:/x" })).success).toBe(false);
   });
+
+  it("accepts an optional risk block and rejects unknown keys and bad values in it (K6)", () => {
+    const withRisk = (risk: unknown) => ({ ...factoryConfig, risk });
+    expect(
+      FactoryConfigSchema.safeParse(
+        withRisk({
+          autoMerge: false,
+          skipModelWhenRulesHigh: true,
+          installHook: false,
+          maxPatchChars: 50_000,
+          mediumLines: 200,
+          mediumFiles: 10,
+        }),
+      ).success,
+    ).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withRisk({})).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withRisk({ autoMerg: false })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withRisk({ maxPatchChars: 999 })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withRisk({ mediumLines: 0 })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withRisk({ mediumFiles: 1.5 })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withRisk({ autoMerge: "yes" })).success).toBe(false);
+  });
 });

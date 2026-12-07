@@ -166,7 +166,7 @@ describe("daily cap in the gate (R7)", { timeout: 120_000 }, () => {
     await expect(h.orchestrator.addBudget("local", id, 0, "operator")).rejects.toThrow("positive");
     await h.orchestrator.unblock("local", id);
     const done = await h.orchestrator.run("local", id);
-    expect(done.state).toBe("risk");
+    expect(done.state).toBe("human_review");
 
     const metas = await readMetas(h.runLog, ref(h, id));
     const rows = await ledger.entries("local", id);

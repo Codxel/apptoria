@@ -79,9 +79,13 @@ describe("RUNNABLE_STATES (R1)", () => {
     }
   });
 
-  it("leaves risk in neither set, and never leases a terminal or waiting state", () => {
-    expect(isRunnable("risk")).toBe(false);
-    expect(WAITING_STATES.has("risk")).toBe(false);
+  it("runs risk and automerge, waits at human_review, and never leases a terminal or waiting state (O1)", () => {
+    expect(isRunnable("risk")).toBe(true);
+    expect(isRunnable("automerge")).toBe(true);
+    expect(RUNNABLE_STATES).toContain("risk");
+    expect(RUNNABLE_STATES).toContain("automerge");
+    expect(WAITING_STATES.has("human_review")).toBe(true);
+    expect(isRunnable("human_review")).toBe(false);
     for (const state of TASK_STATES) {
       if (WAITING_STATES.has(state) || state === "done" || state === "cancelled") {
         expect(isRunnable(state), state).toBe(false);
@@ -146,7 +150,7 @@ describe("drive with shouldContinue (R2) and workspace self-heal (W1)", {
     expect((await second.orchestrator.run(second.env.tenantId, id, waitsOnly)).state).toBe(
       "analyzing",
     );
-    expect((await second.orchestrator.run(second.env.tenantId, id)).state).toBe("risk");
+    expect((await second.orchestrator.run(second.env.tenantId, id)).state).toBe("human_review");
     expect(steps(second).slice(0, 3)).toEqual(["supervisor:analyze", "supervisor:plan", "builder"]);
   });
 
@@ -168,7 +172,7 @@ describe("drive with shouldContinue (R2) and workspace self-heal (W1)", {
 
     const second = first.reopen({ channel: answered() });
     harnesses.push(second);
-    expect((await second.orchestrator.run(second.env.tenantId, id)).state).toBe("risk");
+    expect((await second.orchestrator.run(second.env.tenantId, id)).state).toBe("human_review");
     const after = RunStateSchema.parse(await readJson(second, id, "run.json")).workspace;
     expect(after).toEqual(before);
     expect(existsSync(path)).toBe(true);

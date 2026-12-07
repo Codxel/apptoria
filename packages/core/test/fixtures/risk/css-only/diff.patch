@@ -1,0 +1,9 @@
+diff --git a/src/app.css b/src/app.css
+index 293d3b1..ae84dfb 100644
+--- a/src/app.css
++++ b/src/app.css
+@@ -1,3 +1,4 @@
+ body {
+   margin: 0;
++  color: #222;
+ }

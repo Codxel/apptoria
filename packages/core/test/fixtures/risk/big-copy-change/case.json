@@ -1,0 +1,16 @@
+{
+  "description": "500 lines of docs.",
+  "files": [
+    {
+      "path": "docs/handbook.md",
+      "status": "added",
+      "additions": 500,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M1"]
+  }
+}

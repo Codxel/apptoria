@@ -89,6 +89,7 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
       builder: [full.builder[0], fix],
       securityReviewer: [full.securityReviewer[0], full.securityReviewer[0]],
       codeReviewer: [full.codeReviewer[0], full.codeReviewer[0]],
+      riskClassifier: [full.riskClassifier[0], full.riskClassifier[0]],
     };
     const scriptPath = join(base, "script.json");
     writeFileSync(scriptPath, JSON.stringify(script));
@@ -127,10 +128,10 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
     return { out, err, io: value, text: () => out.join("\n"), errText: () => err.join("\n") };
   }
 
-  it("a task at risk prints the review hints", async () => {
+  it("a task at human_review prints the review hints", async () => {
     const c = io({ tty: true, input: "\n\n" });
     expect(await run(["task", "add a health endpoint", "--repo", repo], c.io)).toBe(0);
-    expect(c.text()).toContain("T-0001 is risk: Approved in round 1. Ready for your review");
+    expect(c.text()).toContain("T-0001 is human_review: Risk medium: ");
     expect(c.text()).toContain(`Run: ${PREFIX} review T-0001`);
     expect(c.text()).toContain(
       `Then: ${PREFIX} approve T-0001 to merge it into the default branch, or ${PREFIX} reject T-0001 --comments "<what to change>"`,
@@ -151,7 +152,12 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
     expect(text).toContain("    verdict: approve by rule.");
     expect(text).toContain("Backlog: 0 items");
     expect(text).toMatch(/Spent: \$\d+\.\d\d of \$10\.00/);
-    expect(text).toContain("Risk: not classified yet (milestone 4). It needs your approval.");
+    expect(text).toContain("Risk: medium\n  Rules: medium\n");
+    expect(text).toContain(
+      "    M5 The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs",
+    );
+    expect(text).toContain("  Model: low\n");
+    expect(text).toContain("  Gate: action_required: the change is medium risk");
     expect(text).toContain(`log --oneline`);
     expect(text).toContain(`Approve and merge into the default branch: ${PREFIX} approve T-0001`);
     expect(text).toContain(`Send it back to the builder: ${PREFIX} reject T-0001 --comments`);
@@ -164,7 +170,11 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
     const json = io();
     expect(await run(["review", "T-0001", "--json"], json.io)).toBe(0);
     const parsed = JSON.parse(json.text()) as { risk: string; branch: string; rounds: unknown[] };
-    expect(parsed).toMatchObject({ risk: "not_classified", branch: BRANCH });
+    expect(parsed).toMatchObject({
+      risk: { final: "medium" },
+      gate: { conclusion: "action_required" },
+      branch: BRANCH,
+    });
     expect(parsed.rounds).toHaveLength(1);
 
     const missing = io();
@@ -191,13 +201,13 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
     expect(unknown.errText()).toContain("T-0099 not found");
   });
 
-  it("reject sends the change back, the fix is reviewed again, and it waits at risk", async () => {
+  it("reject sends the change back, the fix is reviewed again, and it waits at human_review", async () => {
     const file = join(base, "comments.txt");
     writeFileSync(file, "﻿Return the uptime too.\r\n\r\nKeep the status field.\r\n");
     const c = io();
     expect(await run(["reject", "T-0001", "--comments-file", file], c.io)).toBe(0);
     expect(c.text()).toContain("Sent T-0001 back to the builder with your comments");
-    expect(c.text()).toContain("T-0001 is risk: Approved in round 3.");
+    expect(c.text()).toContain("T-0001 is human_review: Risk ");
     const verdict = JSON.parse(
       readFileSync(
         join(env.APPTORIA_HOME as string, "runs", "T-0001", "05-approve", "verdict-2.json"),
@@ -220,15 +230,16 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
     writeFileSync(join(repo, "package.json"), "{}\n");
     const refused = io();
     expect(await run(["approve", "T-0001"], refused.io)).toBe(2);
-    expect(refused.errText()).toContain("Not merged. T-0001 stays at risk:");
+    expect(refused.errText()).toContain("Not merged. T-0001 stays at human_review:");
     expect(refused.errText()).toContain("Commit, stash, or discard");
     const status = io();
     expect(await run(["status", "T-0001"], status.io)).toBe(0);
-    expect(status.text()).toContain("State: risk: Approve refused (dirty):");
+    expect(status.text()).toContain("State: human_review: Approve refused (dirty):");
     git(repo, "checkout", "--", "package.json");
 
     const c = io();
     expect(await run(["approve", "T-0001", "--comments", "Ship it."], c.io)).toBe(0);
+    expect(c.out[0]).toBe("Risk: medium");
     expect(c.text()).toMatch(/T-0001 is merged into main \([0-9a-f]{12}\)\. Nothing was pushed\./);
     expect(c.text()).toContain("T-0001 is done");
     expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(

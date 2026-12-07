@@ -6,13 +6,25 @@ import {
   CLAUDE_ENGINE,
   FAKE_ENGINE,
   findBrowsers,
+  MIN_GIT_FOR_HOOKS,
   noBrowserReason,
+  parseGitVersion,
+  planGateHooks,
+  SqliteProjectRegistry,
 } from "@apptoria/adapters";
-import { loadRuntimeEnv, type RunnerInfo, type RuntimeEnv } from "@apptoria/core";
-import { describeEngines, engineOverride } from "./compose.js";
+import {
+  type FactoryConfig,
+  loadRuntimeEnv,
+  type Project,
+  type RunnerInfo,
+  type RuntimeEnv,
+} from "@apptoria/core";
+import { riskSettings } from "@apptoria/orchestrator";
+import { describeEngines, engineOverride, gateHookSettings } from "./compose.js";
 import { claudeBinary } from "./engine-binary.js";
 import { apiKeyLine, engineReport, providersInUse } from "./engine-report.js";
 import { commandPrefix } from "./hints.js";
+import { GATE_HOOK_STATE_TEXT } from "./hooks-command.js";
 import type { Io } from "./io.js";
 import { buildId, liveRunner } from "./runner-process.js";
 import { parse } from "./task-command.js";
@@ -29,6 +41,8 @@ export type DoctorProbes = {
   browser(input: { browsersDir: string; channel?: string }): BrowserCandidate | undefined;
   /** The live runner, undefined when none runs. */
   runner(env: RuntimeEnv): Promise<RunnerInfo | undefined>;
+  /** The registered products, for their merge hooks. */
+  projects(env: RuntimeEnv): Promise<Project[]>;
 };
 
 /** Whether `git --version` output names at least `min` (major, minor). */
@@ -76,7 +90,57 @@ export const defaultProbes: DoctorProbes = {
   },
   browser: (input) => findBrowsers(input)[0],
   runner: (env) => liveRunner(env),
+  projects: async (env) => {
+    if (!existsSync(env.dbPath)) return [];
+    const registry = new SqliteProjectRegistry({ path: env.dbPath });
+    try {
+      return await registry.list(env.tenantId);
+    } finally {
+      await registry.close();
+    }
+  },
 };
+
+/** `Automatic merge: on`, or off and which switch turned it off (milestone 4 design 3.5). */
+export function autoMergeLine(env: Pick<RuntimeEnv, "autoMergeOff">, config?: FactoryConfig) {
+  if (env.autoMergeOff) return "Automatic merge: off in this session (APPTORIA_AUTO_MERGE)";
+  if (config && !riskSettings(config).autoMerge) {
+    return "Automatic merge: off (risk.autoMerge: false in the config)";
+  }
+  return "Automatic merge: on (low risk, up to date, after the reviews; a product or a task can turn it off)";
+}
+
+/** One line per product: the state of its merge hooks (milestone 4 design 8.2). */
+async function mergeHookLines(
+  env: RuntimeEnv,
+  config: FactoryConfig,
+  io: Io,
+  projects: Project[],
+): Promise<string[]> {
+  const settings = gateHookSettings(env, config, io);
+  const lines: string[] = [];
+  if (!settings.enabled) {
+    lines.push("Merge hooks: automatic install off (risk.installHook: false)");
+  }
+  for (const project of projects) {
+    try {
+      const plan = await planGateHooks(project.location, {
+        ...settings,
+        tenantId: project.tenantId,
+        projectId: project.projectId,
+      });
+      const detail = plan.detail ? `: ${plan.detail}` : "";
+      lines.push(
+        `Merge hooks (${project.projectId}): ${GATE_HOOK_STATE_TEXT[plan.state]}${detail}`,
+      );
+    } catch (error) {
+      lines.push(
+        `Merge hooks (${project.projectId}): cannot be checked: ${(error as Error).message}`,
+      );
+    }
+  }
+  return lines;
+}
 
 /**
  * `factory doctor`: key-free checks, no model call (design 8.7). Exit 0 when a real run can
@@ -147,6 +211,21 @@ export async function doctorCommand(
   );
   if (git && !gitAtLeast(git, [2, 31])) {
     line("git: 2.31 or later is needed to publish with a token; update Git");
+  }
+  const gitVersion = git ? parseGitVersion(git) : undefined;
+  if (gitVersion && !gitAtLeast(git ?? "", [MIN_GIT_FOR_HOOKS[0], MIN_GIT_FOR_HOOKS[1]])) {
+    line(
+      `git: ${MIN_GIT_FOR_HOOKS.join(".")} or later is needed for the merge hooks; update Git (the factory still checks the risk gate before its own merges)`,
+    );
+  }
+
+  line(autoMergeLine(env, report.config));
+  if (report.config) {
+    const projects = await probes.projects(env).catch(() => []);
+    for (const text of await mergeHookLines(env, report.config, io, projects)) line(text);
+    if (projects.length > 0) {
+      line(`Merge hooks: details and fixes with: ${commandPrefix(io.env)} hooks status`);
+    }
   }
 
   const runner = await probes.runner(env);

@@ -1,0 +1,16 @@
+{
+  "description": "An API route.",
+  "files": [
+    {
+      "path": "src/app/api/notes/route.ts",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M4"]
+  }
+}

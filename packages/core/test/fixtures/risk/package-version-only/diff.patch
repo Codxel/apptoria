@@ -1,0 +1,12 @@
+diff --git a/package.json b/package.json
+index 57d417e..9ee962c 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "notes",
+-  "version": "1.0.0",
++  "version": "1.0.1",
+   "private": true,
+   "scripts": {
+     "dev": "vite",

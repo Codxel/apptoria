@@ -12,6 +12,7 @@ import {
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
+  type LocalGitProjectHostOptions,
   NoScreenshotCapturer,
   PlaywrightScreenshotCapturer,
   type ScriptedSteps,
@@ -35,8 +36,15 @@ import type {
   RuntimeEnv,
   ScreenshotCapturer,
 } from "@apptoria/core";
-import { createOrchestrator, type Orchestrator, readMetas } from "@apptoria/orchestrator";
+import {
+  createOrchestrator,
+  type Orchestrator,
+  readMetas,
+  riskSettings,
+} from "@apptoria/orchestrator";
+import { commandPrefix } from "./hints.js";
 import { type Io, lineWriter } from "./io.js";
+import { cliEntry } from "./runner-process.js";
 
 /** The repo's `brain/` folder, relative to this file once built (same scheme as the config). */
 const DEFAULT_FACTORY_BRAIN_URL = new URL("../../../brain/", import.meta.url);
@@ -215,6 +223,26 @@ export function createScreenshotCapturer(env: RuntimeEnv): ScreenshotCapturer {
   });
 }
 
+/**
+ * What the merge hooks run (milestone 4 design 4.2): this node, the built CLI entry (the same
+ * one the runner starts), the data folder, the database when `APPTORIA_DB_PATH` is set, and the
+ * Operator's command prefix. Off with `risk.installHook: false`.
+ */
+export function gateHookSettings(
+  env: RuntimeEnv,
+  config: FactoryConfig,
+  io: Pick<Io, "env" | "factoryRoot">,
+): NonNullable<LocalGitProjectHostOptions["gateHook"]> {
+  return {
+    nodePath: process.execPath,
+    cliEntry: cliEntry(io.factoryRoot),
+    home: env.home,
+    ...(io.env.APPTORIA_DB_PATH?.trim() ? { dbPath: env.dbPath } : {}),
+    prefix: commandPrefix(io.env),
+    enabled: riskSettings(config).installHook,
+  };
+}
+
 /** Builds the orchestrator from the runtime environment (design section 2, `compose.ts`). */
 export function compose(
   envIn: RuntimeEnv,
@@ -236,6 +264,7 @@ export function compose(
   const host = new LocalGitProjectHost({
     worktreesDir: env.worktreesDir,
     noHooksDir: join(env.tempDir, "no-hooks"),
+    gateHook: gateHookSettings(env, config, io),
   });
   const orchestrator = createOrchestrator({
     store,

@@ -101,11 +101,7 @@ export async function handleExit(deps: ExitDeps, lease: Lease, exit: WorkerExit)
       const record = await deps.store.get(deps.tenantId, lease.taskId);
       if (!record || record.state === "blocked" || isRunnable(record.state)) return;
       // blocked was notified by block(); a runnable task was deferred (the daily cap).
-      if (
-        WAITING_STATES.has(record.state) ||
-        record.state === "risk" ||
-        TERMINAL_STATES.has(record.state)
-      ) {
+      if (WAITING_STATES.has(record.state) || TERMINAL_STATES.has(record.state)) {
         await deps.notifier.notify({
           taskId: lease.taskId,
           level: "info",

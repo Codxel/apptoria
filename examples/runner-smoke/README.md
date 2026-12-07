@@ -2,7 +2,7 @@
 
 This walkthrough checks milestone 3's Done criterion on your own machine with the fake runner: no API key, no network, no cost. It queues three tasks for two local products, lets the background runner work while the terminal is closed, then walks through the decisions, spend, and backup. It reuses the script of [examples/fake-run](../fake-run/README.md): each task asks one question, then builds, verifies, and reviews a tiny health endpoint.
 
-Run everything from the factory folder in PowerShell, after `corepack pnpm install` and `corepack pnpm build`. Factory data goes to `.apptoria\runner-dry` (git-ignored). The test products live in `..\testing-ground`, next to the factory folder; the factory writes there only the task branches and, at `approve`, a merge commit on `main`.
+Run everything from the factory folder in PowerShell, after `corepack pnpm install` and `corepack pnpm build`. Factory data goes to `.apptoria\runner-dry` (git-ignored). The test products live in `..\testing-ground`, next to the factory folder; the factory writes there only the task branches, at `approve` a merge commit on `main`, and two merge hooks in each repo's `.git\hooks` (removed again in step 7).
 
 ## 1. Two test products (once)
 
@@ -58,7 +58,7 @@ foreach ($id in "T-0001", "T-0002", "T-0003") {
 corepack pnpm factory status
 ```
 
-Expected: each `answer` ends with `T-000N is queued for the runner`; a few seconds later `status` shows the three tasks at `risk` with `Approved in round 1. Ready for your review (risk classification arrives in milestone 4). ...` and `Waiting for you (3)`. No task ran in the foreground.
+Expected: each `answer` ends with `T-000N is queued for the runner`; a few seconds later `status` shows the three tasks at `human_review` with `Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. Waiting for your review. ...` and `Waiting for you (3)`, each with `[risk medium]`. The runner classified them; a backend change is never merged on its own. No task ran in the foreground.
 
 ## 4. Restart recovery (optional)
 
@@ -83,7 +83,7 @@ corepack pnpm factory reject T-0002 --comments "Rename the endpoint to /healthz"
 corepack pnpm factory status
 ```
 
-Expected: `review` ends with `Risk: not classified yet (milestone 4). It needs your approval.` and the two decision commands. `approve` prints `T-0001 is merged into main (<sha>). Nothing was pushed.`, and a moment later `status T-0001` shows `done: Merged; nothing recorded (milestone 5)`. The git log shows `Merge T-0001: Add a health endpoint` on top. T-0002 goes back to the builder in the runner; the fake script has no builder step left for a fix, so it ends `blocked` with a clear note. That is expected in the dry run. `approve T-0003` works the same way and adds a second merge commit on `main` of `demo-app`.
+Expected: `review` shows `Risk: medium` with the M5 hit, `Model: low`, and `Gate: action_required: the change is medium risk`, then the two decision commands. `approve` prints `Risk: medium`, then `T-0001 is merged into main (<sha>). Nothing was pushed.`, and a moment later `status T-0001` shows `done: Merged; nothing recorded (milestone 5)`. The git log shows `Merge T-0001: Add a health endpoint` on top. T-0002 goes back to the builder in the runner; the fake script has no builder step left for a fix, so it ends `blocked` with a clear note. That is expected in the dry run. `approve T-0003` works the same way and adds a second merge commit on `main` of `demo-app`.
 
 ## 6. Spend and backup
 
@@ -101,11 +101,12 @@ Expected: `cost` shows a few cents of fake spend ($0.01 per step) with the top t
 
 ```powershell
 corepack pnpm factory runner stop
+corepack pnpm factory hooks remove --all
 Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
 Remove-Item -Recurse -Force .apptoria\runner-dry, .apptoria\restore-test
 foreach ($name in "demo-app", "demo-two") { git -C ..\testing-ground\$name worktree prune }
 ```
 
-Expected: `The runner stopped.` Nothing was pushed anywhere, and nothing exists on GitHub. The branches of tasks you did not approve stay in the test repos; delete them with `git -C ..\testing-ground\<name> branch -D <branch>`, or keep them.
+Expected: `The runner stopped.`, then one `removed pre-merge-commit, post-merge` line per test repo: the dry run installed merge hooks there for `.apptoria\runner-dry`, and a real task of those repos installs them again for your real data folder. Nothing was pushed anywhere, and nothing exists on GitHub. The branches of tasks you did not approve stay in the test repos; delete them with `git -C ..\testing-ground\<name> branch -D <branch>`, or keep them.
 
 To start the runner for real tasks afterwards, open a new window (or remove the variables as above) so the runner does not inherit the fake engine, then `corepack pnpm factory runner start`.

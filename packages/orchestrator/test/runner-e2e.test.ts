@@ -34,7 +34,7 @@ describe("runner e2e in one process (R9)", () => {
     registry = undefined;
   });
 
-  it("runs three tasks for two repos: two reach risk, the ambiguous one waits for answers", {
+  it("runs three tasks for two repos: two wait at human_review, the ambiguous one waits for answers", {
     timeout: 120_000,
   }, async () => {
     const base = simpleHandlers(buildStep(passingFiles(1)));
@@ -116,7 +116,7 @@ describe("runner e2e in one process (R9)", () => {
     const states = await Promise.all(
       ids.map(async (id) => (await harness.store.get(harness.env.tenantId, id))?.state),
     );
-    expect(states, logs.join("\n")).toEqual(["risk", "risk", "awaiting_answers"]);
+    expect(states, logs.join("\n")).toEqual(["human_review", "human_review", "awaiting_answers"]);
     // One settle notice per task from the loop (the orchestrator sends its own notices too).
     ids.forEach((id, i) => {
       const settled = harness.notifier.notices.filter((n) =>

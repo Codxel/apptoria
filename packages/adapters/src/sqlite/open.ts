@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS } from "./schema.js";
@@ -71,6 +71,24 @@ export function openDatabase(path: string): DatabaseSync {
     db.exec("PRAGMA busy_timeout = 5000");
     db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+
+/**
+ * Opens an existing factory database read-only: no folder is created, no pragma that writes is
+ * set, and no migration runs. Throws when the file is missing or newer than this build.
+ */
+export function openReadOnly(path: string): DatabaseSync {
+  if (!existsSync(path)) throw new Error(`No factory database at ${path}`);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const found = schemaVersionOf(db);
+    if (found > MIGRATIONS.length) throw new NewerSchemaError(found, MIGRATIONS.length);
   } catch (error) {
     db.close();
     throw error;

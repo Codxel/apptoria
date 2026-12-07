@@ -24,7 +24,7 @@ export default defineFactoryConfig({
     uiReviewer: { ...claude(OPUS), effort: "medium", maxBudgetUsd: 1, maxTurns: 40 },
     codeReviewer: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5, maxTurns: 40 },
     approver: { ...claude(OPUS), effort: "high", maxBudgetUsd: 0.5, maxTurns: 8 },
-    riskClassifier: { ...claude(OPUS), effort: "medium", maxBudgetUsd: 0.25 },
+    riskClassifier: { ...claude(OPUS), effort: "medium", maxBudgetUsd: 0.25, maxTurns: 3 },
     brainWriter: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5 },
   },
   limits: {

@@ -10,12 +10,14 @@ import {
   guardFor,
   noToolsPolicy,
   reviewerPolicy,
+  riskClassifierPolicy,
   supervisorPolicy,
   type ToolPolicy,
 } from "@apptoria/hooks";
 import {
   type MachineCall,
   NormalizerOutputSchema,
+  riskClassifierCall,
   runMachine,
   WIRE_SCHEMAS,
   type WireSchemaKey,
@@ -23,6 +25,7 @@ import {
 } from "@apptoria/machines";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import factoryConfig from "../../../factory.config.js";
+import { riskFixture } from "../../core/test/risk-fixture.js";
 import { claudeBinary } from "./claude-binary.js";
 import { ENGINE_SAMPLES } from "./engine-samples.js";
 import { type MockApi, startMockApi, toolResultImageCount, toolResultTexts } from "./mock-api.js";
@@ -243,7 +246,7 @@ describe.skipIf(bin === undefined)(
       riskClassifier: {
         machine: "riskClassifier",
         tools: [],
-        policy: noToolsPolicy(),
+        policy: riskClassifierPolicy(),
         brain: false,
       },
     };
@@ -368,6 +371,57 @@ describe.skipIf(bin === undefined)(
       // One engine run: only one request opens a conversation.
       const opening = api.requests[0]?.messages.length;
       expect(api.requests.filter((r) => r.messages.length === opening)).toHaveLength(1);
+    });
+
+    // E7 (milestone 4): the real classifier call, built from a rule fixture, through the engine.
+    it("runs the risk classifier call with no tool but the structured answer", async () => {
+      const fixture = riskFixture("sql-in-component");
+      const answer = {
+        level: "high",
+        reasons: ["src/components/Welcome.tsx holds a SQL query inside a UI file."],
+      };
+      api.script([{ toolUse: { name: "StructuredOutput", input: answer } }]);
+      const spec = {
+        schemaVersion: 1 as const,
+        taskId: "T-0001",
+        goal: "Change the welcome text.",
+        stack: { name: "Next.js", reason: "The existing codebase uses it." },
+        scope: ["Welcome section"],
+        outOfScope: [],
+        acceptanceCriteria: [
+          { id: "AC1", text: "The new text shows.", checkedBy: "test" as const, pointIds: [] },
+        ],
+        increments: [{ id: "I1", title: "Text", criteria: ["AC1"], usable: true }],
+        affectedFiles: ["src/components/Welcome.tsx"],
+        sensitiveAreas: [],
+        contradictsBrain: [],
+      };
+      const call = riskClassifierCall({
+        task: TASK,
+        spec,
+        round: 1,
+        files: fixture.input.files,
+        patch: fixture.patch,
+        maxPatchChars: 100_000,
+        criticalGlobs: [],
+        brain: {
+          core: [{ layer: "factory", path: "brain/security.md", text: "# Security\n" }],
+          decisions: [],
+          others: [],
+        },
+        cwd: worktree,
+        guard: guardFor(riskClassifierPolicy()),
+      });
+      const result = await runMachine(machineContext(runner()), call);
+      // The engine always lists its own placeholder for deferred tools; it is not callable work.
+      const offered = (api.requests[0]?.tools ?? []).filter((t) => t !== "DeferredToolPlaceholder");
+      expect(offered).toEqual(["StructuredOutput"]);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.output).toEqual(answer);
+      expect(result.metas).toHaveLength(1);
+      expect(result.metas[0]).toMatchObject({ machine: "riskClassifier", step: "risk", round: 1 });
+      expect(result.metas[0]?.denied ?? []).toEqual([]);
     });
 
     // E5: the built-in Read hands a PNG to the model as an image.

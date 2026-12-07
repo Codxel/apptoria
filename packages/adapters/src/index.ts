@@ -80,6 +80,22 @@ export {
   parseLockHolder,
 } from "./fs/pid-lock.js";
 export {
+  GATE_HOOK_NAMES,
+  GATE_HOOK_VERSION,
+  type GateHookName,
+  type GateHookOptions,
+  type GateHookPlan,
+  type GateHookState,
+  gateHookCommandLine,
+  hookPath,
+  installGateHooks,
+  MIN_GIT_FOR_HOOKS,
+  parseGitVersion,
+  planGateHooks,
+  removeGateHooks,
+  renderGateHook,
+} from "./git/gate-hook.js";
+export {
   ensureNoHooksDir,
   FACTORY_GIT_IDENTITY,
   GIT_LOCK_RETRY_DELAYS_MS,
@@ -102,6 +118,7 @@ export {
   tokenGitEnv,
 } from "./git/git-remote-publisher.js";
 export {
+  defaultBranchOf,
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
 } from "./git/local-git-project-host.js";

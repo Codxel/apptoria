@@ -161,7 +161,7 @@ describe("factory backup and restore (B1, B3)", { timeout: 120_000 }, () => {
 
     const resumed = io({ tty: true, input: "\n\n", extra: restoredEnv });
     expect(await run(["resume", "T-0001", "--foreground"], resumed.io)).toBe(0);
-    expect(resumed.text()).toContain("T-0001 is risk: Approved in round 1.");
+    expect(resumed.text()).toContain("T-0001 is human_review: Risk medium: ");
     const copy = join(into, "projects", "demo-app");
     expect(git(copy, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
       "feat(T-0001): add a health endpoint",

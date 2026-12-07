@@ -97,7 +97,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
     await h.dispose();
   });
 
-  it("walks the exact state sequence through review and approval and parks at risk", async () => {
+  it("walks the exact state sequence through review, approval, and risk to human_review", async () => {
     expect(await stateSequence(h, taskId)).toEqual([
       "queued",
       "analyzing",
@@ -112,13 +112,17 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
       "reviewing",
       "approving",
       "risk",
+      "human_review",
     ]);
     const record = await h.store.get(h.env.tenantId, taskId);
-    expect(record?.state).toBe("risk");
-    expect(record?.note).toBe(
-      "Approved in round 1. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-0001-add-a-greeting-helper",
+    expect(record?.state).toBe("human_review");
+    expect(record?.note).toMatch(
+      /^Risk high: The spec declares a sensitive area\. Waiting for your review\. Branch factory\/T-0001-add-a-greeting-helper$/,
     );
     const events = await h.store.events(h.env.tenantId, taskId);
+    expect(events.map((e) => e.note)).toContain(
+      "Approved in round 1. Classifying risk. Branch factory/T-0001-add-a-greeting-helper",
+    );
     expect(events.map((e) => e.note)).toContain(
       "Verified. Review round 1. Branch factory/T-0001-add-a-greeting-helper",
     );

@@ -239,6 +239,7 @@ const SCRIPT_KEYS = [
   "codeReviewer",
   "approver",
   "supervisor:scope",
+  "riskClassifier",
 ];
 
 type BuilderStep = {

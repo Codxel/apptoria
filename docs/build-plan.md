@@ -70,7 +70,7 @@ Every milestone closes with a mandatory review: does what we built force a redes
 
 As built (design: [docs/design/milestone-3.md](design/milestone-3.md); day-to-day use: [docs/operations.md](operations.md)):
 
-- A local background runner (`factory runner start|stop|status|logs|restart`) that picks up tasks handed to it and runs up to 3 at once, each in its own worker process and worktree, and keeps running when the terminal closes. Only states with a handler count as active; waits for the Operator (`awaiting_answers`, `plan_review`, `risk`, `blocked`) take no slot. When a runner runs, `task`, `resume`, `answer`, `plan`, `approve`, and `reject` hand the run to it; `--foreground` keeps it in the terminal. Autostart at logon is printed by `factory runner autostart --print`, never installed (decision 0019).
+- A local background runner (`factory runner start|stop|status|logs|restart`) that picks up tasks handed to it and runs up to 3 at once, each in its own worker process and worktree, and keeps running when the terminal closes. Only states with a handler count as active; waits for the Operator (`awaiting_answers`, `plan_review`, `risk` at the time, `blocked`) take no slot. When a runner runs, `task`, `resume`, `answer`, `plan`, `approve`, and `reject` hand the run to it; `--foreground` keeps it in the terminal. Autostart at logon is printed by `factory runner autostart --print`, never installed (decision 0019).
 - Tasks survive a restart: state in SQLite, every run under a heartbeated lease, a reaper for dead leases, a crash limit (`runner.maxAbandons`), a task lock that survives pid reuse after a reboot, and resume from the last completed step by running the driver again.
 - `factory status` shows the runner, today's spend, the last backup, and a `Waiting for you` block with the next command per task.
 - Moved here from milestone 4: `factory review`, `factory approve` (merges into the product's local default branch with a merge commit, on the Operator's command only; no push), and `factory reject` (comments become the next fix list). The new states `human_review`, `merged`, and `learning` run as pass-through steps (decision 0021).
@@ -81,11 +81,18 @@ As built (design: [docs/design/milestone-3.md](design/milestone-3.md); day-to-da
 
 **Done when:** you queue three tasks for two local products, close the terminal, come back, and find them finished or waiting for you, with nothing on GitHub until you run `factory publish`.
 
-### Milestone 4. Risk and auto-merge (2 to 3 days)
+### Milestone 4. Risk and auto-merge (delivered)
 
-- `risk-rules.ts` + Opus 5.5 classifier, with the result as the `risk-gate` check.
-- Local merge gate: automatic merge into the product's local `main` for low risk; medium or high keeps the `factory review`, `factory approve`, and `factory reject` commands delivered in milestone 3, now behind the classifier, plus the `pre-merge-commit` hook in every product repo.
-- Classifier tests against a set of sample diffs (anything touching migrations, auth, or payments must be marked high).
+As built (design: [docs/design/milestone-4.md](design/milestone-4.md); day-to-day use: [docs/operations.md](operations.md#8-automatic-merge-and-the-merge-hooks); draft decision `brain/decisions/0022`):
+
+- Code rules (`core/src/risk-rules.ts`, rule ids H1 to H8, S1, F1, F2, M1 to M7) run first over the diff, the spec, the verdict, and the product's critical paths (`brain/factory.json` `risk.critical`); migrations, schema, authentication, payments, and infrastructure are always high. Then the `riskClassifier` machine (Opus 5.5, no tools, configured like every other machine) unless the rules already say high. Risk is the maximum; a classifier that cannot answer counts as high. Written to `06-risk/risk.json`, with the `risk-gate` check in `06-risk/risk-gate.json`.
+- Two new handlers in the runner: `risk` classifies right after approval, and `automerge` merges a low-risk change that is up to date with the default branch into the product's local default branch with a merge commit, recorded with actor `factory`. Nothing is pushed. Everything else waits at `human_review` for `factory review`, `approve` (at any level), or `reject`. One function performs every merge and checks the gate first.
+- A refused automatic merge loses nothing and hands the task to the Operator. A task blocked at `risk` or `automerge` resumes at `risk` and reuses the classification.
+- Merge hooks in every product repo: `pre-merge-commit` refuses a hand merge of an uncleared task branch, `post-merge` warns after a fast-forward; both call the internal `factory gate`. `factory hooks status|install|remove` (with `--print` for a product's own hook manager).
+- Switches: `risk.autoMerge` in the config, `APPTORIA_AUTO_MERGE=off`, the product's `brain/factory.json`, and `factory task --no-auto-merge`. `review`, `approve`, `status`, `doctor`, and `config` show the risk.
+- Rule fixtures over sample diffs (every migration, auth, payments, and infrastructure case is high), key-free classifier tests with the fake engine, hook tests on Linux and Windows, and a database migration that keeps tasks parked at `risk` by milestone 3 with the Operator.
+- Moved out to later work: syncing or rebasing a task branch when the default branch moved, and verifying the merged result (such a change waits at `human_review`), and waiting on tasks that touch the same files. Posting the check to GitHub and branch protection stay in phase 2.
+- No new dependency. Smoke: [examples/risk-smoke](../examples/risk-smoke/README.md).
 
 **Done when:** a copy change merges on its own into local `main` and a schema change waits for `factory approve`.
 

@@ -1,0 +1,16 @@
+{
+  "description": "A Stripe checkout helper.",
+  "files": [
+    {
+      "path": "src/lib/stripe-checkout.ts",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H3"]
+  }
+}

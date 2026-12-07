@@ -1,0 +1,16 @@
+{
+  "description": "A source file deleted.",
+  "files": [
+    {
+      "path": "src/lib/format.ts",
+      "status": "deleted",
+      "additions": 0,
+      "deletions": 1,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H6"]
+  }
+}

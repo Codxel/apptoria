@@ -1,0 +1,7 @@
+diff --git a/src/lib/format.ts b/src/lib/format.ts
+deleted file mode 100644
+index 5f0cd31..0000000
+--- a/src/lib/format.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-export const formatTitle = (t: string) => t.trim();

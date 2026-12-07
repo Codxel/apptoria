@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { type ReviewSummary, reviewSummary, SEVERITY_ORDER } from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
+import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
 import { parse, requireTaskId, setup, UsageError } from "./task-command.js";
 
 const USAGE = "factory review T-NNNN [--diff] [--json]";
@@ -13,6 +14,28 @@ function severities(by: Partial<Record<string, number>>): string {
   return SEVERITY_ORDER.filter((s) => (by[s] ?? 0) > 0)
     .map((s) => `${by[s]} ${s}`)
     .join(", ");
+}
+
+/**
+ * The `Risk:` block of `factory review` (milestone 4 design section 9): the final level, each
+ * rule hit with its files, the classifier's answer or why it did not run, and the gate.
+ */
+export function renderRisk(summary: Pick<ReviewSummary, "risk" | "gate">): string[] {
+  const { risk, gate } = summary;
+  if (risk === "not_classified") return ["Risk: not classified yet"];
+  const lines = [`Risk: ${risk.final}`, `  Rules: ${risk.rules.level}`];
+  for (const hit of risk.rules.hits) {
+    const files = hit.files.length > 0 ? `: ${hit.files.join(", ")}` : "";
+    lines.push(`    ${hit.rule} ${stripPeriod(hit.reason)}${files}`);
+  }
+  lines.push(`  Model: ${modelSummary(risk.model)}`);
+  for (const reason of risk.model.reasons) lines.push(`    ${reason}`);
+  if (risk.stats.patchTruncated) lines.push("  The patch sent to the classifier was cut");
+  if (gate) {
+    const other = gate.headSha !== risk.headSha ? " (for another head)" : "";
+    lines.push(`  Gate: ${gateSummary(gate)}${other}`);
+  }
+  return lines;
 }
 
 /** The text of `factory review` (design section 7). Internal output for the Operator. */
@@ -54,15 +77,14 @@ export function renderReview(summary: ReviewSummary, prefix: string, repo?: stri
   }
   lines.push(`Backlog: ${summary.backlogCount} items`);
   lines.push(`Spent: $${summary.spentUsd.toFixed(2)} of $${summary.budgetUsd.toFixed(2)}`);
+  const waiting = record.state === "risk" || record.state === "human_review";
+  if (summary.risk !== "not_classified" || waiting) lines.push(...renderRisk(summary));
   if (summary.decision) {
     const d = summary.decision;
-    const merge = d.merge
-      ? `, merged into ${d.merge.baseBranch} as ${short(d.merge.mergeSha)}`
-      : "";
-    lines.push(`Your decision: ${d.decision} by ${d.decidedBy} at ${d.decidedAt}${merge}`);
+    const who = d.role === "factory" ? "Decision" : "Your decision";
+    lines.push(`${who}: ${decisionSummary(d)}`);
   }
-  if (record.state === "risk" || record.state === "human_review") {
-    lines.push("Risk: not classified yet (milestone 4). It needs your approval.");
+  if (waiting) {
     if (summary.branch && summary.baseSha) {
       const where = repo ? `git -C "${repo}"` : "git";
       lines.push("Inspect it by hand:");

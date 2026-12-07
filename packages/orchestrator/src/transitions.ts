@@ -41,6 +41,10 @@ const EDGES: [TaskState, TaskState][] = [
   ["blocked", "analyzing"],
   // Milestone 2 addition (design 8.3): retry a failed review or approval step.
   ["blocked", "reviewing"],
+  // Milestone 4 additions (design 7.5): a refused automatic merge waits for the Operator, and a
+  // task blocked from risk or automerge resumes at risk.
+  ["automerge", "human_review"],
+  ["blocked", "risk"],
 ];
 
 function buildTable(): Record<TaskState, readonly TaskState[]> {

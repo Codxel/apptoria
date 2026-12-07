@@ -1,0 +1,10 @@
+diff --git a/app/notes/models.py b/app/notes/models.py
+new file mode 100644
+index 0000000..ec3cc74
+--- /dev/null
++++ b/app/notes/models.py
+@@ -0,0 +1,4 @@
++from django.db import models
++
++class Note(models.Model):
++    title = models.CharField(max_length=200)

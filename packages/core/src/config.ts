@@ -93,6 +93,25 @@ export const FactoryConfigSchema = z
         intervalHours: z.number().positive().optional(),
       })
       .optional(),
+    /**
+     * Risk classification and automatic merge (milestone 4 design 3.5); defaults in
+     * `RISK_DEFAULTS`. Automatic merge also needs the environment, the product, and the task.
+     */
+    risk: z
+      .strictObject({
+        autoMerge: z.boolean().optional(),
+        /** Do not call the model when the rules already say high. */
+        skipModelWhenRulesHigh: z.boolean().optional(),
+        /** Install the merge hooks in every product repo. */
+        installHook: z.boolean().optional(),
+        /** Longest patch the model sees, in characters. */
+        maxPatchChars: z.number().int().min(1000).optional(),
+        /** More changed lines than this is medium risk. */
+        mediumLines: z.number().int().min(1).optional(),
+        /** More files than this is medium risk. */
+        mediumFiles: z.number().int().min(1).optional(),
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

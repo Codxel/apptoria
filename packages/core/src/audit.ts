@@ -12,6 +12,7 @@ export const StepSchema = z.enum([
   "review",
   "approve",
   "scope",
+  "risk",
 ]);
 export type Step = z.infer<typeof StepSchema>;
 
@@ -133,6 +134,8 @@ export const RunStateSchema = z.strictObject({
   cycleBase: z.number().int().min(0).optional(),
   /** Verdict round the current fix unit answers (`R<fixRound>`). */
   fixRound: z.number().int().min(1).optional(),
+  /** `false` when the task was created with `--no-auto-merge`. Undefined means on. */
+  autoMerge: z.boolean().optional(),
   /** The step failure that last blocked the task; cleared by a successful run of that step. */
   lastFailure: z
     .strictObject({

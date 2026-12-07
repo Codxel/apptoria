@@ -36,5 +36,17 @@ export const ProjectVerifyConfigSchema = z.strictObject({
       readyTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
     })
     .optional(),
+  /**
+   * Risk settings of the product (milestone 4 design 3.5). Read at the task's base commit, so a
+   * task cannot change the list that judges it.
+   */
+  risk: z
+    .strictObject({
+      /** Globs of paths that are always high risk, for example `src/pricing/**`. */
+      critical: z.array(z.string().min(1)).max(50).optional(),
+      /** `false` turns automatic merge off for this product. */
+      autoMerge: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type ProjectVerifyConfig = z.infer<typeof ProjectVerifyConfigSchema>;

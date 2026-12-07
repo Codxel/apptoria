@@ -42,13 +42,11 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
     h = undefined;
   });
 
-  it("approve from risk merges into main, removes the worktree and branch, and reaches done", async () => {
+  it("approve from human_review merges into main, removes the worktree and branch, and reaches done", async () => {
     h = await makeHarness({ handlers: simpleHandlers(buildStep(passingFiles(1))) });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
-    expect(record.note).toMatch(
-      /^Approved in round 1\. Ready for your review \(risk classification arrives in milestone 4\)\. Branch factory\//,
-    );
+    expect(record.state).toBe("human_review");
+    expect(record.note).toMatch(/^Risk medium: .*Waiting for your review\. Branch factory\//);
     const ws = (await runState(h, id)).workspace;
     if (!ws) throw new Error("no workspace");
     const head = git(h.repo, "rev-parse", ws.branch);
@@ -59,7 +57,8 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
     expect(summary).toMatchObject({
       branch: ws.branch,
       headSha: head,
-      risk: "not_classified",
+      risk: { final: "medium", rules: { level: "medium" }, model: { status: "classified" } },
+      gate: { conclusion: "action_required", blockers: ["risk_medium", "auto_merge_off"] },
       backlogCount: 0,
     });
     expect(summary.diff?.files.map((f) => f.path).sort()).toEqual([
@@ -106,7 +105,13 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
       role: "operator",
       headSha: head,
       comments: "Looks good.",
-      risk: null,
+      risk: {
+        final: "medium",
+        rules: "medium",
+        model: "low",
+        modelStatus: "classified",
+        gate: "action_required",
+      },
       merge: { baseBranch: "main", mergeSha: result.mergeSha, strategy: "merge_commit" },
     });
     const lines =
@@ -140,7 +145,7 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
       decidedBy: OPERATOR,
     });
     expect(result).toMatchObject({ status: "refused", reason: "branch_moved" });
-    expect(result.record.state).toBe("risk");
+    expect(result.record.state).toBe("human_review");
     expect(result.record.note).toMatch(/^Approve refused \(branch_moved\): /);
     expect(git(h.repo, "rev-parse", "main")).toBe(mainBefore);
     expect(existsSync(ws.path)).toBe(true);
@@ -164,7 +169,7 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
       },
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
-    expect(record.state).toBe("risk");
+    expect(record.state).toBe("human_review");
 
     const sent = await h.orchestrator.rejectChange(h.env.tenantId, id, {
       decidedBy: OPERATOR,
@@ -190,12 +195,16 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
     expect(v2.changes.every((c) => c.findingId === undefined)).toBe(true);
     expect(
       OperatorDecisionSchema.parse(await readJson(h, id, "06-risk/decision.json")),
-    ).toMatchObject({ decision: "changes_requested", comments: COMMENTS.trim() });
+    ).toMatchObject({
+      decision: "changes_requested",
+      comments: COMMENTS.trim(),
+      risk: { final: "medium", gate: "action_required" },
+    });
 
     // Round 3 would trip a 3-round limit without cycleBase; it requests changes and a fix runs.
     const final = await h.orchestrator.run(h.env.tenantId, id);
-    expect(final.state).toBe("risk");
-    expect(final.note).toMatch(/^Approved in round 4\./);
+    expect(final.state).toBe("human_review");
+    expect(final.note).toMatch(/^Risk medium: /);
     expect((await stateSequence(h, id)).slice(5)).toEqual([
       "reviewing",
       "approving",
@@ -210,6 +219,7 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
       "reviewing",
       "approving",
       "risk",
+      "human_review",
     ]);
 
     const builders = h.runner.requests.filter((r) => r.machine === "builder");
@@ -241,13 +251,13 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
     });
   });
 
-  it("reject needs comments and a task at risk", async () => {
+  it("reject needs comments and a task waiting for review", async () => {
     h = await makeHarness({ handlers: simpleHandlers(buildStep(passingFiles(1))) });
     const { id } = await startTask(h, "Add a greeting helper");
     await expect(
       h.orchestrator.rejectChange(h.env.tenantId, id, { decidedBy: OPERATOR, comments: "  \n\n " }),
     ).rejects.toThrow(/needs comments/);
-    expect((await h.store.get(h.env.tenantId, id))?.state).toBe("risk");
+    expect((await h.store.get(h.env.tenantId, id))?.state).toBe("human_review");
     await h.orchestrator.cancel(h.env.tenantId, id, OPERATOR);
     await expect(
       h.orchestrator.rejectChange(h.env.tenantId, id, { decidedBy: OPERATOR, comments: "x" }),

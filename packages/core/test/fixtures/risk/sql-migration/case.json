@@ -1,0 +1,16 @@
+{
+  "description": "A SQL migration.",
+  "files": [
+    {
+      "path": "migrations/0001_notes.sql",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H1"]
+  }
+}

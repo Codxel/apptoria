@@ -1,0 +1,17 @@
+{
+  "description": "A copy change whose approval waived one finding.",
+  "files": [
+    {
+      "path": "src/components/Welcome.tsx",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "binary": false
+    }
+  ],
+  "waivedFindings": 1,
+  "expect": {
+    "level": "medium",
+    "rules": ["M7"]
+  }
+}

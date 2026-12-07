@@ -1,0 +1,16 @@
+{
+  "description": "A middleware file.",
+  "files": [
+    {
+      "path": "src/middleware.ts",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H2"]
+  }
+}

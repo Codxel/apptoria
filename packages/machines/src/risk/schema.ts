@@ -1,10 +1,7 @@
 import { RiskLevelSchema } from "@apptoria/core";
 import { z } from "zod";
 
-/**
- * What the risk classifier returns (wire schema). Registered and engine-tested now so milestone 4
- * starts from a proven schema; no call builder exists until then.
- */
+/** What the risk classifier returns (wire schema); `riskClassifierCall` builds the call. */
 export const RiskClassifierOutputSchema = z.strictObject({
   level: RiskLevelSchema,
   reasons: z.array(z.string()),

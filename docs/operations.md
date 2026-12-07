@@ -1,8 +1,8 @@
 # Operations
 
-How to run the factory day to day on the Operator's machine (phase 1): the background runner, logs, updating, spend, backup and restore, publishing, and autostart. Commands are written as `corepack pnpm factory ...`, run from the factory folder; the CLI prints its own hints the way it was started. Design: [design/milestone-3.md](design/milestone-3.md). Decisions: `brain/decisions/0019` to `0021`.
+How to run the factory day to day on the Operator's machine (phase 1): the background runner, logs, updating, spend, backup and restore, publishing, autostart, and the automatic merge with its hooks. Commands are written as `corepack pnpm factory ...`, run from the factory folder; the CLI prints its own hints the way it was started. Design: [design/milestone-3.md](design/milestone-3.md) and [design/milestone-4.md](design/milestone-4.md). Decisions: `brain/decisions/0019` to `0022`.
 
-Everything below writes inside `APPTORIA_HOME` (default `.apptoria` in the factory folder), except three things the Operator asks for by name: a merge into a product repo (`factory approve`), a copy of each backup to `APPTORIA_BACKUP_DIR`, and a push to a remote (`factory publish`).
+Everything below writes inside `APPTORIA_HOME` (default `.apptoria` in the factory folder), except: a merge into a product's local default branch (`factory approve`, or the factory's automatic merge of a low-risk change, section 8), the two merge hook files in each product's git folder (section 8), a copy of each backup to `APPTORIA_BACKUP_DIR`, and a push to a remote (`factory publish`). Nothing is ever pushed except by `factory publish`.
 
 ## 1. The background runner
 
@@ -17,8 +17,8 @@ corepack pnpm factory runner restart    # stop, then start (after an update)
 ```
 
 - **Who runs a task.** When a runner is running, `task`, `resume`, `answer`, `plan --approve`, `approve`, and `reject` hand the run to it and return at once (`T-NNNN is queued for the runner (N of 3 slots in use)`). With no runner they run in the terminal, as before. `--foreground` keeps a run in the terminal; `task --queue` queues it even with no runner (start one later). A foreground run also takes a slot, so the runner starts fewer tasks meanwhile.
-- **Human waits stay with you.** Questions (`awaiting_answers`), plan approval (`plan_review`), and the final decision (`risk`) take no slot and are never answered by the runner. `factory status` lists them under `Waiting for you (N)` with the next command for each. After you answer, the task goes back to the runner.
-- **Tasks from before milestone 3** (and any run you interrupt in the terminal) are `manual`: the runner never picks them up. `factory resume T-NNNN` hands one to it.
+- **Human waits stay with you.** Questions (`awaiting_answers`), plan approval (`plan_review`), and the decision on a change that did not merge on its own (`human_review`) take no slot and are never answered by the runner. `factory status` lists them under `Waiting for you (N)` with the next command for each, and a `human_review` task with its level (`[risk high]`, `[risk medium]`, or `[risk low: <why it did not merge on its own>]`). After you answer, the task goes back to the runner. The risk classification and the automatic merge of a low-risk change run in the runner, like any other step (section 8).
+- **Tasks from before milestone 3** (and any run you interrupt in the terminal) are `manual`: the runner never picks them up. `factory resume T-NNNN` hands one to it. A task that milestone 3 parked at `risk` stays `manual` after the update and is listed under `Waiting for you`: `approve` or `reject` it as before, or `resume` it to classify it and let a low-risk change merge on its own.
 - **Leases.** Every run, in the runner or in a terminal, holds a lease in the database and heartbeats it every 20 seconds. A lease that stops heartbeating for 90 seconds is reaped and the task runs again from its last completed step. A task whose worker crashes twice in a row (`runner.maxAbandons`, default 2) is blocked with the log line instead of retried again; the first retry waits a minute.
 - **Restart and reboot.** Task state lives in SQLite and every step is re-entrant, so after `runner stop --now`, a crash, or a reboot, `runner start` continues each task from its last completed step. Nothing else is needed.
 - **Cancel.** `factory cancel T-NNNN` stops a running task first (up to 30 seconds), then cancels it as before.
@@ -36,7 +36,7 @@ All runner files live in `<APPTORIA_HOME>/runner/`:
 |---|---|
 | `runner.json` | The live runner: pid, host, build, start time |
 | `runner.log` | The runner's own log: claims, leases, housekeeping, errors |
-| `notices.jsonl` | One JSON line per notice: a task waiting for you, blocked, done, or deferred, and warnings |
+| `notices.jsonl` | One JSON line per notice: a task waiting for you, blocked, done, merged automatically, or deferred, warnings, and a hand merge of a factory branch the hooks noticed |
 | `tasks/T-NNNN.log` | One log per task run by the runner |
 
 ```powershell
@@ -63,7 +63,7 @@ corepack pnpm factory runner start
 corepack pnpm factory doctor
 ```
 
-A runner started before an update keeps running the old build; `factory status` and `runner status` print `The runner is running an older build. Restart it: ... runner restart`. Database migrations are additive: an older build keeps working against a newer schema it understands, and a database newer than the build stops the build with a clear error instead of corrupting data.
+A runner started before an update keeps running the old build; `factory status` and `runner status` print `The runner is running an older build. Restart it: ... runner restart`. The merge hooks call the built CLI, so `corepack pnpm build` also updates what they run; `factory hooks status` shows a product whose hooks need rewriting (section 8). Database migrations are additive: an older build keeps working against a newer schema it understands, and a database newer than the build stops the build with a clear error instead of corrupting data.
 
 ## 4. Spend
 
@@ -115,6 +115,7 @@ corepack pnpm factory backup --verify <id>   # check every file against its hash
 2. Stop the runner (`corepack pnpm factory runner stop`), point `APPTORIA_HOME` at the restored folder in `.env` (or swap the folders), and recreate `.env` from `.env.example` if it was lost.
 3. Check it: `corepack pnpm factory status`, then `corepack pnpm factory doctor`.
 4. Continue: `corepack pnpm factory runner start`, or `corepack pnpm factory resume T-NNNN`. A missing worktree is recreated from the task branch on the next run; a task that was running when the backup was taken reruns its current step.
+5. Merge hooks: a restored product has no hooks yet (hooks are not part of a git bundle), and a product kept at its old location still has hooks that point at the old data folder. `corepack pnpm factory hooks status` shows `not installed` or `installed, out of date`; `corepack pnpm factory hooks install --all` rewrites them, and the next task of a product does it too.
 
 `APPTORIA_HOME` must be on a local disk: SQLite in WAL mode does not work on a network share, and a cloud-synced folder can corrupt a live database. `factory doctor` warns about a network path. A synced folder is fine as the backup target.
 
@@ -138,3 +139,41 @@ What it pushes: the default branch only. `--branch <name>` adds a branch (task b
 ## 7. Autostart at logon
 
 The factory never installs autostart. `corepack pnpm factory runner autostart --print` prints what to do for this machine. On Windows: save the two printed lines (`cd /d "<factory folder>"` and `corepack pnpm factory runner start`) as `apptoria-runner.cmd` in your Startup folder (`Win+R`, `shell:startup`, Enter). Remove the file to turn it off. If you use `APPTORIA_HOME` or other settings, keep them in `.env` so the runner started at logon sees them too.
+
+## 8. Automatic merge and the merge hooks
+
+After the reviews approve a change, the factory classifies its risk (code rules first, then the `riskClassifier` machine unless the rules already say high; the final level is the maximum) and records the `risk-gate` check. Details: [task-lifecycle.md](task-lifecycle.md#risk-classification). Decision: `brain/decisions/0022`.
+
+- **Low risk merges on its own.** When the check passes (low risk, the task branch up to date with the default branch, automatic merge on), the runner merges the task into the product's local default branch with the usual merge commit `Merge T-NNNN: <title>`, records the decision with actor `factory`, and finishes the task: `Merged automatically into main as <sha12> (risk low). Nothing was pushed`. A notice says so. It never pushes; publishing stays `factory publish`.
+- **Everything else waits for you** at `human_review` with the reason in the note: `Risk <level>: <reason>[: files]. Waiting for your review. Branch <branch>`, `Risk high: the classifier did not answer (<cause>)`, or `Risk low, not merged automatically: <blocker text>` (for example the default branch moved since the task started; syncing the branch is later work). Run `factory review T-NNNN`, then `factory approve T-NNNN` (merges at any level, prints `Risk: <level>` first) or `factory reject T-NNNN --comments "..."`.
+- **A refused automatic merge loses nothing.** Modified files in the product's main working tree, a conflict, or a moved branch move the task to `human_review` with `Automatic merge refused (<reason>): <detail>. Nothing was lost: branch <branch> is intact`. It is never retried on its own: fix the cause and `approve` (modified files, moved branch), or `reject --comments` (a conflict).
+- **Switches.** Automatic merge is on for a task only when all four agree:
+  - the factory config: `risk: { autoMerge: false }` in `factory.config.ts` turns it off;
+  - the session: `APPTORIA_AUTO_MERGE=off` (or `0`, `false`) in `.env` or the environment turns it off; it cannot turn it on against the config. Set it before `runner start`, since the runner reads it at start;
+  - the product: `"risk": { "autoMerge": false }` in the product's `brain/factory.json` (read at the task's base commit);
+  - the task: `corepack pnpm factory task "..." --repo <path> --no-auto-merge`.
+
+  Turning it off while a task is at `automerge` sends that task to `human_review`. `factory doctor` prints `Automatic merge: on` or which switch turned it off; `factory config` shows the whole `risk` block (`autoMerge`, `installHook`, `skipModelWhenRulesHigh`, `maxPatchChars`, `mediumLines`, `mediumFiles`). The product's `brain/factory.json` can also list critical paths (`"risk": { "critical": ["src/pricing/**"] }`) that are always high risk.
+- **Cost.** One classifier run per approved head, normally a few cents, never more than its machine cap ($0.25); none when the rules already say high. `factory cost --by machine` shows it as `riskClassifier`. At the daily cap the task waits at `risk` until midnight; you can approve it by hand meanwhile.
+
+### Merge hooks
+
+Each product repo gets two hooks, so a hand merge cannot slip a change past the gate:
+
+- `pre-merge-commit` refuses `git merge` into the default branch when it brings in a `factory/` task branch that has neither a passing check nor your approval of that exact head. It prints the task, its risk and rule reasons, and what to run: `factory review`, `factory approve` (the factory then merges it for you), and `git merge --abort`. `git commit` after the refusal, or `git merge --no-verify`, overrides it on your own authority; the message says so.
+- `post-merge` warns after a fast-forward of an uncleared task branch (git runs no hook before a fast-forward), shows `git reset --hard ORIG_HEAD` to undo it and `factory approve T-NNNN` to keep it and record your approval, and adds a notice to `notices.jsonl`.
+- Any other merge (your own branches, merges into other branches) is silent.
+
+Where and when: the files go into the product's `<git common dir>/hooks` (normally `<product>/.git/hooks`), so they cover every worktree of the product. The factory installs them the first time a task of the product gets a worktree, unless `risk.installHook: false`. They hold no state: each calls `factory gate`, which reads the factory's own records (it loads no `.env`, no engine, and no config, takes no lock, and calls no model). Git 2.29 or later is needed; `factory doctor` checks it.
+
+```powershell
+corepack pnpm factory hooks status               # one line per product: installed, out of date, not installed, or why not
+corepack pnpm factory hooks install demo-app     # install or update one product (or --all); exit 2 if one could not be protected
+corepack pnpm factory hooks install demo-app --print   # write nothing: show the scripts and the line for the product's own hook
+corepack pnpm factory hooks remove demo-app      # delete only the factory's own hook files (or --all)
+```
+
+- **A product with its own hooks.** When the product sets `core.hooksPath` (husky, lefthook, and similar) or already has a `pre-merge-commit` or `post-merge` hook of its own, the factory installs nothing and reports it (`hooks status`, `doctor`, and a notice on the first task). `hooks install <project> --print` shows the one line to add to the product's own hook.
+- **After a restore or a move.** The hook script holds the paths of the factory's CLI, node, and data folder. When the factory folder or the data folder moved, or another data folder installed last (the dry runs of the examples do that), `hooks status` shows `installed, out of date`; `hooks install --all`, or the next task of the product, rewrites them.
+- **When the factory is missing.** If the factory's CLI entry is not found (the factory folder was deleted or moved), the hook prints a warning and lets the merge through, so a product never becomes unusable. If the factory is there but the gate cannot answer (an error, an unreadable database), the hook refuses the merge and shows `git merge --no-verify` as the override.
+- **What they do not cover:** fast-forwards are only warned about; `git commit` after a refused merge, `--no-verify`, `--squash`, `rebase`, `cherry-pick`, `reset`, and `branch -f` are not checked. They guard against a slip, not against you; agents cannot merge at all.

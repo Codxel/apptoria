@@ -221,6 +221,7 @@ describe("doctor", () => {
     playwrightCore: () => false,
     browser: () => undefined,
     runner: async () => undefined,
+    projects: async () => [],
   };
 
   it("exits 0 when a real run can start, never printing the key", async () => {
@@ -233,6 +234,30 @@ describe("doctor", () => {
     expect(c.text()).toContain("Browser: none");
     expect(c.text()).toContain("Ready: a real run can start.");
     expect(c.text()).not.toContain("sk-ant-secret");
+  });
+
+  it("reports automatic merge, the git version for the hooks, and each product's merge hooks", async () => {
+    const c = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    const repo = join(c.io.homeDir, "demo");
+    mkdirSync(repo, { recursive: true });
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    const probes: DoctorProbes = {
+      ...allGood,
+      projects: async () => [
+        { tenantId: "local", projectId: "demo", location: repo, createdAt: "2026-12-07T00:00:00Z" },
+      ],
+    };
+    expect(await doctorCommand([], c.io, probes)).toBe(0);
+    expect(c.text()).toContain("Automatic merge: on (");
+    expect(c.text()).toContain("Merge hooks (demo): not installed");
+    expect(c.text()).toContain("Merge hooks: details and fixes with: factory hooks status");
+    expect(c.text()).not.toContain("needed for the merge hooks");
+
+    const off = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_AUTO_MERGE: "off" });
+    const oldGit = { ...allGood, git: () => "git version 2.28.1" };
+    expect(await doctorCommand([], off.io, oldGit)).toBe(0);
+    expect(off.text()).toContain("Automatic merge: off in this session (APPTORIA_AUTO_MERGE)");
+    expect(off.text()).toContain("git: 2.29 or later is needed for the merge hooks; update Git");
   });
 
   it("exits 1 for a missing key, a missing binary, or no git", async () => {
@@ -449,11 +474,11 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(await run(["answer", "T-0001", "--answers", answersPath], a.io)).toBe(0);
     expect(a.err).toEqual([]);
     expect(a.text()).toContain("Recorded 1 answer(s) and 0 unanswered for T-0001, round 1.");
-    expect(a.text()).toMatch(/T-0001 is risk: Approved in round 1\./);
+    expect(a.text()).toMatch(/T-0001 is human_review: Risk medium: /);
 
     const again = io();
     expect(await run(["answer", "T-0001", "--template", templatePath], again.io)).toBe(1);
-    expect(again.err.join("\n")).toContain("T-0001 is not awaiting answers (state risk)");
+    expect(again.err.join("\n")).toContain("T-0001 is not awaiting answers (state human_review)");
   });
 
   it("answer --no-run records the answers and stops", async () => {
@@ -533,11 +558,13 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     const approve = io(scriptEnv);
     expect(await run(["plan", id, "--approve"], approve.io)).toBe(0);
     expect(approve.text()).toContain(`Plan approved for ${id}.`);
-    expect(approve.text()).toMatch(new RegExp(`${id} is risk: Approved in round 1\\.`));
+    expect(approve.text()).toMatch(
+      new RegExp(`${id} is human_review: Risk high: The spec declares a sensitive area`),
+    );
 
     const late = io(scriptEnv);
     expect(await run(["plan", id, "--approve"], late.io)).toBe(1);
-    expect(late.err.join("\n")).toContain("is not in plan review (state risk)");
+    expect(late.err.join("\n")).toContain("is not in plan review (state human_review)");
   });
 
   it("resume --instructions-file passes the file text, and status T-NNNN shows the details", async () => {

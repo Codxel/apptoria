@@ -1,0 +1,149 @@
+{
+  "description": "20 stylesheets.",
+  "files": [
+    {
+      "path": "src/styles/part-01.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-02.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-03.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-04.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-05.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-06.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-07.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-08.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-09.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-10.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-11.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-12.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-13.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-14.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-15.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-16.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-17.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-18.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-19.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "path": "src/styles/part-20.css",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "medium",
+    "rules": ["M2"]
+  }
+}

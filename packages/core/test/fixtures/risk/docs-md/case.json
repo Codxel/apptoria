@@ -1,0 +1,16 @@
+{
+  "description": "A docs page.",
+  "files": [
+    {
+      "path": "docs/guide.md",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "A component renamed with no other edit.",
+  "files": [
+    {
+      "path": "src/components/NoteCard.tsx",
+      "status": "renamed",
+      "additions": 0,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "low",
+    "rules": []
+  }
+}

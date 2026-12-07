@@ -11,11 +11,11 @@ flowchart TD
         US["User (phase 3)<br/>self-service requester"]
     end
 
-    OP["1. OPERATOR (human)<br/>final authority<br/>approves plans, risky merges, brain decisions<br/>stops, cancels, redirects any task<br/>Client's intermediary in phase 2"]
+    OP["1. OPERATOR (human)<br/>final authority<br/>approves plans, medium- and high-risk merges, brain decisions<br/>stops, cancels, redirects any task<br/>Client's intermediary in phase 2"]
 
     subgraph L2["2. FACTORY CONTROL (code)"]
         RU["Factory rules<br/>hooks, risk-gate merge gate,<br/>security.md, budgets, limits"]
-        OR["Orchestrator<br/>runs the sequence, retries, limits,<br/>state, concurrency<br/>only thing that starts machines"]
+        OR["Orchestrator<br/>runs the sequence, retries, limits,<br/>state, concurrency<br/>only thing that starts machines and merges<br/>merges low risk on its own through the gate"]
     end
 
     PS["3. PRODUCT SUPERVISOR (Fable 5.2)<br/>one per product<br/>analysis, questionnaire, spec,<br/>scope, priorities, acceptance criteria,<br/>in-scope answers for other agents"]
@@ -49,12 +49,12 @@ flowchart TD
 |---|---|---|---|---|
 | 1 | **Operator** | Human | Final say on everything. Approves plans that need a human, medium- and high-risk merges, and brain decisions. Relays between the Client and the factory in phase 2. | |
 | 2 | **Factory rules** | Code and config | Hooks, the `risk-gate` merge gate (plus branch protection once a product is on GitHub), `brain/security.md`, budgets, and loop limits. Hold even if every agent is wrong. | Be changed by any agent |
-| 2 | **Orchestrator** | Code | Moves each task through the machines, enforces limits and budgets, keeps state, and is the only component that starts agents. | Make product decisions |
+| 2 | **Orchestrator** | Code | Moves each task through the machines, enforces limits and budgets, keeps state, and is the only component that starts agents and merges. Merges a low-risk change on its own when the `risk-gate` check passes (low risk, up to date with the default branch, automatic merge on); every other change only on the Operator's approval. Never pushes. | Make product decisions, merge anything the gate did not pass without the Operator, push |
 | 3 | **Product Supervisor** | Agent, Fable 5.2 | Owns one product: analyzes requirements, writes the questionnaire and the spec, picks the stack, sets scope, priorities, acceptance criteria, and increments. Answers in-scope questions from execution agents and decides whether out-of-scope findings become new tasks. | Write code, approve or merge changes, lower risk, approve its own plan when a human is required, override levels 1 and 2 |
 | 4 | **Builder** | Agent, Opus 5.5 | Implements the spec with TDD on the task branch. | Push to `main`, change scope, edit `brain/` |
 | 4 | **Reviewers** | Agents | Review security, UX, UI, and code with clean context against the spec and the brain. | Edit code, see the builder's conversation |
 | 4 | **Approver** | Agent, Opus 5.5 | Consolidates the four reviews into approve or changes requested. | Merge, override the risk classifier |
-| 4 | **Risk classifier** | Code + agent | Sets low, medium, or high risk; the highest of rules and model wins. | Lower a risk the rules raised |
+| 4 | **Risk classifier** | Code + agent | Sets low, medium, or high risk; the highest of rules and model wins. The rules run first; when they already say high, the model is not called. | Lower a risk the rules raised, use any tool, see the reviews, merge |
 | 4 | **Brain writer** | Agent, Sonnet 5.5 | Proposes new brain entries after each merge. | Accept its own decisions or security changes |
 | | **Client** | Human, phase 2 | Commissions an app; answers and approves through the Operator. | Talk to the factory directly, see internal information |
 | | **User** | Human, phase 3 | Requests and approves their own app through the platform, and answers the intake questionnaire directly (client version). | See internal information, override levels 1 and 2 |
@@ -100,10 +100,11 @@ sequenceDiagram
     V-->>O: Changes requested (max 3 rounds)
     O->>B: Fix
     V-->>O: Approved
-    O->>K: Classify risk
-    K-->>O: Low: auto-merge / Medium-High: human
-    O-->>R: Review request (medium or high risk)
-    R->>O: factory approve (phase 2+: PR approval)
+    O->>K: Classify risk (rules first, then the model)
+    K-->>O: Level and reasons
+    O->>O: Low, up to date, automatic merge on: merge into local main through the gate (never pushed)
+    O-->>R: Otherwise: review request with the level and the reason
+    R->>O: factory approve or reject (phase 2+: PR approval)
 ```
 
 ## Escalation paths
@@ -116,7 +117,8 @@ sequenceDiagram
 | CI fails 3 times, or 3 review rounds without approval | Operator | Task goes to `blocked` with the last error or findings |
 | Budget or time limit reached | Operator | The orchestrator stops the current machine; task `blocked` |
 | A hook blocks an action | Orchestrator, then Operator | The step fails; repeated blocks put the task in `blocked` |
-| Medium or high risk | Operator | The merge waits for `factory approve` (a PR approval in phase 2+); `risk-gate` enforces it |
+| Medium or high risk, a classifier that cannot answer, or a low-risk change that is behind the default branch | Operator | The merge waits for `factory approve` (a PR approval in phase 2+); `risk-gate` enforces it. A low-risk change that passes the gate is merged by the orchestrator on its own |
+| The automatic merge is refused (modified files, a conflict, a moved branch) | Operator | The task waits at `human_review`; nothing is lost and nothing is retried on its own |
 | Questionnaire unanswered for 14 days | Operator | Task goes to `blocked` |
 | The Supervisor's request is refused by the model | Orchestrator | Automatic fallback to Opus 5.5 |
 

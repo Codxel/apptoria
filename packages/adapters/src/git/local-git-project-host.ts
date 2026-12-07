@@ -1,7 +1,14 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import type { Project, ProjectHost, Workspace } from "@apptoria/core";
+import type {
+  MergeGateStatus,
+  MergeReadiness,
+  Project,
+  ProjectHost,
+  Workspace,
+} from "@apptoria/core";
+import { installGateHooks } from "./gate-hook.js";
 import { ensureNoHooksDir, type GitOptions, type GitResult, git, gitOut } from "./git.js";
 
 /** Per-worktree lock files a killed `git add` or `git commit` leaves behind. */
@@ -15,6 +22,19 @@ export type LocalGitProjectHostOptions = {
    * section 12). Default `<APPTORIA_HOME>/tmp/no-hooks`, next to `worktreesDir`.
    */
   noHooksDir?: string;
+  /**
+   * The merge hooks of milestone 4 design 4.2 and section 8, filled by `compose()`. Without it,
+   * or with `enabled: false` (`risk.installHook: false`), `ensureMergeGate` returns `disabled`.
+   */
+  gateHook?: {
+    nodePath: string;
+    cliEntry: string;
+    home: string;
+    dbPath?: string;
+    /** How the Operator starts the factory, written into the hook's messages. */
+    prefix?: string;
+    enabled: boolean;
+  };
 };
 
 /** The folder name of the temporary worktree a merge uses when the default branch is free. */
@@ -149,6 +169,26 @@ function splitZ(text: string): string[] {
 }
 
 /**
+ * The default branch of the repository at `cwd`: `main` when it exists, else the branch of the
+ * main worktree. The one rule the host and `factory gate` share.
+ */
+export async function defaultBranchOf(cwd: string, noHooksDir?: string): Promise<string> {
+  const opts = noHooksDir !== undefined ? { noHooksDir } : {};
+  const main = await git(["show-ref", "--verify", "--quiet", "refs/heads/main"], {
+    cwd,
+    allowFailure: true,
+    ...opts,
+  });
+  if (main.exitCode === 0) return "main";
+  const list = parseWorktreeList(
+    await gitOut(["worktree", "list", "--porcelain"], { cwd, ...opts }),
+  );
+  const branch = list[0]?.branch;
+  if (!branch) throw new Error(`Cannot determine the default branch of ${cwd}`);
+  return branch;
+}
+
+/**
  * `ProjectHost` on local git repositories (phase 1). Task worktrees live in
  * `<worktreesDir>/<tenantId>/<projectId>/<taskId>`. Every call is `execFile("git", ...)`; the
  * default branch is never checked out, committed to, or moved.
@@ -156,9 +196,11 @@ function splitZ(text: string): string[] {
 export class LocalGitProjectHost implements ProjectHost {
   private readonly worktreesDir: string;
   readonly noHooksDir: string;
+  private readonly gateHook: LocalGitProjectHostOptions["gateHook"];
 
   constructor(options: LocalGitProjectHostOptions) {
     this.worktreesDir = resolve(options.worktreesDir);
+    this.gateHook = options.gateHook;
     this.noHooksDir = resolve(
       options.noHooksDir ?? join(dirname(this.worktreesDir), "tmp", "no-hooks"),
     );
@@ -189,15 +231,7 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   private async defaultBranch(cwd: string): Promise<string> {
-    const main = await this.git(["show-ref", "--verify", "--quiet", "refs/heads/main"], {
-      cwd,
-      allowFailure: true,
-    });
-    if (main.exitCode === 0) return "main";
-    const list = parseWorktreeList(await this.gitOut(["worktree", "list", "--porcelain"], { cwd }));
-    const branch = list[0]?.branch;
-    if (!branch) throw new Error(`Cannot determine the default branch of ${cwd}`);
-    return branch;
+    return defaultBranchOf(cwd, this.hooksOff());
   }
 
   async inspect(project: Project): Promise<{ defaultBranch: string; headSha: string }> {
@@ -435,6 +469,67 @@ export class LocalGitProjectHost implements ProjectHost {
     );
     if (count === "0") {
       await this.git(["branch", "-D", ws.branch], { cwd });
+    }
+  }
+
+  /** `git merge-base --is-ancestor`: exit 0 is yes, 1 is no, anything else is an error. */
+  private async isAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean> {
+    const result = await this.git(["merge-base", "--is-ancestor", ancestor, descendant], {
+      cwd,
+      allowFailure: true,
+    });
+    if (result.exitCode === 0) return true;
+    if (result.exitCode === 1) return false;
+    throw new Error(
+      `git merge-base --is-ancestor ${ancestor} ${descendant} failed in ${cwd}: ${result.stderr.trim()}`,
+    );
+  }
+
+  /**
+   * How the reviewed head relates to the default branch (milestone 4 design 4.1): up to date
+   * when the default branch tip is an ancestor of the head, already merged when the default
+   * branch contains the head, and the number of default branch commits the head lacks. Read-only.
+   */
+  async mergeReadiness(project: Project, input: { headSha: string }): Promise<MergeReadiness> {
+    const cwd = project.location;
+    checkRef(input.headSha);
+    const head = input.headSha;
+    const known = await this.git(["cat-file", "-e", `${head}^{commit}`], {
+      cwd,
+      allowFailure: true,
+    });
+    if (known.exitCode !== 0) throw new Error(`${head} is not a commit in ${cwd}`);
+    const defaultBranch = await this.defaultBranch(cwd);
+    const ref = `refs/heads/${defaultBranch}`;
+    const defaultSha = await this.gitOut(["rev-parse", "--verify", `${ref}^{commit}`], { cwd });
+    const upToDate = await this.isAncestor(cwd, ref, head);
+    const alreadyMerged = await this.isAncestor(cwd, head, ref);
+    const behindBy = Number(await this.gitOut(["rev-list", "--count", `${head}..${ref}`], { cwd }));
+    return { defaultBranch, defaultSha, upToDate, alreadyMerged, behindBy };
+  }
+
+  /**
+   * Installs or updates the two merge hooks in the product's hooks folder (milestone 4 design
+   * 8.2). Idempotent; never throws: a product it cannot protect is reported with its reason.
+   */
+  async ensureMergeGate(project: Project): Promise<MergeGateStatus> {
+    const hook = this.gateHook;
+    if (!hook?.enabled) return { status: "disabled" };
+    try {
+      return await installGateHooks(project.location, {
+        nodePath: hook.nodePath,
+        cliEntry: hook.cliEntry,
+        home: hook.home,
+        ...(hook.dbPath !== undefined ? { dbPath: hook.dbPath } : {}),
+        ...(hook.prefix !== undefined ? { prefix: hook.prefix } : {}),
+        tenantId: project.tenantId,
+        projectId: project.projectId,
+      });
+    } catch (error) {
+      return {
+        status: "unsupported",
+        detail: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 

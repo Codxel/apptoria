@@ -219,8 +219,8 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     await stopRunner();
     const here = io();
     expect(await run(["resume", id], here.io)).toBe(0);
-    expect(here.text()).toMatch(new RegExp(`${id} is risk: Approved in round 1\\.`));
-    expect(await recordOf(id)).toMatchObject({ state: "risk", dispatch: "manual" });
+    expect(here.text()).toMatch(new RegExp(`${id} is human_review: Risk medium: `));
+    expect(await recordOf(id)).toMatchObject({ state: "human_review", dispatch: "manual" });
 
     // plan --approve hands off; plan --approve --foreground would run here.
     const scriptEnv = { APPTORIA_FAKE_SCRIPT: planScript };
@@ -291,7 +291,7 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
       `  ${parkedId}  awaiting_answers  Run: corepack pnpm factory resume ${parkedId}  (answer in the terminal)`,
     );
     expect(text).toContain(
-      "  T-0002  risk  Run: corepack pnpm factory review T-0002  (the change, its reviews, and the verdicts)",
+      "  T-0002  human_review  [risk medium]  Run: corepack pnpm factory review T-0002  (the change, its reviews, and the verdicts)",
     );
 
     const detail = io();

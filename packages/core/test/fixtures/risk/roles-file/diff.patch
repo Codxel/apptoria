@@ -1,0 +1,7 @@
+diff --git a/src/roles.ts b/src/roles.ts
+new file mode 100644
+index 0000000..e9fa7ec
+--- /dev/null
++++ b/src/roles.ts
+@@ -0,0 +1 @@
++export const ROLES = ["editor", "viewer"];

@@ -1,0 +1,4 @@
+diff --git a/src/components/Card.tsx b/src/components/NoteCard.tsx
+similarity index 100%
+rename from src/components/Card.tsx
+rename to src/components/NoteCard.tsx

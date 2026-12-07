@@ -2,7 +2,8 @@
  * Schema migrations, applied in order and tracked with `PRAGMA user_version`. The tables
  * mirror the future Postgres schema: every row carries `tenant_id`. Migrations are additive, so an
  * older build keeps working against a newer schema it knows; see docs/design/milestone-3.md 3.1
- * for the meaning of the milestone 3 columns (leases, runners, spend, publications).
+ * for the meaning of the milestone 3 columns (leases, runners, spend, publications) and
+ * docs/design/milestone-4.md 3.1 for migration 4 (a data statement only).
  */
 export const MIGRATIONS: readonly string[] = [
   `
@@ -127,5 +128,11 @@ export const MIGRATIONS: readonly string[] = [
     value TEXT NOT NULL,
     PRIMARY KEY (tenant_id, key)
   );
+  `,
+  // Migration 4 (docs/design/milestone-4.md 3.1): from milestone 4 `risk` has a handler, so the
+  // runner would classify and could merge a task that milestone 3 parked there for the Operator.
+  // Those tasks stay with the Operator: approve, reject, or resume them by hand.
+  `
+  UPDATE tasks SET dispatch = 'manual' WHERE state = 'risk';
   `,
 ];

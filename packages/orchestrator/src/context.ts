@@ -10,6 +10,7 @@ import type {
   EngineCatalog,
   FactoryConfig,
   LeakOptions,
+  MergeGateStatus,
   Notifier,
   Project,
   ProjectHost,
@@ -176,7 +177,53 @@ export async function ensureWorkspace(ctx: Ctx): Promise<{ project: Project; ws:
     branch: taskBranchName(ctx.task.id, ctx.task.title),
   });
   await writeRunState(ctx.d.runLog, ctx.ref, { ...state, workspace: ws });
+  await ensureMergeGate(ctx, project);
   return { project, ws };
+}
+
+/** Statuses that need no word to the Operator: the product is protected, or the hooks are off. */
+const QUIET_GATE_STATUSES: ReadonlySet<MergeGateStatus["status"]> = new Set([
+  "installed",
+  "updated",
+  "current",
+  "disabled",
+]);
+
+/** The notice for a product the merge hooks could not protect (milestone 4 design 8.2). */
+export function mergeGateNote(status: MergeGateStatus): string {
+  const why = status.detail ? `: ${status.detail}` : "";
+  switch (status.status) {
+    case "foreign_hooks_path":
+    case "foreign_hook":
+      return `Merge hooks not installed${why}. Hand merges of factory branches are not checked; run "factory hooks install --print" for the line to add to the product's own hook`;
+    default:
+      return `Merge hooks not installed (${status.status})${why}. Hand merges of factory branches are not checked`;
+  }
+}
+
+/**
+ * Makes the product enforce the risk gate the first time a task gets a worktree (milestone 4
+ * design 8.2). Never fails the task: a product that cannot be protected, or an error, becomes
+ * one notice.
+ */
+async function ensureMergeGate(ctx: Ctx, project: Project): Promise<void> {
+  const host = ctx.d.host;
+  if (!host.ensureMergeGate) return;
+  let status: MergeGateStatus;
+  try {
+    status = await host.ensureMergeGate(project);
+  } catch (error) {
+    status = {
+      status: "unsupported",
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+  if (QUIET_GATE_STATUSES.has(status.status)) return;
+  await event(ctx, {
+    type: "notice",
+    note: mergeGateNote(status),
+    data: { mergeGate: status.status },
+  });
 }
 
 export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
@@ -202,17 +249,21 @@ export function brainTools(
 
 /**
  * Budget, active-duration, and daily cap gate before an agent step. Blocks the task and returns
- * false when a task limit is reached. At the daily cap the task is not blocked: it is deferred to
+ * false when a task limit is reached; with `onTaskLimit: "report"` it returns the limit's note as
+ * `limit` instead of blocking. At the daily cap the task is not blocked: it is deferred to
  * the next local midnight with one notice, and the handler parks (design section 8). Otherwise
  * returns the money the step may use: the task remainder, never more than what is left today.
  */
 export async function gate(
   ctx: Ctx,
   from: TaskState,
-): Promise<{ ok: true; remainingUsd: number } | { ok: false }> {
+  options: { onTaskLimit?: "block" | "report" } = {},
+): Promise<{ ok: true; remainingUsd: number } | { ok: false; limit?: string }> {
   const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
   const check = checkLimits(cost, ctx.d.config);
   if (!check.ok) {
+    // `report` (the risk step, milestone 4 design 6.2): the caller records the limit and goes on.
+    if (options.onTaskLimit === "report") return { ok: false, limit: check.note };
     await block(ctx, from, check.note);
     return { ok: false };
   }

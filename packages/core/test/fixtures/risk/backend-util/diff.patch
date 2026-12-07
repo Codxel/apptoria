@@ -1,0 +1,7 @@
+diff --git a/src/lib/dates.ts b/src/lib/dates.ts
+index 1948bb1..a8f63a0 100644
+--- a/src/lib/dates.ts
++++ b/src/lib/dates.ts
+@@ -1 +1,2 @@
+ export const today = () => new Date().toISOString().slice(0, 10);
++export const year = () => new Date().getFullYear();

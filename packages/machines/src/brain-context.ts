@@ -18,8 +18,12 @@ function decisionLine(d: BrainDecision): string {
 export type BrainContextOptions = {
   /** Core files to inline, by name (`security.md`). Default: all. The rest are listed by path. */
   coreFiles?: readonly string[];
-  /** The agent has the brain tools: point it at `brain_search` and `brain_read` instead of Read. */
-  tools?: boolean;
+  /**
+   * `true`: the agent has the brain tools; point it at `brain_search` and `brain_read` instead of
+   * Read. `false` (default): it reads entries with Read. `"none"`: it has no tool at all and only
+   * the inlined text is available (the risk classifier).
+   */
+  tools?: boolean | "none";
 };
 
 const FILE_HEADER = [
@@ -34,6 +38,17 @@ const TOOLS_HEADER = [
   'Paths below are cited as brain/<name> with their layer. Search the brain with brain_search and open an entry with brain_read (pass layer "factory" or "project" when both layers have the path) before you rely on it.',
 ];
 
+const NO_TOOLS_HEADER = [
+  "The brain is the long-term memory for this work, in two layers: factory and project.",
+  `Project entries override factory entries with the same subject, except the factory ${NEVER_OVERRIDDEN}, which always applies and cannot be relaxed.`,
+  "You cannot open entries. Rely only on the text inlined below; the other paths are listed for reference.",
+];
+
+function header(tools: BrainContextOptions["tools"]): string[] {
+  if (tools === "none") return NO_TOOLS_HEADER;
+  return tools ? TOOLS_HEADER : FILE_HEADER;
+}
+
 /**
  * Renders the `<brain>` block for system prompts (design section 6): for each layer the full
  * text of the core files, then one index line per decision, then the other entry paths.
@@ -44,7 +59,7 @@ export function renderBrainContext(snapshot: BrainSnapshot, options?: BrainConte
   );
   const inline = (path: string) =>
     options?.coreFiles === undefined || options.coreFiles.some((name) => path === `brain/${name}`);
-  const out: string[] = ["<brain>", ...(options?.tools ? TOOLS_HEADER : FILE_HEADER)];
+  const out: string[] = ["<brain>", ...header(options?.tools)];
   for (const layer of LAYERS) {
     const layerCore = snapshot.core.filter((d) => d.layer === layer);
     const core = layerCore.filter((d) => inline(d.path));

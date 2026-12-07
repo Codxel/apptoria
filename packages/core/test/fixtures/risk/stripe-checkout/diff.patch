@@ -1,0 +1,7 @@
+diff --git a/src/lib/stripe-checkout.ts b/src/lib/stripe-checkout.ts
+new file mode 100644
+index 0000000..e24f55a
+--- /dev/null
++++ b/src/lib/stripe-checkout.ts
+@@ -0,0 +1 @@
++export const plan = "pro";

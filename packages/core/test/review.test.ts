@@ -432,6 +432,18 @@ describe("Additive fields", () => {
       false,
     );
   });
+
+  it("accepts a risk block with up to 50 critical globs and rejects anything else (K6)", () => {
+    const risk = { critical: ["src/pricing/**", "config/"], autoMerge: false };
+    expect(ProjectVerifyConfigSchema.parse({ risk })).toEqual({ risk });
+    expect(ProjectVerifyConfigSchema.safeParse({ risk: {} }).success).toBe(true);
+    const tooMany = Array.from({ length: 51 }, (_, i) => `src/p${i}/**`);
+    expect(ProjectVerifyConfigSchema.safeParse({ risk: { critical: tooMany } }).success).toBe(
+      false,
+    );
+    expect(ProjectVerifyConfigSchema.safeParse({ risk: { critical: [""] } }).success).toBe(false);
+    expect(ProjectVerifyConfigSchema.safeParse({ risk: { level: "low" } }).success).toBe(false);
+  });
 });
 
 describe("OperatorDecision (milestone 3 design 3.4)", () => {

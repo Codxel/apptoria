@@ -1,0 +1,16 @@
+{
+  "description": "A product decision.",
+  "files": [
+    {
+      "path": "brain/decisions/0001-use-sqlite.md",
+      "status": "added",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H5"]
+  }
+}

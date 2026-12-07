@@ -32,6 +32,7 @@ import {
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
+  type LocalGitProjectHostOptions,
   SqliteCostLedger,
   SqliteProjectRegistry,
   SqliteTaskStore,
@@ -70,7 +71,27 @@ export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): Fa
       answerBlockDays: 14,
       ...overrides,
     },
+    // Milestone 4 design 13: automatic merge is off in the harness, so milestone 1 to 3 tests keep
+    // their shape (they end at human_review); tests of milestone 4 turn it on.
+    risk: { autoMerge: false },
   });
+}
+
+/** `testConfig` with automatic merge on (milestone 4 tests). */
+export function autoMergeConfig(overrides: Partial<FactoryConfig["limits"]> = {}): FactoryConfig {
+  return { ...testConfig(overrides), risk: { autoMerge: true } };
+}
+
+/** A classifier reply. */
+export function riskReply(level: "low" | "medium" | "high" = "low", reasons?: string[]) {
+  return {
+    structuredOutput: { level, reasons: reasons ?? [`The change is ${level} risk (src).`] },
+  };
+}
+
+/** The harness default: a classifier that answers low, unless a test scripts its own. */
+export function withDefaultClassifier(handlers: FakeHandlers): FakeHandlers {
+  return { riskClassifier: () => riskReply("low"), ...handlers };
 }
 
 export function git(cwd: string, ...args: string[]): string {
@@ -219,6 +240,8 @@ export async function makeHarness(options: {
   ledger?: boolean;
   /** The orchestrator's clock. */
   now?: () => Date;
+  /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
+  gateHook?: LocalGitProjectHostOptions["gateHook"];
 }): Promise<Harness> {
   const base = tempDir("apptoria-orch-");
   const home = join(base, "home");
@@ -241,9 +264,12 @@ export async function makeHarness(options: {
     const store = new SqliteTaskStore({ path: env.dbPath });
     const projects = new SqliteProjectRegistry({ path: env.dbPath });
     const runLog = new FsRunLog({ runsDir: env.runsDir });
-    const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
+    const host = new LocalGitProjectHost({
+      worktreesDir: env.worktreesDir,
+      ...(options.gateHook ? { gateHook: options.gateHook } : {}),
+    });
     const runner = new FakeAgentRunner({
-      handlers,
+      handlers: withDefaultClassifier(handlers),
       ...(options.defaultCostUsd !== undefined ? { defaultCostUsd: options.defaultCostUsd } : {}),
     });
     const notifier = new RecordingNotifier();
@@ -563,4 +589,47 @@ export function changesRequested(changes: { findingId: string; instruction: stri
       reasoning: "Blocking findings are open.",
     },
   };
+}
+
+/** The copy change of the milestone 4 Done criterion: text in one UI component, and a test. */
+export const COPY_CHANGE_FILES = {
+  "src/components/Welcome.tsx": "export function Welcome() {\n  return <h1>Welcome back</h1>;\n}\n",
+  "test/welcome.test.mjs":
+    'import test from "node:test";\nimport assert from "node:assert";\ntest("welcome", () => assert.ok(true));\n',
+};
+
+/** The schema change of the milestone 4 Done criterion: a migration, and a test. */
+export const SCHEMA_CHANGE_FILES = {
+  "migrations/0001_notes.sql": "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);\n",
+  "test/notes.test.mjs":
+    'import test from "node:test";\nimport assert from "node:assert";\ntest("notes", () => assert.ok(true));\n',
+};
+
+/** Every task's `decisions.jsonl` lines (milestone 4 test O16). */
+export async function allDecisionLines(h: Harness): Promise<Record<string, unknown>[]> {
+  const lines: Record<string, unknown>[] = [];
+  for (const record of await h.store.list(h.env.tenantId)) {
+    const text = (await h.runLog.readText(ref(h, record.task.id), "06-risk/decisions.jsonl")) ?? "";
+    for (const line of text.split("\n")) {
+      if (line.trim() !== "") lines.push(JSON.parse(line) as Record<string, unknown>);
+    }
+  }
+  return lines;
+}
+
+/**
+ * The invariant behind the mandatory metric (milestone 4 test O16): every automatic merge
+ * recorded is low risk with a passing gate. Returns the number of automatic merges seen.
+ */
+export async function expectOnlyLowAutoMerges(h: Harness): Promise<number> {
+  let count = 0;
+  for (const line of await allDecisionLines(h)) {
+    if (line.decision !== "auto_merged") continue;
+    count += 1;
+    const risk = line.risk as { final?: string; gate?: string } | null;
+    if (risk?.final !== "low" || risk.gate !== "success" || line.role !== "factory") {
+      throw new Error(`An automatic merge that is not low risk: ${JSON.stringify(line)}`);
+    }
+  }
+  return count;
 }

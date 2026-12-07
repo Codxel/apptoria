@@ -46,11 +46,12 @@ stateDiagram-v2
     reviewing --> approving: 4 reviews ready
     approving --> building: changes requested (max 3 rounds)
     approving --> risk: approved
-    risk --> automerge: low risk (milestone 4)
-    risk --> human_review: medium or high risk (milestone 3: every change, by factory approve or reject)
+    risk --> automerge: risk gate passed (low risk, up to date, automatic merge on)
+    risk --> human_review: medium or high risk, or the gate did not pass
     human_review --> merged: Operator approves (factory approve)
     human_review --> building: Operator requests changes
-    automerge --> merged: green checks
+    automerge --> merged: the factory merges into the local default branch
+    automerge --> human_review: merge refused
     merged --> learning: brain writer
     learning --> done
     building --> blocked: budget exhausted or round limit
@@ -58,12 +59,13 @@ stateDiagram-v2
     blocked --> building: Operator gives instructions
     blocked --> reviewing: retry a failed review or approval step
     blocked --> analyzing: Operator gives instructions (no approved plan yet)
+    blocked --> risk: resume a task blocked at risk or automerge
     blocked --> cancelled
     done --> [*]
     cancelled --> [*]
 ```
 
-In phase 1 each state is a row in the local SQLite database, and `factory status` shows every task and its state in the terminal, with a `Waiting for you` block for every task in `awaiting_answers`, `plan_review`, `risk`, or `blocked`. In phase 2 the same states live in Postgres and feed a web dashboard.
+In phase 1 each state is a row in the local SQLite database, and `factory status` shows every task and its state in the terminal, with a `Waiting for you` block for every task in `awaiting_answers`, `plan_review`, `human_review`, or `blocked`, and for a task at `risk` that is not handed to the runner (a task parked by milestone 3). A task at `human_review` carries its level: `[risk high]`, `[risk medium]`, or `[risk low: <why it did not merge on its own>]`. In phase 2 the same states live in Postgres and feed a web dashboard.
 
 Notes:
 
@@ -76,10 +78,14 @@ Notes:
   - Blocked while reviewing or approving for another reason (a failed reviewer or approver, the budget): back to `reviewing`. Every valid artifact is reused and only what is missing runs again. Reviewers and the approver never see the Operator's instructions; the next builder run does.
   - Otherwise: back to `analyzing` with the Operator's instructions.
 - Review: the four reviewers (security, UX, UI, code) read the change with a clean context, in parallel, and never see the builder's transcript or report. UX and UI are skipped by rule when the change has no UI, and carried forward from the previous round when a fix touched no UI file and none of their findings was in the fix list. With no in-scope finding of medium severity or above, the verdict is `approve` by rule and the approver is not called; the approver can never approve over an open critical or high finding. Findings flagged as changing the scope go to the Supervisor (`scope` mode); out-of-scope ones become lines in `backlog.jsonl` and `factory status T-NNNN` counts them.
-- Milestone 3 parks at `risk` and waits for the Operator: after approval the note is `Approved in round N. Ready for your review (risk classification arrives in milestone 4). Branch <branch>`. `risk` has no handler (the classifier arrives in milestone 4), so a task there takes no slot. The Operator decides (see [Operator decisions](#operator-decisions-review-approve-reject)):
-  - `factory approve T-NNNN`: `risk -> human_review -> merged`, then `merged -> learning -> done` through two pass-through handlers that call no model. `learning` records a notice (`Brain writer arrives in milestone 5; nothing recorded`) until the brain writer exists. The task ends with the note `Merged; nothing recorded (milestone 5)`.
-  - `factory reject T-NNNN --comments "..."`: `risk -> human_review -> building` with the comments as the next fix list.
-  - `human_review` is a pass-through on the way; a crash in the middle of `approve` leaves the task there and a rerun of `approve` finishes it.
+- After approval the same worker classifies the change (milestone 4, decision 0022). `approving` moves to `risk` with the note `Approved in round N. Classifying risk. Branch <branch>`, and two handlers follow:
+  - `risk`: runs the code rules, then the classifier machine unless the rules already say high, writes `06-risk/risk.json`, and records the `risk-gate` check (`06-risk/risk-gate.json`). The check passes only for low risk, a branch that is up to date with the default branch, and automatic merge switched on. Passed: `risk -> automerge` (`Risk low. Merging into main automatically`). Not passed: `risk -> human_review` with the note `Risk <level>: <reason>[: files]. Waiting for your review. Branch <branch>`, or, for a low risk that is not merged for another reason, `Risk low, not merged automatically: <blocker text>. Waiting for your review. Branch <branch>`.
+  - `automerge`: checks the gate again (the default branch may have moved, or automatic merge may have been turned off), records the decision with actor `factory`, and merges the task branch into the product's local default branch with the merge commit `Merge T-NNNN: <title>`. The note is `Merged automatically into main as <sha12> (risk low). Nothing was pushed`. A refused merge (modified files in the main working tree, a conflict, a moved branch) goes to `human_review` with `Automatic merge refused (<reason>): <detail>. Nothing was lost: branch <branch> is intact`, keeps the branch and the worktree, and is never retried on its own.
+  - A classifier that cannot answer (a failed step, a refusal, no budget left) counts as high, and the task waits at `human_review` with `Risk high: the classifier did not answer (<cause>)`. It is not blocked and nothing is retried; decision 0018 holds for the step itself.
+  - After the merge, `merged -> learning -> done` run as two pass-through handlers that call no model. `learning` records a notice (`Brain writer arrives in milestone 5; nothing recorded`) until the brain writer exists. The task ends with the note `Merged; nothing recorded (milestone 5)`.
+  - `human_review` waits for the Operator: no lease, no slot. `factory approve` merges at any level; `factory reject --comments` sends the change back to `building`, and the next approval is classified again because the head changed.
+  - A task blocked at `risk` or `automerge` (for example by the runner's crash limit) resumes at `risk`; a classification of the same head is reused, so resuming costs nothing.
+- A task parked at `risk` by milestone 3 was set to `manual` by the database migration of milestone 4, so the runner never merges it by surprise. `factory approve` and `factory reject` work on it as before (approve classifies it by the rules first, which costs nothing), and `factory resume T-NNNN` sends it through the classifier and the new path.
 - A task parked at `risk` by milestone 2 (with the older note) is decided the same way. A milestone 1 task parked at `reviewing` runs review round 1 on `factory resume`.
 
 ## Who runs a task: the runner and leases
@@ -87,7 +93,7 @@ Notes:
 From milestone 3 a background runner (`factory runner start`) runs tasks while the terminal is closed, up to `limits.maxConcurrentTasks` (3) at once, each in its own worker process and worktree. Day-to-day use is in [operations.md](operations.md); the decision is `brain/decisions/0019`.
 
 - **Dispatch.** Each task record has `dispatch`: `runner` (the runner may pick it up) or `manual` (only a terminal command runs it). `factory task`, `resume`, `answer`, `plan --approve`, `approve`, and `reject` set `runner` and return at once when a runner is running; with no runner, or with `--foreground`, they run in the terminal and the task stays `manual`. Tasks created before milestone 3, and a terminal run the Operator interrupts, are `manual`, so the runner never takes over a run by surprise.
-- **Runnable states.** The runner claims only a task with `dispatch = runner`, in a state that has a handler (`queued`, `analyzing`, `plan_ready`, `building`, `verifying`, `reviewing`, `approving`, and the pass-through `merged` and `learning`), with no live lease and no `notBefore` in the future. Waiting states (`awaiting_answers`, `plan_review`, `risk`, `blocked`) take no slot and are never claimed; `factory status` lists them for the Operator.
+- **Runnable states.** The runner claims only a task with `dispatch = runner`, in a state that has a handler (`queued`, `analyzing`, `plan_ready`, `building`, `verifying`, `reviewing`, `approving`, `risk`, `automerge`, and the pass-through `merged` and `learning`), with no live lease and no `notBefore` in the future. Waiting states (`awaiting_answers`, `plan_review`, `human_review`, `blocked`) take no slot and are never claimed; `factory status` lists them for the Operator.
 - **Leases.** Every run, in the runner or in a terminal, holds a lease row: who (`runner` or `cli`), host, pid, the state at the claim, and a heartbeat every 20 seconds. Capacity is the number of live leases, so a terminal run takes a slot too. A lease that stops heartbeating for 90 seconds is reaped, ending as `expired`; a worker that dies ends it as `crashed`. Both count as an abandon: the task is retried once after a delay, and after `runner.maxAbandons` (2) abandons in a row it is blocked with the log line. A lease that ends normally (`settled`) resets the count. `factory status T-NNNN` shows the last three leases and the abandon count.
 - **Requests.** `runner stop` asks the workers to finish their current step (`yield`); `runner stop --now` and `factory cancel` ask them to stop (`kill`), with a 10-second grace before the process tree is killed. A stopped step runs again on the next claim; every handler is re-entrant, so resuming is running the driver again from the stored state.
 - **Deferred tasks.** `notBefore` and `waitReason` hold a task back without blocking it. The daily spend cap uses them: at the cap a task waits until local midnight (`[waits until 00:00: daily spend cap]` in `factory status`) and the runner continues it then.
@@ -95,13 +101,13 @@ From milestone 3 a background runner (`factory runner start`) runs tasks while t
 
 ## Operator decisions: review, approve, reject
 
-Until the risk classifier exists (milestone 4), every approved change waits at `risk` for the Operator (decision 0021). All three commands are free: they call no model.
+A change that did not merge on its own waits at `human_review` for the Operator (decision 0021, amended by decision 0022). All three commands are free: they call no model.
 
-- `factory review T-NNNN`: the goal from the spec, branch, base and head, a diff summary (`--diff` for the full patch), every review round with its findings, the verdicts, the backlog count, the spend, `Risk: not classified yet (milestone 4). It needs your approval.`, and the commands to inspect the branch by hand.
-- `factory approve T-NNNN [--comments "..."]`: the latest verdict must be `approve` for the current branch tip and the worktree must be clean. It writes the decision, merges the task branch into the product's local default branch with a merge commit `Merge T-NNNN: <title>` (in the main working tree when the default branch is checked out there and has no modified tracked files, otherwise in a temporary worktree), removes the task worktree, deletes the merged task branch, and finishes the task. Product git hooks are disabled for this merge. A conflict, a moved branch, or modified files refuse the merge: the task stays at `risk` with the reason in its note, nothing changed, exit 2. Nothing is ever pushed.
+- `factory review T-NNNN`: the goal from the spec, branch, base and head, a diff summary (`--diff` for the full patch), every review round with its findings, the verdicts, the backlog count, the spend, the `Risk:` block, the decision if there is one (`auto_merged by factory` for an automatic merge), and the commands to inspect the branch by hand. The `Risk:` block shows the final level; `Rules: <level>` with each hit as `H1 <reason>: <files>`; `Model: <level>` with its reasons, or why it did not run (for a failed classifier, the step failure); and `Gate: success` or `action_required: <blockers in words>`. A milestone 3 task with no classification shows `Risk: not classified yet`.
+- `factory approve T-NNNN [--comments "..."]`: prints `Risk: <level>` first. The latest verdict must be `approve` for the current branch tip and the worktree must be clean. It writes the decision with the risk, merges the task branch into the product's local default branch with a merge commit `Merge T-NNNN: <title>` (in the main working tree when the default branch is checked out there and has no modified tracked files, otherwise in a temporary worktree), removes the task worktree, deletes the merged task branch, and finishes the task. An Operator approval merges at any level, high included. Product git hooks are disabled for this merge. A conflict, a moved branch, or modified files refuse the merge: the task stays at `human_review` with the reason in its note, nothing changed, exit 2. Nothing is ever pushed. A task at `risk` that was never classified (milestone 3) is classified by the rules alone first, so the record always names a risk.
 - `factory reject T-NNNN --comments "..."` (or `--comments-file`): writes the decision and a verdict for the next round by `operator`, with one change per paragraph of the comments, and starts a fresh approval cycle (`cycleBase`). The builder runs the fix unit `R<N+1>`, then every applicable reviewer runs fresh and the approver sees the Operator's verdict among the previous ones. To discard the work instead, use `factory cancel`.
 
-Milestone 4 keeps both commands and adds the classifier in front of them, the automatic merge for low risk, and the `pre-merge-commit` hook.
+`factory approve` and the factory's automatic merge go through one merge function, which checks the gate first: the factory merges only a head whose `risk-gate` check passed, and the Operator's approval is recorded for the exact head it merges.
 
 ## When the plan needs human approval
 
@@ -119,23 +125,47 @@ In all other cases the spec is saved with the task and shown in `factory status`
 
 The final level is the **maximum** of the rules and the model. The model can raise the risk, never lower it.
 
-**Code rules (`risk-rules.ts`):**
+**Code rules (`core/src/risk-rules.ts`):** pure code over the diff, the spec, the verdict, and the product's critical paths, run before any model. Every rule that matches adds one hit with its id, a sentence, and the first matching files; the level is the highest hit, `low` with no hit. Paths are compared with forward slashes and without case.
 
-| High risk if the diff touches... | Medium risk if... |
+| Rule | High risk if... |
 |---|---|
-| Database migrations or schema | More than 400 lines changed |
-| Authentication, authorization, sessions | More than 15 files |
-| Payments, invoicing | New dependencies |
-| Infrastructure, CI/CD, environment variables | Public API changes (routes, contracts) |
-| `brain/decisions/`, `brain/security.md` | Any other backend file |
-| Deletion of code or test files | |
-| Files listed as critical in the product brain | |
+| H1 | The change touches database migrations or the data schema (`migrations/`, `.sql`, `.prisma`, ORM configs, `schema.rb`, `models.py`, ...) |
+| H2 | Authentication, authorization, or sessions (login, signup, roles, guards, `middleware`, ...) |
+| H3 | Payments or invoicing (Stripe, PayPal, Mercado Pago, `pagos`, `factura`, ...) |
+| H4 | Infrastructure, CI/CD, environment, hooks, or registries (`.github/`, Dockerfiles, compose files, Terraform, `.env*`, `.husky/`, `.npmrc`, ...) |
+| H5 | `brain/decisions/`, `brain/security.md`, or `brain/factory.json` of the product |
+| H6 | A code or test file was deleted |
+| H7 | A path the product lists as critical (`brain/factory.json` `risk.critical`, read at the task's base commit) |
+| H8 | The `scripts` of a `package.json` changed, or a changed `package.json` cannot be read |
+| S1 | The spec declares a sensitive area (data model, authentication, payments) |
+| F1 | The diff has no files |
+| F2 | The rules failed, or the product's `brain/factory.json` cannot be read |
 
-A change to copy, styles, or UI components only, with green tests and no new dependencies, is low risk: it merges on its own, like the green button example in the video.
+| Rule | Medium risk if... |
+|---|---|
+| M1 | More than `risk.mediumLines` (400) changed lines, not counting lock and binary files |
+| M2 | More than `risk.mediumFiles` (15) files |
+| M3 | Dependencies changed (a lock file, the dependency keys of a `package.json`, `requirements*.txt`, `go.mod`, ...) |
+| M4 | A public API changed (routes, controllers, handlers, OpenAPI, GraphQL, protobuf) |
+| M5 | Any file that is not low-eligible (below): "any other backend file", written as an allowlist so an unknown file type is never low |
+| M6 | An added line of a low-eligible file reaches data, the network, or the server: `use server`, `process.env`, SQL, `dangerouslySetInnerHTML`, `eval`, `fs` or `child_process`, `fetch`, cookies or storage, `<script>` |
+| M7 | The approving verdict waived a finding |
 
-**Model (Opus 5.5):** reads the spec and the diff and answers `low | medium | high` with reasons in JSON. It catches what paths miss, for example a new SQL query inside a component.
+Low-eligible files: copy and docs (`.md`, `.mdx`, `.txt`, and `.json`, `.yaml`, `.po` under a `locales/`, `i18n/`, `messages/` or similar folder), styles, UI markup and components (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.astro`, `.html`), `.ts` and `.js` under `components/`, `ui/`, `styles/`, `public/`, or similar, assets, and tests that were added or changed. A change made only of such files, with no content marker, under the size limits, with no waived finding and no declared sensitive area, is low by the rules: it merges on its own, like the green button example in the video. False positives only raise the level. A test that reads files with `fs` counts as M6, for example.
 
-**Enforcement (phase 1, local):** only the orchestrator merges into a product's local `main`, and it does so only if `risk.json` is low or the Operator ran `factory approve T-NNNN`. Agents cannot merge or push (hooks block it), and a git `pre-merge-commit` hook in each product repo refuses merges that lack a valid gate record. To review, the Operator runs `factory review T-NNNN` (summary, diff, reviews, and risk reasons) and then `factory approve` or `factory reject` with comments. In milestone 3 only the `factory approve` path exists (every change waits for the Operator); the classifier, the automatic path, and the hook arrive in milestone 4.
+**Model (`riskClassifier`, Opus 5.5 by default):** reads the spec, the file list, the product's critical paths, and the patch (cut at `risk.maxPatchChars`, 100,000 characters, on a file boundary) and answers `low | medium | high` with one to eight reasons in JSON. It has no tools and does not see the rules' result. It catches what paths miss, for example a new SQL query inside a component. It is not called when the rules already say high (`risk.skipModelWhenRulesHigh`). One run per approved head, under its machine cap ($0.25), the task budget, and the daily cap; at the daily cap the task waits at `risk` until midnight and can be approved by hand meanwhile. A failure, a refusal, or no budget left counts as high.
+
+**Enforcement (phase 1, local):** only the orchestrator merges into a product's local default branch, through one function that checks the gate first. The factory merges on its own only when the `risk-gate` check of the reviewed head passed: low risk, the branch up to date with the default branch (the default branch tip is an ancestor of the task head, so the tree that lands is the tree that was verified), and automatic merge on. Every other change waits for `factory approve`. A decision record of an automatic merge with any level but low does not even parse. Agents cannot merge or push (the guard denies `git merge`, `--no-verify`, and every path under `.git`).
+
+Automatic merge is on for a task only when all four agree: `risk.autoMerge` in the factory config (default `true`), the environment (`APPTORIA_AUTO_MERGE=off` turns it off for a session), the product (`brain/factory.json` `risk.autoMerge: false`), and the task (`factory task ... --no-auto-merge`).
+
+**Merge hooks in the product repo:** the factory installs two hooks in each product's git folder the first time a task gets a worktree (or with `factory hooks install`). They hold no state; they ask the factory (`factory gate`), which answers from its own records:
+
+- `pre-merge-commit` refuses a hand merge into the default branch that brings in a `factory/` task branch without a passing check or an Operator approval of that head, and prints what to run (`review`, `approve`, `git merge --abort`).
+- `post-merge` warns after a fast-forward of an uncleared task branch (git runs no hook before a fast-forward), shows `git reset --hard ORIG_HEAD` to undo it, and adds a notice.
+- They answer only for merges into the default branch that bring in a factory branch; any other merge is silent.
+
+What they do not cover: a fast-forward is only warned about; `git commit` after a refused merge, `--no-verify`, `--squash`, `rebase`, `cherry-pick`, `reset`, and `branch -f` are not checked. The first two are the Operator overriding on purpose, and the refusal message says so. The hooks guard against a slip by the one person who can merge, not against an attacker; the boundary against agents is the guard and the single merge path. Factory-run git keeps hooks off and checks the gate in process. When the Operator merges an uncleared task by hand anyway, the task still goes through classification and `factory approve` records the decision with `already_merged`. Day-to-day use (status, install, foreign hooks, a moved factory folder) is in [operations.md](operations.md#8-automatic-merge-and-the-merge-hooks).
 
 **Enforcement (phase 2+, on GitHub):** the same result is posted as the required `risk-gate` check on the PR, and branch protection plus CODEOWNERS require the Operator's approval for medium or high risk.
 
@@ -233,5 +263,23 @@ runs/T-0042/
 - `run.json` gains `cycleBase`: the round the current approval cycle started after, so the round limit counts from the Operator's last rejection or instructions.
 - The database gains leases and their history, runner rows, the spend ledger (`factory cost`, rebuilt from the meta files with `factory cost --rebuild`), and publications. The meta files stay the truth for spend.
 - The runner's own logs live outside the run folders, in `<APPTORIA_HOME>/runner/` (see [operations.md](operations.md#2-logs-and-notices)).
+
+Additions in milestone 4, all `internal`:
+
+```
+runs/T-0042/06-risk/
+  round-N/input.json         what the rules and the model saw: head, base, files, stats, the product's critical list
+  round-N/meta.json [meta.attempt-K.json]  transcript.jsonl    the classifier step; absent when the model was not called
+  risk.json                  the latest classification: rules with their hits, the model's answer or why it did not run, final
+  risks.jsonl                every classification, one per line
+  risk-gate.json             the latest risk-gate check: head, conclusion, risk, blockers, a client-safe title and summary
+  decision.json  decisions.jsonl   now also the factory's automatic merge (decision auto_merged, role factory)
+```
+
+- `N` is the review round the classification follows. A reject and a new approval classify the new head again; an unchanged head is never classified twice.
+- `decision.json` (`MergeDecisionSchema`, alias `OperatorDecisionSchema`): `decision` is `approved`, `changes_requested`, or `auto_merged`; `role` is `operator` or `factory`; `risk` is `{ final, rules, model, modelStatus, gate }` (null only in milestone 3 records).
+- `risk-gate.json` has the fields of a GitHub check run (name `risk-gate`, head, status, conclusion, title, summary), so phase 2 posts the same record on the pull request. Its title and summary never contain rule ids, model reasons, paths, or machine names.
+- `run.json` gains `autoMerge: false` for a task created with `--no-auto-merge`.
+- Written outside the run folders: the two hook files in each product's `<git common dir>/hooks/`.
 
 In phase 1 the folder stays on the Operator's machine and is included in `factory backup`; `factory cost T-NNNN` prints the cost summary. In phase 2 the events go to Postgres for the dashboard.

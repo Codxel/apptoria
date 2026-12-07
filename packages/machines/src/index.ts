@@ -29,7 +29,24 @@ export {
   ReviewerOutputSchema,
 } from "./reviewers/schema.js";
 export { validateReview } from "./reviewers/validate.js";
+export {
+  type ClippedPatch,
+  clipPatch,
+  type PatchSection,
+  patchSections,
+  splitPatch,
+} from "./risk/patch.js";
+export {
+  PROMPT_VERSION as RISK_CLASSIFIER_PROMPT_VERSION,
+  riskClassifierCall,
+} from "./risk/prompt.js";
 export { type RiskClassifierOutput, RiskClassifierOutputSchema } from "./risk/schema.js";
+export {
+  MAX_RISK_REASON_CHARS,
+  MAX_RISK_REASONS,
+  MIN_RISK_REASONS,
+  validateRiskOutput,
+} from "./risk/validate.js";
 export {
   formatZodIssues,
   MAX_RUNS_PER_STEP,

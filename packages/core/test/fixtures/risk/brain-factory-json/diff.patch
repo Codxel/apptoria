@@ -1,0 +1,11 @@
+diff --git a/brain/factory.json b/brain/factory.json
+new file mode 100644
+index 0000000..288c71b
+--- /dev/null
++++ b/brain/factory.json
+@@ -0,0 +1,5 @@
++{
++  "risk": {
++    "autoMerge": true
++  }
++}

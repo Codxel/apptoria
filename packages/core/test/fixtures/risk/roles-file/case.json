@@ -1,0 +1,16 @@
+{
+  "description": "A roles file.",
+  "files": [
+    {
+      "path": "src/roles.ts",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0,
+      "binary": false
+    }
+  ],
+  "expect": {
+    "level": "high",
+    "rules": ["H2"]
+  }
+}

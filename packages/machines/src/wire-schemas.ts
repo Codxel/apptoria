@@ -21,7 +21,7 @@ export const WIRE_SCHEMAS = {
   builder: BuilderOutputSchema,
   reviewer: ReviewerOutputSchema,
   approver: ApproverOutputSchema,
-  /** Strict `{ level, reasons }`; used from milestone 4. */
+  /** Strict `{ level, reasons }`. */
   riskClassifier: RiskClassifierOutputSchema,
 } as const satisfies Record<string, z.ZodType>;
 

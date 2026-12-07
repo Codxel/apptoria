@@ -9,6 +9,7 @@ import {
   leaseIsDead,
   loadRuntimeEnv,
   NON_RETRYABLE,
+  type RiskLevel,
   RunStateSchema,
   type RuntimeEnv,
   TASK_ID_PATTERN,
@@ -19,7 +20,7 @@ import {
 } from "@apptoria/core";
 import { TaskLockedError } from "@apptoria/orchestrator";
 import { type Composed, compose } from "./compose.js";
-import { commandPrefix, nextStepHints } from "./hints.js";
+import { commandPrefix, nextStepHints, readRiskMark } from "./hints.js";
 import type { Io } from "./io.js";
 import { continueRun } from "./lease.js";
 import { loadFactoryConfig } from "./load-config.js";
@@ -70,7 +71,11 @@ export async function continueAndReport(
   );
   if (result.status === "refused") return EXIT.error;
   if (result.status === "queued") return EXIT.ok;
-  return report(result.record, io);
+  const risk =
+    result.record.state === "human_review"
+      ? await readRiskMark(app.runLog, { tenantId, taskId })
+      : undefined;
+  return report(result.record, io, risk?.level);
 }
 
 /** Local `YYYY-MM-DD HH:MM`. */
@@ -80,7 +85,7 @@ function localDateTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function report(record: TaskRecord, io: Io): number {
+export function report(record: TaskRecord, io: Io, risk?: RiskLevel): number {
   const { task, state, note } = record;
   io.out(`${task.id} is ${state}${note ? `: ${note}` : ""}`);
   const prefix = commandPrefix(io.env);
@@ -93,7 +98,7 @@ export function report(record: TaskRecord, io: Io): number {
       `Run: ${prefix} resume ${task.id} after that, or raise limits.dailyBudgetUsd (or APPTORIA_DAILY_BUDGET_USD) and resume now.`,
     );
   }
-  for (const line of nextStepHints(record, prefix)) io.out(line);
+  for (const line of nextStepHints(record, prefix, risk)) io.out(line);
   return exitCodeFor(record);
 }
 
@@ -137,7 +142,7 @@ export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
 
 /**
  * `factory task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]
- * [--queue | --foreground] [--priority low|normal|urgent]`
+ * [--queue | --foreground] [--priority low|normal|urgent] [--no-auto-merge]`
  */
 export async function taskCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
@@ -150,6 +155,7 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     queue: { type: "boolean" },
     foreground: { type: "boolean" },
     priority: { type: "string" },
+    "no-auto-merge": { type: "boolean" },
   });
   if (values.queue && values.foreground) {
     throw new UsageError("Use --queue or --foreground, not both");
@@ -227,11 +233,13 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
       ...(language ? { language } : {}),
       ...(budgetUsd !== undefined ? { budgetUsd } : {}),
       ...(priority ? { priority } : {}),
+      ...(values["no-auto-merge"] ? { autoMerge: false } : {}),
     });
     const t = created.task;
     const urgency = t.priority === "normal" ? "" : `, priority ${t.priority}`;
+    const manualMerge = values["no-auto-merge"] ? ", no automatic merge" : "";
     io.out(
-      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency})`,
+      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge})`,
     );
     return await continueAndReport(app, io, env.tenantId, t.id, {
       queue: Boolean(values.queue),

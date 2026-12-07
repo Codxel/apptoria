@@ -32,7 +32,7 @@ describe("Done scenario: planted flaw (milestone 2 design 9 test 1)", { timeout:
     h = undefined;
   });
 
-  it("finds the flaw, fixes it in round 1, approves by rule in round 2, and parks at risk", async () => {
+  it("finds the flaw, fixes it in round 1, approves by rule in round 2, and waits at human_review", async () => {
     const sqlFinding = finding("security", 1, "critical", {
       title: "SQL built by string concatenation",
       detail: "findUserQuery puts the name into the SQL text.",
@@ -69,15 +69,17 @@ describe("Done scenario: planted flaw (milestone 2 design 9 test 1)", { timeout:
       "reviewing",
       "approving",
       "risk",
+      "human_review",
     ]);
     const run = (await readJson(h, id, "run.json")) as {
       workspace: { path: string; branch: string };
       reviewRound?: number;
       fixRound?: number;
     };
-    expect(record.state).toBe("risk");
-    expect(record.note).toBe(
-      `Approved in round 2. Ready for your review (risk classification arrives in milestone 4). Branch ${run.workspace.branch}`,
+    expect(record.state).toBe("human_review");
+    expect(record.note).toMatch(/^Risk (medium|high): /);
+    expect((await h.store.events(h.env.tenantId, id)).map((e) => e.note)).toContain(
+      `Approved in round 2. Classifying risk. Branch ${run.workspace.branch}`,
     );
     expect(run.reviewRound).toBe(2);
     expect(run.fixRound).toBeUndefined();

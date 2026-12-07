@@ -1,6 +1,12 @@
 import path from "node:path";
 
-export type PolicyKind = "supervisor" | "builder" | "reviewer" | "approver" | "none";
+export type PolicyKind =
+  | "supervisor"
+  | "builder"
+  | "reviewer"
+  | "approver"
+  | "riskClassifier"
+  | "none";
 
 /** What one agent run may do. Pure data: `evaluateToolCall` applies it. */
 export type ToolPolicy = {
@@ -108,5 +114,18 @@ export function noToolsPolicy(input?: { mcpTools?: readonly string[] }): ToolPol
     tools: [],
     readRoots: Object.freeze([]),
     mcpTools: mcpList(input?.mcpTools),
+  });
+}
+
+/**
+ * Risk classifier (milestone 4 design 6.1): no built-in tools, no tool server tools, nothing to
+ * read. Every call is denied, so the model can do nothing but answer.
+ */
+export function riskClassifierPolicy(): ToolPolicy {
+  return Object.freeze({
+    kind: "riskClassifier" as const,
+    tools: [],
+    readRoots: Object.freeze([]),
+    mcpTools: Object.freeze([]),
   });
 }
