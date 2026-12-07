@@ -32,6 +32,7 @@ import {
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
+  type LocalGitProjectHostOptions,
   SqliteCostLedger,
   SqliteProjectRegistry,
   SqliteTaskStore,
@@ -239,6 +240,8 @@ export async function makeHarness(options: {
   ledger?: boolean;
   /** The orchestrator's clock. */
   now?: () => Date;
+  /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
+  gateHook?: LocalGitProjectHostOptions["gateHook"];
 }): Promise<Harness> {
   const base = tempDir("apptoria-orch-");
   const home = join(base, "home");
@@ -261,7 +264,10 @@ export async function makeHarness(options: {
     const store = new SqliteTaskStore({ path: env.dbPath });
     const projects = new SqliteProjectRegistry({ path: env.dbPath });
     const runLog = new FsRunLog({ runsDir: env.runsDir });
-    const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
+    const host = new LocalGitProjectHost({
+      worktreesDir: env.worktreesDir,
+      ...(options.gateHook ? { gateHook: options.gateHook } : {}),
+    });
     const runner = new FakeAgentRunner({
       handlers: withDefaultClassifier(handlers),
       ...(options.defaultCostUsd !== undefined ? { defaultCostUsd: options.defaultCostUsd } : {}),

@@ -1,7 +1,14 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import type { MergeReadiness, Project, ProjectHost, Workspace } from "@apptoria/core";
+import type {
+  MergeGateStatus,
+  MergeReadiness,
+  Project,
+  ProjectHost,
+  Workspace,
+} from "@apptoria/core";
+import { installGateHooks } from "./gate-hook.js";
 import { ensureNoHooksDir, type GitOptions, type GitResult, git, gitOut } from "./git.js";
 
 /** Per-worktree lock files a killed `git add` or `git commit` leaves behind. */
@@ -15,6 +22,19 @@ export type LocalGitProjectHostOptions = {
    * section 12). Default `<APPTORIA_HOME>/tmp/no-hooks`, next to `worktreesDir`.
    */
   noHooksDir?: string;
+  /**
+   * The merge hooks of milestone 4 design 4.2 and section 8, filled by `compose()`. Without it,
+   * or with `enabled: false` (`risk.installHook: false`), `ensureMergeGate` returns `disabled`.
+   */
+  gateHook?: {
+    nodePath: string;
+    cliEntry: string;
+    home: string;
+    dbPath?: string;
+    /** How the Operator starts the factory, written into the hook's messages. */
+    prefix?: string;
+    enabled: boolean;
+  };
 };
 
 /** The folder name of the temporary worktree a merge uses when the default branch is free. */
@@ -156,9 +176,11 @@ function splitZ(text: string): string[] {
 export class LocalGitProjectHost implements ProjectHost {
   private readonly worktreesDir: string;
   readonly noHooksDir: string;
+  private readonly gateHook: LocalGitProjectHostOptions["gateHook"];
 
   constructor(options: LocalGitProjectHostOptions) {
     this.worktreesDir = resolve(options.worktreesDir);
+    this.gateHook = options.gateHook;
     this.noHooksDir = resolve(
       options.noHooksDir ?? join(dirname(this.worktreesDir), "tmp", "no-hooks"),
     );
@@ -472,6 +494,31 @@ export class LocalGitProjectHost implements ProjectHost {
     const alreadyMerged = await this.isAncestor(cwd, head, ref);
     const behindBy = Number(await this.gitOut(["rev-list", "--count", `${head}..${ref}`], { cwd }));
     return { defaultBranch, defaultSha, upToDate, alreadyMerged, behindBy };
+  }
+
+  /**
+   * Installs or updates the two merge hooks in the product's hooks folder (milestone 4 design
+   * 8.2). Idempotent; never throws: a product it cannot protect is reported with its reason.
+   */
+  async ensureMergeGate(project: Project): Promise<MergeGateStatus> {
+    const hook = this.gateHook;
+    if (!hook?.enabled) return { status: "disabled" };
+    try {
+      return await installGateHooks(project.location, {
+        nodePath: hook.nodePath,
+        cliEntry: hook.cliEntry,
+        home: hook.home,
+        ...(hook.dbPath !== undefined ? { dbPath: hook.dbPath } : {}),
+        ...(hook.prefix !== undefined ? { prefix: hook.prefix } : {}),
+        tenantId: project.tenantId,
+        projectId: project.projectId,
+      });
+    } catch (error) {
+      return {
+        status: "unsupported",
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   /**

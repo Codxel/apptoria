@@ -193,6 +193,25 @@ export type MergeReadiness = {
   behindBy: number;
 };
 
+/**
+ * What `ProjectHost.ensureMergeGate` did (milestone 4 design 4.1 and 8.2). `installed`,
+ * `updated`, and `current` mean the product enforces the gate; `disabled` means the Operator
+ * turned it off (`risk.installHook: false`) or the host was built without hook settings; the
+ * others name why the product could not be protected.
+ */
+export type MergeGateStatus = {
+  status:
+    | "installed"
+    | "updated"
+    | "current"
+    | "disabled"
+    | "foreign_hooks_path"
+    | "foreign_hook"
+    | "unsupported";
+  hooksDir?: string;
+  detail?: string;
+};
+
 /** Where product code lives. Phase 1: local git repos. Phase 2+: GitHub. */
 export interface ProjectHost {
   /** Throws if the location is not a git repo with at least one commit. */
@@ -255,6 +274,13 @@ export interface ProjectHost {
    * merge state.
    */
   mergeReadiness(project: Project, input: { headSha: string }): Promise<MergeReadiness>;
+  /**
+   * Makes the product enforce the risk gate on merges into its default branch (milestone 4
+   * design 4.1). Local git: installs the two hooks of design section 8. GitHub host (phase 2):
+   * requires the `risk-gate` check in branch protection. Idempotent. Never throws for a product
+   * it cannot protect; it reports why.
+   */
+  ensureMergeGate?(project: Project): Promise<MergeGateStatus>;
   /**
    * Writes every branch and tag of the product to a git bundle file and verifies it (design 9).
    * `refs` is 0, and no file is written, for a repository with no commits. `dirty` reports
