@@ -73,10 +73,27 @@ export async function continueAndReport(
   return report(result.record, io);
 }
 
+/** Local `YYYY-MM-DD HH:MM`. */
+function localDateTime(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function report(record: TaskRecord, io: Io): number {
   const { task, state, note } = record;
   io.out(`${task.id} is ${state}${note ? `: ${note}` : ""}`);
-  for (const line of nextStepHints(record, commandPrefix(io.env))) io.out(line);
+  const prefix = commandPrefix(io.env);
+  if (record.notBefore && Date.parse(record.notBefore) > Date.now()) {
+    // Parked by the daily spend cap (design section 8): not blocked, it waits for midnight.
+    io.out(
+      `It waits until ${localDateTime(record.notBefore)}${record.waitReason ? `: ${record.waitReason}` : ""}.`,
+    );
+    io.out(
+      `Run: ${prefix} resume ${task.id} after that, or raise limits.dailyBudgetUsd (or APPTORIA_DAILY_BUDGET_USD) and resume now.`,
+    );
+  }
+  for (const line of nextStepHints(record, prefix)) io.out(line);
   return exitCodeFor(record);
 }
 
@@ -282,8 +299,9 @@ export async function readUserFile(path: string): Promise<string> {
 
 /**
  * `factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]
- * [--no-input] [--foreground]`; a blocked task without instructions is retried, unless the same
- * non-retryable failure blocked it twice.
+ * [--no-input] [--foreground] [--add-budget <usd>]`; a blocked task without instructions is
+ * retried, unless the same non-retryable failure blocked it twice. `--add-budget` raises the
+ * task budget first (design section 8).
  */
 export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
@@ -292,7 +310,15 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     force: { type: "boolean" },
     "no-input": { type: "boolean" },
     ...FOREGROUND_OPTION,
+    "add-budget": { type: "string" },
   });
+  let addUsd: number | undefined;
+  if (values["add-budget"] !== undefined) {
+    addUsd = Number(values["add-budget"]);
+    if (!Number.isFinite(addUsd) || addUsd <= 0) {
+      throw new UsageError("--add-budget must be a positive number of USD");
+    }
+  }
   const id = requireTaskId(
     positionals,
     'factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]',
@@ -304,6 +330,13 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     const record = await app.store.get(env.tenantId, id);
     if (!record) throw new UsageError(`Task ${id} not found`);
     if (record.state === "done" || record.state === "cancelled") return report(record, io);
+    if (addUsd !== undefined) {
+      const before = record.task.budgetUsd;
+      const raised = await app.orchestrator.addBudget(env.tenantId, id, addUsd, env.operator);
+      io.out(
+        `Raised the budget of ${id} by $${addUsd.toFixed(2)}: $${before.toFixed(2)} to $${raised.task.budgetUsd.toFixed(2)}.`,
+      );
+    }
     if (record.state === "blocked") {
       let instructions = given;
       if (!instructions && !values.force && (await retryCannotHelp(app, env.tenantId, id))) {

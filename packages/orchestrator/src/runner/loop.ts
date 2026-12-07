@@ -1,5 +1,6 @@
 import {
   type Claim,
+  type CostLedger,
   type Lease,
   type Liveness,
   leaseIsDead,
@@ -9,6 +10,7 @@ import {
   type TaskRunner,
   type WorkerExit,
 } from "@apptoria/core";
+import { dailyGate } from "../budget.js";
 import {
   deferBriefly,
   type ExitDeps,
@@ -17,6 +19,34 @@ import {
   type RunnerSettings,
 } from "./exits.js";
 import { RUNNABLE_STATES } from "./runnable.js";
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function localDate(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/**
+ * The daily cap before a claim: the pause note when today's spend is at the cap, else
+ * undefined. A ledger failure never stops claims (the gate before each step checks again).
+ */
+async function dailyCapPause(deps: LoopDeps): Promise<string | undefined> {
+  const cap = deps.dailyCapUsd;
+  if (cap === undefined || !deps.ledger) return undefined;
+  const now = deps.clock.now();
+  const start = deps.clock.startOfLocalDay(now);
+  let today: number;
+  try {
+    today = await deps.ledger.total({ tenantId: deps.tenantId, since: start.toISOString() });
+  } catch (error) {
+    log(deps, `Could not read today's spend: ${(error as Error).message}`);
+    return undefined;
+  }
+  const gate = dailyGate(today, cap);
+  if (gate.ok) return undefined;
+  const midnight = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+  return `paused: daily cap $${today.toFixed(2)} of $${cap.toFixed(2)}, resumes ${localDate(midnight)} 00:00`;
+}
 
 /** Everything the loop talks to (design 5.5). Ports only, so it runs with a fake clock. */
 export type LoopDeps = Omit<ExitDeps, "queue" | "settings"> & {
@@ -28,6 +58,10 @@ export type LoopDeps = Omit<ExitDeps, "queue" | "settings"> & {
   settings: RunnerSettings;
   /** The liveness facts of this machine at a time (pids, boot time, host). */
   liveness: (now: Date) => Liveness;
+  /** Today's spend, for the daily cap (design section 8). */
+  ledger?: Pick<CostLedger, "total">;
+  /** The factory's daily spend cap in USD; undefined means none. */
+  dailyCapUsd?: number;
 };
 
 type Running = { lease: Lease; task: RunningTask; exit?: WorkerExit; yieldAsked?: boolean };
@@ -37,7 +71,7 @@ export type LoopState = {
   /** This runner's workers, by lease id. */
   running: Map<string, Running>;
   lastTickAt?: number;
-  /** Shown in `runner status` (the daily cap pause, milestone 3 WP6). */
+  /** Shown in `runner status`: the daily cap pause. */
   statusNote?: string;
 };
 
@@ -146,8 +180,8 @@ async function stopNow(deps: LoopDeps, state: LoopState): Promise<void> {
 
 /**
  * One iteration of the runner (design 5.5): heartbeat, collect exits, reap dead leases, enforce
- * kill requests, handle a stop, and claim at most one task. Housekeeping arrives in WP7 and the
- * daily cap in WP6.
+ * kill requests, handle a stop, and claim at most one task unless the daily cap is reached.
+ * Housekeeping arrives in WP7.
  */
 export async function runnerTick(
   deps: LoopDeps,
@@ -193,9 +227,18 @@ export async function runnerTick(
     return { exit: false };
   }
 
-  // 6. Claim one task while a slot is free.
+  // 6. Claim one task while a slot is free and the daily cap allows.
   let claimed = false;
+  let paused: string | undefined;
   if (state.running.size < deps.settings.slots) {
+    paused = await dailyCapPause(deps);
+    if (paused !== state.statusNote) {
+      log(deps, paused ? `Claims ${paused}` : "Claims resumed: under the daily cap");
+      if (paused) state.statusNote = paused;
+      else delete state.statusNote;
+    }
+  }
+  if (!paused && state.running.size < deps.settings.slots) {
     const claim = await deps.queue.claimNext({
       tenantId: deps.tenantId,
       owner: { kind: "runner", runnerId: deps.runnerId, host: deps.host },

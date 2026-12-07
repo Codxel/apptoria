@@ -102,6 +102,7 @@ export {
   VIEWPORTS,
 } from "./screenshots/playwright-capturer.js";
 export { NewerSchemaError } from "./sqlite/open.js";
+export { type SpendRow, SqliteCostLedger } from "./sqlite/sqlite-cost-ledger.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";

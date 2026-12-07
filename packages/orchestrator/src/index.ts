@@ -1,15 +1,22 @@
 export { planApprovalReasons, SENSITIVE_PATH_PATTERNS } from "./approval-rules.js";
 export {
   activeDurationMs,
+  backfillSpend,
   budgetNote,
   capFor,
   checkLimits,
   computeCost,
+  dailyCapNote,
+  dailyCapUsd,
+  dailyGate,
   isMetaPath,
   MIN_STEP_BUDGET_USD,
+  nextLocalMidnight,
   readMetas,
   remaining,
   spent,
+  startOfLocalDay,
+  toSpendEntry,
   writeCost,
 } from "./budget.js";
 export { NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";

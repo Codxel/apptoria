@@ -47,6 +47,11 @@ export type RuntimeEnv = {
   backupsDir: string;
   /** Off-machine copy of every backup. `APPTORIA_BACKUP_DIR`, absolute after `~` expansion. */
   backupTargetDir?: string;
+  /**
+   * The daily spend cap from `APPTORIA_DAILY_BUDGET_USD`, over `limits.dailyBudgetUsd`: a
+   * positive number, or 0 for no cap (`0` or `off`). Unset when the variable is.
+   */
+  dailyBudgetUsd?: number;
   /** Browser channel for screenshots, for example `chrome`. `APPTORIA_BROWSER_CHANNEL`. */
   browserChannel?: string;
 };
@@ -78,6 +83,16 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
   const runner = value("APPTORIA_AGENT_RUNNER");
   const channel = value("APPTORIA_BROWSER_CHANNEL");
   const backupTarget = value("APPTORIA_BACKUP_DIR");
+  const daily = value("APPTORIA_DAILY_BUDGET_USD");
+  let dailyBudgetUsd: number | undefined;
+  if (daily !== undefined) {
+    dailyBudgetUsd = daily.toLowerCase() === "off" ? 0 : Number(daily);
+    if (!Number.isFinite(dailyBudgetUsd) || dailyBudgetUsd < 0) {
+      throw new Error(
+        `APPTORIA_DAILY_BUDGET_USD must be a number of USD, or 0 or off for no cap (got "${daily}")`,
+      );
+    }
+  }
   return {
     home,
     dbPath: absolute(value("APPTORIA_DB_PATH") ?? join(home, "factory.db"), homeDir),
@@ -97,6 +112,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     runnerDir: join(home, "runner"),
     backupsDir: join(home, "backups"),
     ...(backupTarget ? { backupTargetDir: absolute(backupTarget, homeDir) } : {}),
+    ...(dailyBudgetUsd !== undefined ? { dailyBudgetUsd } : {}),
     ...(channel ? { browserChannel: channel } : {}),
   };
 }

@@ -5,7 +5,8 @@ import {
   type TaskRecord,
   TERMINAL_STATES,
 } from "@apptoria/core";
-import { block, moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
+import { writeCost } from "./budget.js";
+import { block, event, moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
 import { type DriveOptions, drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
@@ -43,6 +44,12 @@ export type Orchestrator = {
    * it is. Returns the record afterwards.
    */
   blockByFactory(tenantId: string, taskId: string, note: string): Promise<TaskRecord>;
+  /**
+   * Raises the task budget by `usd` (`resume --add-budget`, design section 8): the store,
+   * `task.json`, `cost.json`, and a notice event naming who raised it. Under the task lock; a
+   * finished task is refused. Does not unblock; call `unblock` for that.
+   */
+  addBudget(tenantId: string, taskId: string, usd: number, by: string): Promise<TaskRecord>;
 };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
@@ -141,6 +148,28 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (record.state === "blocked" || TERMINAL_STATES.has(record.state)) return record;
         await block(ctx, record.state, note);
         return (await d.store.get(tenantId, taskId)) ?? record;
+      }),
+
+    addBudget: (tenantId, taskId, usd, by) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (!(usd > 0)) throw new Error("The added budget must be a positive number of USD");
+        if (TERMINAL_STATES.has(record.state)) {
+          throw new Error(`${taskId} is already ${record.state}`);
+        }
+        const before = record.task.budgetUsd;
+        const after = Math.round((before + usd) * 100) / 100;
+        const patched = await d.store.patchTask(tenantId, taskId, { budgetUsd: after });
+        await d.runLog.writeJson(ctx.ref, "task.json", patched.task, "internal");
+        await writeCost(d.runLog, ctx.ref, patched.task);
+        await event(
+          { ...ctx, task: patched.task },
+          {
+            type: "notice",
+            note: `Budget raised by ${by} by $${usd.toFixed(2)}: $${before.toFixed(2)} to $${after.toFixed(2)}`,
+            data: { by, addedUsd: usd, budgetUsd: after },
+          },
+        );
+        return patched;
       }),
   };
 }

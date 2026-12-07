@@ -9,6 +9,7 @@ import {
   lastLine,
   localLiveness,
   makeScrubber,
+  SqliteCostLedger,
   SqliteRunnerRegistry,
   SqliteTaskStore,
   SystemClock,
@@ -22,8 +23,16 @@ import {
   type RuntimeEnv,
   type TaskRecord,
 } from "@apptoria/core";
-import { isRunnable, runLoop, runnerSettings, type StopMode } from "@apptoria/orchestrator";
+import {
+  backfillSpend,
+  dailyCapUsd,
+  isRunnable,
+  runLoop,
+  runnerSettings,
+  type StopMode,
+} from "@apptoria/orchestrator";
 import { compose } from "./compose.js";
+import { loadDailyCap, spentToday, todayLine } from "./cost-command.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import type { Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
@@ -171,6 +180,20 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
     log(
       `Runner ${runnerId} started (pid ${process.pid}, ${settings.slots} slots, build ${build}).`,
     );
+    // The first runner start reads the run folders into the spend ledger once (design 5.7).
+    try {
+      if (!(await app.ledger.backfilled(env.tenantId))) {
+        const count = await backfillSpend(
+          { store: app.store, runLog: app.runLog, ledger: app.ledger },
+          env.tenantId,
+        );
+        await app.ledger.markBackfilled(env.tenantId);
+        log(`Spend ledger filled from ${count} step record(s) in the run folders.`);
+      }
+    } catch (error) {
+      log(`Could not fill the spend ledger: ${(error as Error).message}`);
+    }
+    const cap = dailyCapUsd(config, env);
     let localStop: StopMode | undefined;
     const onSignal = () => {
       localStop = "now";
@@ -200,6 +223,8 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
           hints: (record) => nextStepHints(record, commandPrefix(io.env)),
           lastLogLine: (taskId) => lastLine(paths.taskLog(taskId)),
           log,
+          ledger: app.ledger,
+          ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
         },
         { once: options.once, localStop: () => localStop },
       );
@@ -283,6 +308,9 @@ type StatusView = {
   deferred: { taskId: string; until: string; reason?: string }[];
   build: string;
   outdated: boolean;
+  /** Spend since local midnight and the daily cap (undefined: none). */
+  todayUsd: number;
+  dailyCapUsd?: number;
 };
 
 function statusView(
@@ -291,7 +319,7 @@ function statusView(
   records: TaskRecord[],
   build: string,
   now: Date,
-): StatusView {
+): Omit<StatusView, "todayUsd" | "dailyCapUsd"> {
   const byId = new Map(records.map((r) => [r.task.id, r]));
   const leased = new Set(leases.map((l) => l.taskId));
   const forRunner = records.filter((r) => r.dispatch === "runner" && isRunnable(r.state));
@@ -331,15 +359,21 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
   const prefix = commandPrefix(io.env);
   const registry = new SqliteRunnerRegistry({ path: env.dbPath });
   const store = new SqliteTaskStore({ path: env.dbPath });
+  const ledger = new SqliteCostLedger({ path: env.dbPath });
   try {
     const runner = await registry.live(env.tenantId, isRunnerDead);
-    const view = statusView(
-      runner,
-      await store.liveLeases(env.tenantId),
-      await store.list(env.tenantId),
-      buildId(io.factoryRoot),
-      new Date(),
-    );
+    const cap = await loadDailyCap(env);
+    const view: StatusView = {
+      ...statusView(
+        runner,
+        await store.liveLeases(env.tenantId),
+        await store.list(env.tenantId),
+        buildId(io.factoryRoot),
+        new Date(),
+      ),
+      todayUsd: await spentToday(ledger, env.tenantId),
+      ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
+    };
     if (values.json) {
       io.out(JSON.stringify(view, null, 2));
       return runner ? EXIT.ok : EXIT.notRunning;
@@ -362,6 +396,7 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
     for (const d of view.deferred) {
       io.out(`  ${d.taskId}  waits until ${localTime(d.until)}${d.reason ? `: ${d.reason}` : ""}`);
     }
+    io.out(todayLine(view.todayUsd, view.dailyCapUsd));
     io.out(`Build: ${view.build}${runner ? ` (runner: ${runner.build})` : ""}`);
     if (view.outdated) {
       io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);
@@ -370,6 +405,7 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
   } finally {
     await registry.close();
     await store.close();
+    await ledger.close();
   }
 }
 

@@ -196,6 +196,25 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
     return this.toRecord(row);
   }
 
+  async patchTask(
+    tenantId: string,
+    id: string,
+    patch: { budgetUsd?: number },
+  ): Promise<TaskRecord> {
+    return this.inTransaction(() => {
+      const record = this.recordOf(tenantId, id);
+      if (!record) throw new Error(`Task ${id} not found`);
+      const task = TaskSchema.parse({
+        ...record.task,
+        ...(patch.budgetUsd !== undefined ? { budgetUsd: patch.budgetUsd } : {}),
+      });
+      this.db
+        .prepare("UPDATE tasks SET payload = ? WHERE tenant_id = ? AND id = ?")
+        .run(JSON.stringify(task), tenantId, id);
+      return this.recordOf(tenantId, id) as TaskRecord;
+    });
+  }
+
   async events(tenantId: string, id: string): Promise<TaskEvent[]> {
     const rows = this.db
       .prepare(

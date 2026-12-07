@@ -1,5 +1,10 @@
 import { parseArgs } from "node:util";
-import { FsRunLog, SqliteRunnerRegistry, SqliteTaskStore } from "@apptoria/adapters";
+import {
+  FsRunLog,
+  SqliteCostLedger,
+  SqliteRunnerRegistry,
+  SqliteTaskStore,
+} from "@apptoria/adapters";
 import {
   CostSummarySchema,
   checkEngineAssignments,
@@ -17,9 +22,10 @@ import {
   type Verdict,
   VerdictSchema,
 } from "@apptoria/core";
-import { RUN_PATHS, readMetas } from "@apptoria/orchestrator";
+import { dailyCapUsd, RUN_PATHS, readMetas } from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
 import { describeEngines } from "./compose.js";
+import { costCommand, spentToday, todayLine } from "./cost-command.js";
 import { doctorCommand } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
@@ -68,6 +74,7 @@ Commands:
       --force                                   Retry after the same non-retryable failure twice
       --no-input                                Never prompt
       --foreground                              Run it here, even when a runner runs
+      --add-budget <usd>                        Raise the task budget first (a budget block)
   answer T-NNNN                 Answer the questions of a parked task without prompting
       --template <file.json>                    Write an answers file with the suggestions selected
       --answers <file.json>                     Submit the edited file, then continue the run
@@ -83,6 +90,13 @@ Commands:
                                 away, a branch with commits stays
   status [T-NNNN]               Show the runner, every task and its state, and what waits for
                                 you; or the details of one task
+  cost [T-NNNN]                 Show spend: today, 7 days, month, all time, top tasks; or one task
+      --by task|project|machine|provider|model|day|month   Group the spend
+      --period today|week|month|all             Time range for --by (default all)
+      --since <date>, --until <date>            Time range by dates (YYYY-MM-DD, both inclusive)
+      --project <id>                            Only one project
+      --json                                    Machine-readable output
+      --rebuild                                 Rescan the run folders into the spend ledger
   runner start                  Start the background runner (it keeps running when the terminal closes)
       --foreground                              Run the runner in this terminal instead
       --once                                    Exit when nothing is left to run
@@ -120,6 +134,9 @@ Environment:
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
   APPTORIA_FAKE_FALLTHROUGH  1: scripted steps first, the real engine after (see
                          examples/planted-flaw)
+  APPTORIA_DAILY_BUDGET_USD  Factory spend cap per local day, over limits.dailyBudgetUsd
+                         (0 or off: no cap)
+  APPTORIA_BACKUP_DIR    Off-machine folder for backups (checked by doctor)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
 
@@ -263,6 +280,13 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         }
         const catalog = describeEngines(env, io);
         const report = await engineReport(env, catalog);
+        const ledger = new SqliteCostLedger({ path: env.dbPath });
+        try {
+          const cap = report.config ? dailyCapUsd(report.config, env) : undefined;
+          io.out(todayLine(await spentToday(ledger, env.tenantId), cap));
+        } finally {
+          await ledger.close();
+        }
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
@@ -286,6 +310,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return planCommand(rest, io);
     case "doctor":
       return doctorCommand(rest, io);
+    case "cost":
+      return costCommand(rest, io);
     case "runner":
       return runnerCommand(rest, io);
     case "worker":

@@ -1,14 +1,17 @@
 import {
   CiReportSchema,
+  type CostLedger,
   type CostSummary,
   CostSummarySchema,
   type FactoryConfig,
   type Machine,
   type RunLog,
+  type SpendEntry,
   type StepMeta,
   StepMetaSchema,
   type Task,
   type TaskRef,
+  type TaskStore,
 } from "@apptoria/core";
 
 export const COST_PATH = "cost.json";
@@ -107,4 +110,85 @@ export function checkLimits(cost: CostSummary, config: FactoryConfig): GateResul
     };
   }
   return { ok: true, cost };
+}
+
+/** The ledger row of one step meta (design section 8). */
+export function toSpendEntry(meta: StepMeta): SpendEntry {
+  return {
+    tenantId: meta.tenantId,
+    taskId: meta.taskId,
+    projectId: meta.projectId,
+    machine: meta.machine,
+    step: meta.step,
+    ...(meta.provider !== undefined ? { provider: meta.provider } : {}),
+    model: meta.model,
+    startedAt: meta.startedAt,
+    finishedAt: meta.finishedAt,
+    costUsd: meta.costUsd,
+    inputTokens: meta.tokens.input,
+    outputTokens: meta.tokens.output,
+    cacheReadTokens: meta.tokens.cacheRead,
+    cacheCreationTokens: meta.tokens.cacheCreation,
+    result: meta.result,
+  };
+}
+
+/**
+ * The factory's daily spend cap in USD, or undefined for none: `APPTORIA_DAILY_BUDGET_USD`
+ * (0 or off means none) over `limits.dailyBudgetUsd`.
+ */
+export function dailyCapUsd(
+  config: FactoryConfig,
+  env: { dailyBudgetUsd?: number },
+): number | undefined {
+  const cap = env.dailyBudgetUsd ?? config.limits.dailyBudgetUsd;
+  return cap !== undefined && cap > 0 ? cap : undefined;
+}
+
+/** Local midnight at the start of the day that contains `d`. */
+export function startOfLocalDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** The next local midnight after `d`. */
+export function nextLocalMidnight(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+}
+
+export function dailyCapNote(spentUsd: number, capUsd: number): string {
+  return `Daily spend cap reached: $${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)}`;
+}
+
+/**
+ * The daily cap before an agent step: reached when less than the minimum step budget is left
+ * today. Otherwise returns what is left today.
+ */
+export function dailyGate(
+  spentTodayUsd: number,
+  capUsd: number,
+): { ok: true; remainingUsd: number } | { ok: false; note: string } {
+  const left = capUsd - spentTodayUsd;
+  if (left < MIN_STEP_BUDGET_USD) return { ok: false, note: dailyCapNote(spentTodayUsd, capUsd) };
+  return { ok: true, remainingUsd: left };
+}
+
+/**
+ * Rescans the step metas of every task of the tenant into the ledger (`INSERT OR IGNORE`, so a
+ * rerun adds only what is missing). Returns the number of metas read.
+ */
+export async function backfillSpend(
+  deps: { store: Pick<TaskStore, "list">; runLog: RunLog; ledger: CostLedger },
+  tenantId: string,
+): Promise<number> {
+  let count = 0;
+  for (const { task } of await deps.store.list(tenantId)) {
+    const metas = await readMetas(deps.runLog, refOfTask(task)).catch(() => []);
+    await deps.ledger.record(metas.map(toSpendEntry));
+    count += metas.length;
+  }
+  return count;
+}
+
+function refOfTask(task: Pick<Task, "tenantId" | "id">): TaskRef {
+  return { tenantId: task.tenantId, taskId: task.id };
 }

@@ -66,6 +66,11 @@ export const FactoryConfigSchema = z
       answerBlockDays: z.number().int().min(1),
       /** Reviewers that run at the same time (default 4). */
       maxParallelReviews: z.number().int().min(1).max(4).optional(),
+      /**
+       * Factory spend cap per local day, all tasks together (milestone 3 design 8). Unset means
+       * no cap; `APPTORIA_DAILY_BUDGET_USD` overrides it.
+       */
+      dailyBudgetUsd: z.number().positive().optional(),
     }),
     /** Background runner settings (milestone 3 design 3.3); defaults in `RUNNER_DEFAULTS`. */
     runner: z

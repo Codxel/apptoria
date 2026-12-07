@@ -1,5 +1,6 @@
 import type { BrainLayer } from "./analysis.js";
 import type { Audience } from "./audience.js";
+import type { CostFilter, CostQuery, CostRow, SpendEntry } from "./cost.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
@@ -42,6 +43,8 @@ export interface TaskStore {
     note?: string,
   ): Promise<TaskRecord | undefined>;
   events(tenantId: string, id: string): Promise<TaskEvent[]>;
+  /** Changes a created task's fields; today only the budget (`resume --add-budget`). */
+  patchTask(tenantId: string, id: string, patch: { budgetUsd?: number }): Promise<TaskRecord>;
   close(): Promise<void>;
 }
 
@@ -134,6 +137,16 @@ export interface RunnerRegistry {
   requestStop(tenantId: string, mode: "drain" | "now"): Promise<RunnerInfo | undefined>;
   markStopped(runnerId: string, reason: string): Promise<void>;
   live(tenantId: string, isDead: (runner: RunnerInfo) => boolean): Promise<RunnerInfo | undefined>;
+}
+
+/** The spend ledger (design 4.4). Rows come from the step metas, which stay the truth. */
+export interface CostLedger {
+  /** Inserts entries, ignoring ones already present. */
+  record(entries: SpendEntry[]): Promise<void>;
+  /** Spend in USD that matches the filter. */
+  total(q: CostFilter): Promise<number>;
+  /** Spend grouped by task, project, machine, provider, model, day, or month, largest first. */
+  summarize(q: CostQuery): Promise<CostRow[]>;
 }
 
 /** Time, injectable so the runner loop and the daily cap can be tested with a fake clock. */

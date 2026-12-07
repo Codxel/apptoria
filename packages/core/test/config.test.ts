@@ -68,6 +68,16 @@ describe("factory.config.ts", () => {
     expect(FactoryConfigSchema.safeParse(withLimit(0)).success).toBe(false);
   });
 
+  it("accepts a positive limits.dailyBudgetUsd only", () => {
+    const withCap = (n: number) => ({
+      ...factoryConfig,
+      limits: { ...factoryConfig.limits, dailyBudgetUsd: n },
+    });
+    expect(FactoryConfigSchema.safeParse(withCap(30)).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withCap(0)).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withCap(-1)).success).toBe(false);
+  });
+
   it("accepts an optional runner block and rejects unknown keys in it", () => {
     const withRunner = (runner: unknown) => ({ ...factoryConfig, runner });
     expect(

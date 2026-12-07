@@ -14,6 +14,7 @@ import {
   NoScreenshotCapturer,
   PlaywrightScreenshotCapturer,
   type ScriptedSteps,
+  SqliteCostLedger,
   SqliteProjectRegistry,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -51,6 +52,8 @@ export type Composed = {
   runLog: FsRunLog;
   /** The runner registry, to find a live runner to hand a run to (design 6.2). */
   runners: SqliteRunnerRegistry;
+  /** The spend ledger (design section 8). */
+  ledger: SqliteCostLedger;
   env: RuntimeEnv;
   config: FactoryConfig;
   close(): Promise<void>;
@@ -228,6 +231,7 @@ export function compose(
   const store = new SqliteTaskStore({ path: env.dbPath });
   const projects = new SqliteProjectRegistry({ path: env.dbPath });
   const runners = new SqliteRunnerRegistry({ path: env.dbPath });
+  const ledger = new SqliteCostLedger({ path: env.dbPath });
   const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
   const orchestrator = createOrchestrator({
     store,
@@ -247,6 +251,8 @@ export function compose(
     env,
     brainTools: createBrainToolServer,
     screenshots: createScreenshotCapturer(env),
+    ledger,
+    queue: store,
   });
   return {
     orchestrator,
@@ -255,12 +261,14 @@ export function compose(
     host,
     runLog,
     runners,
+    ledger,
     env,
     config,
     close: async () => {
       await store.close();
       await projects.close();
       await runners.close();
+      await ledger.close();
     },
   };
 }
