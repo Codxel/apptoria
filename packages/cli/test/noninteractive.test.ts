@@ -221,6 +221,7 @@ describe("doctor", () => {
     playwrightCore: () => false,
     browser: () => undefined,
     runner: async () => undefined,
+    projects: async () => [],
   };
 
   it("exits 0 when a real run can start, never printing the key", async () => {
@@ -233,6 +234,30 @@ describe("doctor", () => {
     expect(c.text()).toContain("Browser: none");
     expect(c.text()).toContain("Ready: a real run can start.");
     expect(c.text()).not.toContain("sk-ant-secret");
+  });
+
+  it("reports automatic merge, the git version for the hooks, and each product's merge hooks", async () => {
+    const c = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    const repo = join(c.io.homeDir, "demo");
+    mkdirSync(repo, { recursive: true });
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    const probes: DoctorProbes = {
+      ...allGood,
+      projects: async () => [
+        { tenantId: "local", projectId: "demo", location: repo, createdAt: "2026-12-07T00:00:00Z" },
+      ],
+    };
+    expect(await doctorCommand([], c.io, probes)).toBe(0);
+    expect(c.text()).toContain("Automatic merge: on (");
+    expect(c.text()).toContain("Merge hooks (demo): not installed");
+    expect(c.text()).toContain("Merge hooks: details and fixes with: factory hooks status");
+    expect(c.text()).not.toContain("needed for the merge hooks");
+
+    const off = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_AUTO_MERGE: "off" });
+    const oldGit = { ...allGood, git: () => "git version 2.28.1" };
+    expect(await doctorCommand([], off.io, oldGit)).toBe(0);
+    expect(off.text()).toContain("Automatic merge: off in this session (APPTORIA_AUTO_MERGE)");
+    expect(off.text()).toContain("git: 2.29 or later is needed for the merge hooks; update Git");
   });
 
   it("exits 1 for a missing key, a missing binary, or no git", async () => {

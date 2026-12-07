@@ -369,6 +369,11 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
        GROUP BY task_id, from_state, to_state HAVING n > 1`,
     );
     expect(repeated).toEqual([]);
+    // The worker moves the task, then settles its lease (which resets the abandon count).
+    await waitFor(
+      "the leases to settle",
+      () => query(fx, "SELECT * FROM task_leases WHERE released_at IS NULL").length === 0,
+    );
     const abandons = query<{ abandon_count: number }>(fx, "SELECT abandon_count FROM tasks");
     expect(abandons.every((r) => r.abandon_count === 0)).toBe(true);
     const outcomes = query<{ outcome: string }>(fx, "SELECT outcome FROM task_leases").map(
@@ -407,6 +412,67 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     const log = readFileSync(join(fx.home, "runner", "tasks", `${id}.log`), "utf8");
     expect(log.match(/--- \S+ worker for T-0001 at /g)).toHaveLength(2);
     expect(log).toContain("worker for T-0001 at building");
+  });
+
+  it("X2: the runner merges a copy change on its own and leaves a schema change at human_review", async () => {
+    f = fixture(0);
+    const fx = f;
+    const smoke = (name: string) => ({
+      APPTORIA_FAKE_SCRIPT: join(ROOT, "examples", "risk-smoke", `${name}.json`),
+    });
+    const [copyRepo, schemaRepo] = fx.repos as [string, string];
+    const created = (out: string) => /Created (T-\d{4})/.exec(out)?.[1] as string;
+    const mainOf = (repo: string) =>
+      execFileSync("git", ["log", "-1", "--format=%s", "main"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+
+    // One fake script per process: the runner reads the copy change first, then the schema change.
+    expect(cli(fx, ["runner", "start"], smoke("copy-change")).status).toBe(0);
+    const copy = cli(
+      fx,
+      ["task", "change the welcome text", "--repo", copyRepo, "--queue"],
+      smoke("copy-change"),
+    );
+    expect(copy.status, copy.out).toBe(0);
+    const copyId = created(copy.out);
+    await waitFor(
+      "the copy change done",
+      () => stateOf(fx, copyId) === "done",
+      60_000,
+      () => statesOf(fx),
+    );
+    expect(mainOf(copyRepo)).toBe(`Merge ${copyId}: Change the welcome text`);
+    expect(cli(fx, ["runner", "stop"]).status).toBe(0);
+
+    expect(cli(fx, ["runner", "start"], smoke("schema-change")).status).toBe(0);
+    const schema = cli(
+      fx,
+      ["task", "add a notes table", "--repo", schemaRepo, "--queue"],
+      smoke("schema-change"),
+    );
+    expect(schema.status, schema.out).toBe(0);
+    const schemaId = created(schema.out);
+    await waitFor("the schema plan waiting", () => stateOf(fx, schemaId) === "plan_review");
+    const approved = cli(fx, ["plan", schemaId, "--approve"], smoke("schema-change"));
+    expect(approved.status, approved.out).toBe(0);
+    await waitFor(
+      "the schema change at human_review",
+      () => stateOf(fx, schemaId) === "human_review",
+      60_000,
+      () => statesOf(fx),
+    );
+    expect(mainOf(schemaRepo)).toBe("chore: init");
+    const status = cli(fx, ["status"]);
+    expect(status.out).toContain(
+      `  ${schemaId}  human_review  [risk high]  Run: factory review ${schemaId}`,
+    );
+    expect(status.out).toContain("Waiting for you (1)");
+    const notices = readFileSync(join(fx.home, "runner", "notices.jsonl"), "utf8");
+    expect(notices).toContain("Merged automatically into main as");
+    expect(notices).toContain("Risk high: The change touches migrations or the data schema");
+    expect(cli(fx, ["runner", "stop"]).status).toBe(0);
   });
 
   it("D6: the worker refuses a lease that is not live with exit 12", async () => {

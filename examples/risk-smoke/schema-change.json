@@ -1,0 +1,121 @@
+{
+  "normalizer": [
+    {
+      "title": "Add a notes table",
+      "kind": "feature",
+      "description": "Add a notes table.",
+      "language": "en"
+    }
+  ],
+  "supervisor:analyze": [
+    {
+      "summary": "Add a database table for notes.",
+      "points": [
+        {
+          "id": "P1",
+          "topic": "data",
+          "statement": "The database has a notes table.",
+          "resolution": "Add a migration that creates the notes table with an id and a body.",
+          "source": {
+            "kind": "user",
+            "quote": "add a notes table"
+          },
+          "impact": "low",
+          "areas": ["data_model"]
+        },
+        {
+          "id": "P2",
+          "topic": "quality",
+          "statement": "Code and tests follow the project conventions.",
+          "resolution": "The code is written in English, with an automated test written first.",
+          "source": {
+            "kind": "brain",
+            "layer": "factory",
+            "path": "brain/conventions.md"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        }
+      ],
+      "questions": [],
+      "proposeClosing": false
+    }
+  ],
+  "supervisor:plan": [
+    {
+      "goal": "Store notes in the database.",
+      "stack": {
+        "name": "SQL",
+        "reason": "The project keeps its schema in SQL migrations."
+      },
+      "scope": ["A migration that creates the notes table", "An automated test for it"],
+      "outOfScope": ["Screens or endpoints for notes"],
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "A migration creates the notes table with an id and a body",
+          "checkedBy": "test",
+          "pointIds": ["P1"]
+        }
+      ],
+      "increments": [
+        {
+          "id": "I1",
+          "title": "Notes table",
+          "criteria": ["AC1"],
+          "usable": true,
+          "description": "Add migrations/0001_notes.sql and its test."
+        }
+      ],
+      "affectedFiles": ["migrations/0001_notes.sql", "test/notes.test.mjs"],
+      "sensitiveAreas": ["data_model"],
+      "contradictsBrain": [],
+      "language": "en"
+    }
+  ],
+  "builder": [
+    {
+      "files": {
+        "migrations/0001_notes.sql": "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  body TEXT NOT NULL\n);\n",
+        "test/notes.test.mjs": "import assert from \"node:assert/strict\";\nimport { readFileSync } from \"node:fs\";\nimport test from \"node:test\";\n\ntest(\"the migration creates the notes table\", () => {\n  const sql = readFileSync(new URL(\"../migrations/0001_notes.sql\", import.meta.url), \"utf8\");\n  assert.match(sql, /CREATE TABLE notes/);\n});\n"
+      },
+      "commit": "feat: add a notes table",
+      "output": {
+        "status": "completed",
+        "summary": "Added the notes table migration, with a test.",
+        "testsAdded": ["test/notes.test.mjs"],
+        "criteriaCovered": [
+          {
+            "criterionId": "AC1",
+            "tests": ["test/notes.test.mjs"]
+          }
+        ],
+        "scopeQuestions": []
+      }
+    }
+  ],
+  "securityReviewer": [
+    {
+      "summary": "A new table with no user input; no security issue.",
+      "findings": []
+    }
+  ],
+  "uxReviewer": [
+    {
+      "summary": "No user interface in this change.",
+      "findings": []
+    }
+  ],
+  "uiReviewer": [
+    {
+      "summary": "No user interface in this change.",
+      "findings": []
+    }
+  ],
+  "codeReviewer": [
+    {
+      "summary": "The migration follows the conventions and has a test.",
+      "findings": []
+    }
+  ]
+}

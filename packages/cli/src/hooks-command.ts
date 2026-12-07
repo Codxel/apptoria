@@ -28,7 +28,8 @@ const USAGE = `Usage: factory hooks status [<project>]
        factory hooks install [<project> | --all] [--print]
        factory hooks remove [<project> | --all]`;
 
-const STATE_TEXT: Record<GateHookState, string> = {
+/** How each merge hook state reads in `hooks status` and `doctor`. */
+export const GATE_HOOK_STATE_TEXT: Readonly<Record<GateHookState, string>> = {
   current: "installed",
   outdated: "installed, out of date",
   missing: "not installed",
@@ -117,7 +118,7 @@ export async function hooksCommand(argv: string[], io: Io): Promise<number> {
       try {
         const plan = await planGateHooks(project.location, optionsFor(project));
         const where = plan.hooksDir ? `  ${plan.hooksDir}` : "";
-        io.out(`${project.projectId}: ${STATE_TEXT[plan.state]}${where}`);
+        io.out(`${project.projectId}: ${GATE_HOOK_STATE_TEXT[plan.state]}${where}`);
         if (plan.detail) io.out(`  ${plan.detail}`);
         if (plan.state === "outdated" || plan.state === "missing") {
           io.out(`  Run: ${prefix} hooks install ${project.projectId}`);

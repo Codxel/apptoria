@@ -1,4 +1,5 @@
-import { DECISION_STATES } from "@apptoria/orchestrator";
+import { MergeDecisionSchema, RiskSchema } from "@apptoria/core";
+import { DECISION_STATES, RUN_PATHS } from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
 import {
@@ -38,8 +39,9 @@ const COMMENT_OPTIONS = {
 
 /**
  * `factory approve T-NNNN` (design section 7): merges the reviewed change into the product's
- * local default branch with a merge commit, on the Operator's command; never pushes. Exit 0
- * merged (the run then continues to `done`), 2 refused with the task unchanged, 1 usage.
+ * local default branch with a merge commit, on the Operator's command and at any risk level;
+ * never pushes. Prints `Risk: <level>` first (milestone 4 design section 9). Exit 0 merged (the
+ * run then continues to `done`), 2 refused with the task unchanged, 1 usage.
  */
 export async function approveCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, COMMENT_OPTIONS);
@@ -59,6 +61,19 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
       decidedBy: env.operator,
       ...(comments ? { comments } : {}),
     });
+    // The level the decision was made under: from the decision record once merged (a task at
+    // `risk` is classified by the rules during the approval), else from the classification.
+    const ref = { tenantId: env.tenantId, taskId: id };
+    const read = (path: string) => app.runLog.readJson(ref, path).catch(() => undefined);
+    const decision = MergeDecisionSchema.safeParse(await read(RUN_PATHS.decision));
+    const risk = RiskSchema.safeParse(await read(RUN_PATHS.risk));
+    const level =
+      result.status !== "refused" && decision.success && decision.data.risk
+        ? decision.data.risk.final
+        : risk.success
+          ? risk.data.final
+          : undefined;
+    if (level) io.out(`Risk: ${level}`);
     if (result.status === "refused") {
       io.err(`Not merged. ${id} stays at ${result.record.state}: ${result.detail}`);
       switch (result.reason) {

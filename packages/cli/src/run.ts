@@ -10,9 +10,12 @@ import {
   checkEngineAssignments,
   loadRuntimeEnv,
   MACHINES,
+  MergeDecisionSchema,
   type Review,
   ReviewerKindSchema,
   ReviewSchema,
+  RiskGateCheckSchema,
+  RiskSchema,
   RunEventSchema,
   type RunLog,
   RunStateSchema,
@@ -22,7 +25,7 @@ import {
   type Verdict,
   VerdictSchema,
 } from "@apptoria/core";
-import { dailyCapUsd, RUN_PATHS, readMetas } from "@apptoria/orchestrator";
+import { dailyCapUsd, RUN_PATHS, readMetas, riskSettings } from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
 import { backupCommand, lastBackupLine } from "./backup-command.js";
 import { describeEngines } from "./compose.js";
@@ -31,7 +34,7 @@ import { approveCommand, rejectCommand } from "./decision-command.js";
 import { doctorCommand } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
 import { gateCommand } from "./gate-command.js";
-import { commandPrefix, nextStepHints } from "./hints.js";
+import { commandPrefix, nextStepHints, readRiskMark } from "./hints.js";
 import { hooksCommand } from "./hooks-command.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
@@ -74,6 +77,7 @@ Commands:
       --queue                                   Hand it to the runner, even when it is not running
       --foreground                              Run it in this terminal, even when a runner runs
       --priority low|normal|urgent              Order in the runner's queue (default normal)
+      --no-auto-merge                           Never merge it on its own, even when low risk
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
       --instructions-file <path>                The same, read from a text file
@@ -92,12 +96,14 @@ Commands:
       --refine "<comments>"                     Send it back to analysis with comments
       --refine-file <path>                      The same, comments read from a text file
       --foreground                              Continue here, even when a runner runs
-  review T-NNNN                 Show an approved change waiting at risk: goal, branch, changed
-                                files, review rounds, verdicts, spend, and the decision commands
+  review T-NNNN                 Show an approved change waiting for you: goal, branch, changed
+                                files, review rounds, verdicts, risk, spend, and the decision
+                                commands
       --diff                                    Also print the full patch
       --json                                    Machine-readable output
   approve T-NNNN                Merge the reviewed change into the product's local default branch
-                                (a merge commit; nothing is pushed), then finish the task
+                                at any risk level (a merge commit; nothing is pushed), then
+                                finish the task
       --comments "<text>"                       A note recorded with your decision (optional)
       --comments-file <path>                    The same, read from a text file
   reject T-NNNN                 Send the reviewed change back to the builder; one change per
@@ -156,6 +162,8 @@ Commands:
 
 When a runner is running, task, resume, answer, plan, approve, and reject hand the run to it
 and return at once; --foreground keeps it in this terminal. A human wait is always handled here.
+After the approval, a low-risk change that is up to date with the default branch is merged into
+the local default branch on its own (never pushed); anything else waits for review and approve.
 
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
@@ -180,6 +188,8 @@ Environment:
                          examples/planted-flaw)
   APPTORIA_DAILY_BUDGET_USD  Factory spend cap per local day, over limits.dailyBudgetUsd
                          (0 or off: no cap)
+  APPTORIA_AUTO_MERGE    off (or 0, false): no automatic merge in this session; every change
+                         waits for approve
   APPTORIA_BACKUP_DIR    Off-machine folder every backup is copied to (it must exist)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
@@ -200,9 +210,11 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
     const cost = CostSummarySchema.safeParse(
       await runLog.readJson(ref, "cost.json").catch(() => undefined),
     );
+    const risk = await readRiskMark(runLog, ref);
     details.set(task.id, {
       ...(cost.success ? { spentUsd: cost.data.totalUsd } : {}),
       ...(run.data.workspace ? { branch: run.data.workspace.branch } : {}),
+      ...(risk ? { risk } : {}),
     });
   }
   return details;
@@ -276,6 +288,13 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
         }
       });
     const review = await reviewDetails(runLog, ref, run.success ? run.data.reviewRound : undefined);
+    const read = (path: string) => runLog.readJson(ref, path).catch(() => undefined);
+    const risk = RiskSchema.safeParse(await read(RUN_PATHS.risk));
+    const gate = RiskGateCheckSchema.safeParse(await read(RUN_PATHS.riskGate));
+    const decision = MergeDecisionSchema.safeParse(await read(RUN_PATHS.decision));
+    const mergeGateNotice = events.findLast(
+      (e) => e.type === "notice" && typeof e.data?.mergeGate === "string",
+    )?.note;
     io.out(
       renderTaskDetail(
         {
@@ -286,8 +305,12 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...review,
           leases: await store.leaseHistory(env.tenantId, id, 3),
           abandonCount: await store.abandonCount(env.tenantId, id),
+          ...(risk.success ? { risk: risk.data } : {}),
+          ...(gate.success ? { gate: gate.data } : {}),
+          ...(decision.success ? { decision: decision.data } : {}),
+          ...(mergeGateNotice ? { mergeGateNotice } : {}),
         },
-        nextStepHints(record, commandPrefix(io.env)),
+        nextStepHints(record, commandPrefix(io.env), gate.success ? gate.data.risk : undefined),
       ),
     );
     return 0;
@@ -388,6 +411,11 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         io.out(`${machine.padEnd(18)} ${m.provider}/${m.model}${fallback}  max $${m.maxBudgetUsd}`);
       }
       io.out(`limits: ${JSON.stringify(config.limits)}`);
+      const risk = riskSettings(config);
+      const why = env.autoMergeOff ? " (off in this session: APPTORIA_AUTO_MERGE)" : "";
+      io.out(
+        `risk: autoMerge ${risk.autoMerge}${why}, installHook ${risk.installHook}, skipModelWhenRulesHigh ${risk.skipModelWhenRulesHigh}, maxPatchChars ${risk.maxPatchChars}, mediumLines ${risk.mediumLines}, mediumFiles ${risk.mediumFiles}`,
+      );
       for (const problem of checkEngineAssignments(config, describeEngines(env, io))) {
         io.out(`Engine problem: ${problem}`);
       }

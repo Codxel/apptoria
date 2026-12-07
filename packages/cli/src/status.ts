@@ -1,8 +1,13 @@
 import {
   type CostSummary,
+  GATE_BLOCKER_TEXT,
   type Lease,
   type LeaseHistoryEntry,
+  type MergeDecision,
   type Review,
+  type Risk,
+  type RiskGateCheck,
+  type RiskModelResult,
   type RunEvent,
   type RunnerInfo,
   type RunState,
@@ -14,9 +19,10 @@ import {
   type Verdict,
 } from "@apptoria/core";
 import { isRunnable } from "@apptoria/orchestrator";
+import { type RiskMark, riskMarker } from "./hints.js";
 
 /** Per-task extras from the run folder, when `run.json` exists. */
-export type StatusDetails = Map<string, { spentUsd?: number; branch?: string }>;
+export type StatusDetails = Map<string, { spentUsd?: number; branch?: string; risk?: RiskMark }>;
 
 /** What the board knows about the runner and the live leases (design 6.3). */
 export type RunnerBoard = {
@@ -26,14 +32,22 @@ export type RunnerBoard = {
   now: Date;
 };
 
-/** States in the closing "Waiting for you" block. */
+/** States in the closing "Waiting for you" block; `risk` only for a manual task (`waitsForOperator`). */
 const WAITING_FOR_OPERATOR: ReadonlySet<TaskState> = new Set([
   "awaiting_answers",
   "plan_review",
-  "risk",
   "human_review",
   "blocked",
 ]);
+
+/**
+ * Whether the task waits for the Operator (milestone 4 design section 9): a task at `risk` does
+ * only when it is not handed to the runner (a milestone 3 task, or one parked by hand).
+ */
+export function waitsForOperator(record: TaskRecord): boolean {
+  if (record.state === "risk") return record.dispatch !== "runner";
+  return WAITING_FOR_OPERATOR.has(record.state);
+}
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -104,12 +118,14 @@ export function renderStatus(
     }
   }
   if (board) {
-    const waiting = records.filter((r) => WAITING_FOR_OPERATOR.has(r.state));
+    const waiting = records.filter(waitsForOperator);
     if (waiting.length > 0) {
       lines.push("", `Waiting for you (${waiting.length})`);
       for (const record of waiting) {
         const next = hints(record)[0] ?? `Details: ${prefix} status ${record.task.id}`;
-        lines.push(`  ${record.task.id}  ${record.state}  ${next}`);
+        const risk = details.get(record.task.id)?.risk;
+        const mark = record.state === "human_review" && risk ? `${riskMarker(risk)}  ` : "";
+        lines.push(`  ${record.task.id}  ${record.state}  ${mark}${next}`);
       }
     }
   }
@@ -135,7 +151,47 @@ export type TaskDetail = {
   leases?: LeaseHistoryEntry[];
   /** Consecutive runs with no clean exit; shown when above zero. */
   abandonCount?: number;
+  /** `06-risk/risk.json`, `risk-gate.json`, and `decision.json` (milestone 4 design section 9). */
+  risk?: Risk;
+  gate?: RiskGateCheck;
+  decision?: MergeDecision;
+  /** The latest notice that the product's merge hooks could not be installed. */
+  mergeGateNotice?: string;
 };
+
+/** The text without its closing period. */
+export const stripPeriod = (text: string) => text.trim().replace(/\.+$/, "");
+
+/** What the classifier said, or why it did not run, in one line (no reasons). */
+export function modelSummary(model: RiskModelResult): string {
+  switch (model.status) {
+    case "classified":
+      return model.level ?? "high";
+    case "skipped_rules_high":
+      return "not run, the rules already say high";
+    case "skipped_budget":
+      return "not run, no budget left (counts as high)";
+    case "failed":
+      return "did not answer (counts as high)";
+    default:
+      return "not run, decided before classification";
+  }
+}
+
+/** `success`, or `action_required: <each blocker in words>`. */
+export function gateSummary(gate: Pick<RiskGateCheck, "conclusion" | "blockers">): string {
+  if (gate.conclusion === "success") return "success";
+  return `action_required: ${gate.blockers.map((b) => GATE_BLOCKER_TEXT[b]).join("; ")}`;
+}
+
+/** Who decided about the change and, when merged, where it went. */
+export function decisionSummary(d: MergeDecision): string {
+  const risk = d.risk ? `, risk ${d.risk.final}` : "";
+  const merge = d.merge
+    ? `, merged into ${d.merge.baseBranch} as ${d.merge.mergeSha.slice(0, 12)}`
+    : "";
+  return `${d.decision} by ${d.decidedBy}${risk} at ${d.decidedAt}${merge}`;
+}
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -171,6 +227,13 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   if (detail.backlogCount !== undefined && detail.backlogCount > 0) {
     lines.push(`Backlog notes: ${detail.backlogCount}`);
   }
+  if (detail.risk) {
+    const r = detail.risk;
+    lines.push(`Risk: ${r.final} (rules ${r.rules.level}, model ${modelSummary(r.model)})`);
+  }
+  if (detail.gate) lines.push(`Risk gate: ${gateSummary(detail.gate)}`);
+  if (detail.decision) lines.push(`Decision: ${decisionSummary(detail.decision)}`);
+  if (detail.mergeGateNotice) lines.push(`Merge hooks: ${detail.mergeGateNotice}`);
   if (cost) {
     const machines = Object.entries(cost.byMachine)
       .filter(([, value]) => value > 0)

@@ -89,6 +89,7 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
       builder: [full.builder[0], fix],
       securityReviewer: [full.securityReviewer[0], full.securityReviewer[0]],
       codeReviewer: [full.codeReviewer[0], full.codeReviewer[0]],
+      riskClassifier: [full.riskClassifier[0], full.riskClassifier[0]],
     };
     const scriptPath = join(base, "script.json");
     writeFileSync(scriptPath, JSON.stringify(script));
@@ -151,7 +152,12 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
     expect(text).toContain("    verdict: approve by rule.");
     expect(text).toContain("Backlog: 0 items");
     expect(text).toMatch(/Spent: \$\d+\.\d\d of \$10\.00/);
-    expect(text).toContain("Risk: not classified yet (milestone 4). It needs your approval.");
+    expect(text).toContain("Risk: medium\n  Rules: medium\n");
+    expect(text).toContain(
+      "    M5 The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs",
+    );
+    expect(text).toContain("  Model: low\n");
+    expect(text).toContain("  Gate: action_required: the change is medium risk");
     expect(text).toContain(`log --oneline`);
     expect(text).toContain(`Approve and merge into the default branch: ${PREFIX} approve T-0001`);
     expect(text).toContain(`Send it back to the builder: ${PREFIX} reject T-0001 --comments`);
@@ -233,6 +239,7 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
 
     const c = io();
     expect(await run(["approve", "T-0001", "--comments", "Ship it."], c.io)).toBe(0);
+    expect(c.out[0]).toBe("Risk: medium");
     expect(c.text()).toMatch(/T-0001 is merged into main \([0-9a-f]{12}\)\. Nothing was pushed\./);
     expect(c.text()).toContain("T-0001 is done");
     expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(

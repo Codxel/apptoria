@@ -291,7 +291,7 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
       `  ${parkedId}  awaiting_answers  Run: corepack pnpm factory resume ${parkedId}  (answer in the terminal)`,
     );
     expect(text).toContain(
-      "  T-0002  human_review  Run: corepack pnpm factory review T-0002  (the change, its reviews, and the verdicts)",
+      "  T-0002  human_review  [risk medium]  Run: corepack pnpm factory review T-0002  (the change, its reviews, and the verdicts)",
     );
 
     const detail = io();

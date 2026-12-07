@@ -1,4 +1,12 @@
-import type { TaskRecord } from "@apptoria/core";
+import {
+  GATE_BLOCKER_TEXT,
+  type GateBlocker,
+  RiskGateCheckSchema,
+  type RiskLevel,
+  type RunLog,
+  type TaskRecord,
+  type TaskRef,
+} from "@apptoria/core";
 
 /**
  * How to write a factory command so the Operator can paste it back (design 8.7):
@@ -10,8 +18,31 @@ export function commandPrefix(env: Record<string, string | undefined>): string {
   return env.COREPACK_ROOT ? "corepack pnpm factory" : "pnpm factory";
 }
 
-/** The next commands for a task in this state, written with `prefix`. Empty when none. */
-export function nextStepHints(record: TaskRecord, prefix: string): string[] {
+/** What the recorded `risk-gate` check says about a task (milestone 4 design section 9). */
+export type RiskMark = { level: RiskLevel; blockers: GateBlocker[] };
+
+/** The latest `06-risk/risk-gate.json` of a task, undefined when none was recorded. */
+export async function readRiskMark(
+  runLog: Pick<RunLog, "readJson">,
+  ref: TaskRef,
+): Promise<RiskMark | undefined> {
+  const raw = await runLog.readJson(ref, "06-risk/risk-gate.json").catch(() => undefined);
+  const check = RiskGateCheckSchema.safeParse(raw);
+  return check.success ? { level: check.data.risk, blockers: check.data.blockers } : undefined;
+}
+
+/** `[risk high]`, `[risk medium]`, or `[risk low: <why it did not merge on its own>]`. */
+export function riskMarker(mark: RiskMark): string {
+  if (mark.level !== "low") return `[risk ${mark.level}]`;
+  const first = mark.blockers[0];
+  return first ? `[risk low: ${GATE_BLOCKER_TEXT[first]}]` : "[risk low]";
+}
+
+/**
+ * The next commands for a task in this state, written with `prefix`. Empty when none. `risk`,
+ * when known, goes into the first line of a task waiting at `human_review`.
+ */
+export function nextStepHints(record: TaskRecord, prefix: string, risk?: RiskLevel): string[] {
   const id = record.task.id;
   switch (record.state) {
     case "awaiting_answers":
@@ -24,11 +55,18 @@ export function nextStepHints(record: TaskRecord, prefix: string): string[] {
         `Run: ${prefix} resume ${id}  (review in the terminal)`,
         `Or: ${prefix} plan ${id} --show, then ${prefix} plan ${id} --approve or --refine "<comments>"`,
       ];
-    case "risk":
     case "human_review":
+      return [
+        `Run: ${prefix} review ${id}  (${risk ? `risk ${risk}: ` : ""}the change, its reviews, and the verdicts)`,
+        `Then: ${prefix} approve ${id} to merge it into the default branch, or ${prefix} reject ${id} --comments "<what to change>"`,
+      ];
+    case "risk":
+      // A task handed to the runner is classified there; only a manual one waits for you.
+      if (record.dispatch === "runner") return [];
       return [
         `Run: ${prefix} review ${id}  (the change, its reviews, and the verdicts)`,
         `Then: ${prefix} approve ${id} to merge it into the default branch, or ${prefix} reject ${id} --comments "<what to change>"`,
+        `Or: ${prefix} resume ${id} to classify it and let a low-risk change merge on its own`,
       ];
     case "blocked":
       return [
