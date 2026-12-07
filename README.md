@@ -21,7 +21,7 @@ Roadmap:
 
 ## Status
 
-Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). See the [build plan](docs/build-plan.md).
+Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). Milestone 2 (current) adds four independent reviewers (security, UX, UI, code) and the approver with a fix loop back to the builder, brain tools for every agent, screenshots for UI reviews, provider-neutral engine settings, failure causes that stop non-retryable failures at once, and the non-interactive commands `answer`, `plan`, `status T-NNNN`, and `doctor` (see [the design](docs/design/milestone-2.md)). A task now stops at `risk` after approval; risk classification and merge come in milestone 4. See the [build plan](docs/build-plan.md).
 
 ## Getting started
 
@@ -43,20 +43,27 @@ Configuration comes from environment variables or from a local `.env` file in th
 
 ### Running a task
 
-A task goes through analysis (with questions when something is ambiguous), a plan (with your approval when the rules require it), the builder in a worktree on its own branch, and verification. In milestone 1 it stops at `reviewing` with the branch name; nothing is merged and the product's `main` never moves.
+A task goes through analysis (with questions when something is ambiguous), a plan (with your approval when the rules require it), the builder in a worktree on its own branch, verification, and review: four reviewers read the change with a clean context, and the approver either approves or sends a prioritized fix list back to the builder (up to `limits.maxApprovalRounds` rounds, then the task blocks). After approval the task stops at `risk` with the branch name; nothing is merged and the product's `main` never moves.
 
-1. Dry run first, with the fake runner: no API key, no network, no cost. [examples/fake-run](examples/fake-run/README.md) has a script and the commands to create a tiny demo repo (they work in PowerShell too):
+1. Dry run first, with the fake runner: no API key, no network, no cost. [examples/fake-run](examples/fake-run/README.md) has a script and the commands to create a tiny demo repo. In PowerShell:
 
-   ```sh
-   APPTORIA_HOME=/tmp/apptoria-dry APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json \
-     corepack pnpm factory task "add a health endpoint" --repo ../demo-app
-   corepack pnpm factory status
+   ```powershell
+   $env:APPTORIA_HOME = ".apptoria\dry-run"
+   $env:APPTORIA_AGENT_RUNNER = "fake"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
+   corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
+   corepack pnpm factory status T-0001
+   Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    ```
 
-2. Then the real engines (the default: with `APPTORIA_AGENT_RUNNER` unset, each machine runs on the provider named in `factory.config.ts`, today `anthropic` for all):
+   It ends with `T-0001 is risk: Approved in round 1. ...`.
 
-   ```sh
-   corepack pnpm factory task "add a health endpoint that returns status ok" --repo ../demo-app --budget 3
+2. Then the planted-flaw smoke ([examples/planted-flaw](examples/planted-flaw/README.md)): a scripted builder commits an SQL injection, and real reviewers, the approver, and the builder find and fix it. It costs at most the task budget.
+
+3. Then fully real tasks (the default: with `APPTORIA_AGENT_RUNNER` unset, each machine runs on the provider named in `factory.config.ts`, today `anthropic` for all). Test apps can live anywhere, for example in a `testing-ground` folder next to this one:
+
+   ```powershell
+   corepack pnpm factory task "add a health endpoint that returns status ok" --repo ..\testing-ground\demo-app --budget 5
    ```
 
    Each provider in use needs its own key variable; for `anthropic` that is `ANTHROPIC_API_KEY`. It comes from your shell or from `.env` in this folder. The factory never logs or copies the key, agents cannot read `.env`, and every `ANTHROPIC_*` variable is removed before the product's lint, types, and test commands run.
@@ -68,10 +75,10 @@ corepack pnpm factory answer T-NNNN --template answers.json    # suggested optio
 corepack pnpm factory answer T-NNNN --answers answers.json     # submit, then the run continues
 corepack pnpm factory plan T-NNNN --show                       # the plan and why it needs approval
 corepack pnpm factory plan T-NNNN --approve                    # or --refine "<comments>" or --refine-file <path>
-corepack pnpm factory status T-NNNN                            # state, spend by machine, denied tool calls, last failure
+corepack pnpm factory status T-NNNN                            # state, spend, reviews, verdict, backlog, denials, last failure
 ```
 
-Files may be UTF-8 (with or without BOM) or UTF-16 LE, so files saved by Windows PowerShell work as they are. A blocked task is retried with `corepack pnpm factory resume T-NNNN`, optionally with `--instructions "<what to do>"` or `--instructions-file <path>`; `corepack pnpm factory cancel T-NNNN` removes its worktree. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
+Files may be UTF-8 (with or without BOM) or UTF-16 LE, so files saved by Windows PowerShell work as they are. A blocked task is retried with `corepack pnpm factory resume T-NNNN`, optionally with `--instructions "<what to do>"` or `--instructions-file <path>`; `corepack pnpm factory cancel T-NNNN` removes its worktree. A failure that a retry cannot fix (for example a tool the engine refused) is not retried; after the same one twice, `resume` needs `--force`. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
 
 ### Development
 
@@ -86,9 +93,10 @@ docker build -t apptoria-orchestrator . && docker run --rm apptoria-orchestrator
 |---|---|
 | `packages/core` | Types and zod schemas (`Task`, `Spec`, analysis, questionnaire, audit), factory config schema, runtime environment, the leak filter, and the ports |
 | `packages/hooks` | Tool-call policies for agents (deny by default) |
+| `packages/brain-mcp` | Read-only brain tools for agents (`brain_search`, `brain_read`) |
 | `packages/machines` | Prompts, output schemas, and validation per machine, plus `runMachine` |
 | `packages/orchestrator` | The task state machine over the ports: handlers, budget, approval rules, verification, renderers |
-| `packages/adapters` | Port implementations. Phase 1: SQLite (`node:sqlite`, no native build), local git, files, terminal, Claude Agent SDK, fake runner |
+| `packages/adapters` | Port implementations. Phase 1: SQLite (`node:sqlite`, no native build), local git, files, terminal, the engine registry with the Claude Agent SDK engine, screenshots with the optional `playwright-core`, fake runner |
 | `packages/cli` | The `factory` command |
 
 ## Language

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { CLAUDE_ENGINE } from "../src/claude/descriptor.js";
 import { EngineRegistry } from "../src/engines/registry.js";
 import { FAKE_ENGINE, FakeAgentRunner } from "../src/fake/fake-agent-runner.js";
+import { FallthroughRunner } from "../src/fake/fallthrough-runner.js";
 
 function engine(provider: string): AgentEngine & { seen: string[] } {
   const descriptor: EngineDescriptor = {
@@ -139,5 +140,30 @@ describe("FakeAgentRunner as a catalog", () => {
     expect(fake.describe("other")?.capabilities).toEqual(ALL_CAPABILITIES);
     expect(fake.describe("other")?.keyVariable).toBeUndefined();
     expect(fake.providers()).toEqual(["fake"]);
+  });
+});
+
+describe("FallthroughRunner", () => {
+  it("uses the script while it has steps, then falls through to the real catalog", async () => {
+    const real = engine("alpha");
+    const registry = new EngineRegistry([real]);
+    let left = 1;
+    const fake = new FakeAgentRunner({
+      handlers: { normalizer: () => ({ structuredOutput: { by: "script" } }) },
+    });
+    const scripted = {
+      hasStep: async () => left > 0,
+      run: (r: AgentRunRequest) => {
+        left -= 1;
+        return fake.run(r);
+      },
+    };
+    const runner = new FallthroughRunner(scripted, registry);
+    expect((await runner.run(request("alpha", "a-1"))).structuredOutput).toEqual({ by: "script" });
+    expect((await runner.run(request("alpha", "a-2"))).structuredOutput).toEqual({ by: "alpha" });
+    expect(real.seen).toEqual(["a-2"]);
+    expect(runner.describe("alpha")).toBe(real.descriptor);
+    expect(runner.describe("fake")).toBeUndefined();
+    expect(runner.providers()).toEqual(["alpha"]);
   });
 });

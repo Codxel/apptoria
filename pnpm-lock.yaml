@@ -59,6 +59,9 @@ importers:
       '@apptoria/adapters':
         specifier: workspace:*
         version: link:../adapters
+      '@apptoria/brain-mcp':
+        specifier: workspace:*
+        version: link:../brain-mcp
       '@apptoria/core':
         specifier: workspace:*
         version: link:../core
@@ -71,10 +74,6 @@ importers:
       '@apptoria/orchestrator':
         specifier: workspace:*
         version: link:../orchestrator
-    devDependencies:
-      '@apptoria/brain-mcp':
-        specifier: workspace:*
-        version: link:../brain-mcp
 
   packages/core:
     dependencies:

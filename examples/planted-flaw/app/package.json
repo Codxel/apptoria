@@ -1,0 +1,10 @@
+{
+  "name": "planted-flaw-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Test app for the ApptorIA planted-flaw smoke. No dependencies.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

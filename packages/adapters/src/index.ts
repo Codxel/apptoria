@@ -32,6 +32,7 @@ export {
   fakeMcpCall,
   fakeToolCalls,
 } from "./fake/fake-agent-runner.js";
+export { FallthroughRunner, type ScriptedSteps } from "./fake/fallthrough-runner.js";
 export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";
 export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
 export {

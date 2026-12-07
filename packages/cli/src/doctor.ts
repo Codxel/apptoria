@@ -107,7 +107,8 @@ export async function doctorCommand(
     } else if (!existsSync(env.fakeScriptPath)) {
       line(`Fake runner: script ${env.fakeScriptPath} not found`, true);
     } else {
-      line(`Fake runner: script ${env.fakeScriptPath}`);
+      const rest = env.fakeFallthrough ? ", then the real engines (fall-through)" : "";
+      line(`Fake runner: script ${env.fakeScriptPath}${rest}`);
     }
   }
 

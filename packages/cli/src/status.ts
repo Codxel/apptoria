@@ -1,11 +1,14 @@
 import {
   type CostSummary,
+  type Review,
   type RunEvent,
   type RunState,
+  SeveritySchema,
   type StepMeta,
   TASK_STATES,
   type TaskRecord,
   type TaskState,
+  type Verdict,
 } from "@apptoria/core";
 
 /** Per-task extras from the run folder, when `run.json` exists. */
@@ -48,12 +51,18 @@ export function renderStatus(
 /** Refused tool calls of one step, by tool and rule. */
 export type DeniedGroup = { step: string; tool: string; ruleId: string; count: number };
 
-/** What `factory status T-NNNN` shows (milestone 1 fields; review fields arrive later). */
+/** What `factory status T-NNNN` shows (design 8.7). */
 export type TaskDetail = {
   record: TaskRecord;
   run?: RunState;
   cost?: CostSummary;
   denied: DeniedGroup[];
+  /** Reviews of the current review round on disk. */
+  reviews?: Review[];
+  /** The latest verdict on disk. */
+  verdict?: Verdict;
+  /** Lines in `backlog.jsonl` (out-of-scope findings). */
+  backlogCount?: number;
 };
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -71,6 +80,24 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
     const plan = run.planVersion > 0 ? `, plan v${run.planVersion}` : "";
     lines.push(`Analysis round: ${run.round}${plan}`);
     if (run.workspace) lines.push(`Branch: ${run.workspace.branch}`);
+  }
+  if (run?.reviewRound !== undefined) {
+    lines.push(`Review round: ${run.reviewRound}`);
+  }
+  if (detail.reviews && detail.reviews.length > 0) {
+    lines.push("Reviews:");
+    for (const review of detail.reviews) lines.push(`  ${renderReviewLine(review)}`);
+  }
+  if (detail.verdict) {
+    const v = detail.verdict;
+    const changes =
+      v.decision === "changes_requested"
+        ? `, ${v.changes.length} change${v.changes.length === 1 ? "" : "s"}`
+        : "";
+    lines.push(`Last verdict: round ${v.round}, ${v.decision} by ${v.decidedBy}${changes}`);
+  }
+  if (detail.backlogCount !== undefined && detail.backlogCount > 0) {
+    lines.push(`Backlog notes: ${detail.backlogCount}`);
   }
   if (cost) {
     const machines = Object.entries(cost.byMachine)
@@ -105,6 +132,25 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   }
   lines.push(...hints);
   return lines.join("\n");
+}
+
+/** One review: reviewer, status, and finding counts by severity, for example `security: completed, 1 critical`. */
+export function renderReviewLine(review: Review): string {
+  const status =
+    review.status === "carried_forward" && review.carriedFromRound !== undefined
+      ? `carried forward from round ${review.carriedFromRound}`
+      : review.status.replace("_", " ");
+  const reason =
+    review.status === "skipped" && review.statusReason ? ` (${review.statusReason})` : "";
+  const counts = SeveritySchema.options
+    .map(
+      (severity) =>
+        [severity, review.findings.filter((f) => f.severity === severity).length] as const,
+    )
+    .filter(([, n]) => n > 0)
+    .map(([severity, n]) => `${n} ${severity}`);
+  const findings = counts.length > 0 ? counts.join(", ") : "no findings";
+  return `${review.reviewer}: ${status}${reason}, ${findings}`;
 }
 
 /**

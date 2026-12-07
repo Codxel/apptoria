@@ -10,7 +10,7 @@ import { commandPrefix } from "../src/hints.js";
 import type { Io } from "../src/io.js";
 import { decodeText, readTextFile } from "../src/read-text-file.js";
 import { run } from "../src/run.js";
-import { mergeDenied, renderTaskDetail } from "../src/status.js";
+import { mergeDenied, renderReviewLine, renderTaskDetail } from "../src/status.js";
 
 const EXAMPLE_SCRIPT = fileURLToPath(
   new URL("../../../examples/fake-run/script.json", import.meta.url),
@@ -148,6 +148,55 @@ describe("renderTaskDetail and mergeDenied", () => {
       { step: "analyze", tool: "StructuredOutput", ruleId: "engine_permission", count: 2 },
       { step: "build", tool: "(none)", ruleId: "tripwire_default_branch", count: 1 },
     ]);
+  });
+});
+
+describe("review lines in the detail view", () => {
+  const review = {
+    schemaVersion: 1 as const,
+    taskId: "T-0001",
+    round: 2,
+    headSha: "abc",
+    evidence: "diff" as const,
+    decidedBy: "model" as const,
+    summary: "s",
+  };
+  const finding = (id: string, severity: "critical" | "high" | "low") => ({
+    id,
+    severity,
+    title: "t",
+    detail: "d",
+    scopeChange: false,
+  });
+
+  it("counts findings by severity and names carried and skipped reviews", () => {
+    expect(
+      renderReviewLine({
+        ...review,
+        reviewer: "security",
+        status: "completed",
+        findings: [finding("SEC-1", "critical"), finding("SEC-2", "low"), finding("SEC-3", "low")],
+      }),
+    ).toBe("security: completed, 1 critical, 2 low");
+    expect(
+      renderReviewLine({
+        ...review,
+        reviewer: "ui",
+        status: "carried_forward",
+        carriedFromRound: 1,
+        findings: [],
+      }),
+    ).toBe("ui: carried forward from round 1, no findings");
+    expect(
+      renderReviewLine({
+        ...review,
+        reviewer: "ux",
+        status: "skipped",
+        statusReason: "no UI in this change",
+        decidedBy: "rule",
+        findings: [],
+      }),
+    ).toBe("ux: skipped (no UI in this change), no findings");
   });
 });
 

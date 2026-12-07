@@ -5,11 +5,18 @@ import {
   checkEngineAssignments,
   loadRuntimeEnv,
   MACHINES,
+  type Review,
+  ReviewerKindSchema,
+  ReviewSchema,
   RunEventSchema,
+  type RunLog,
   RunStateSchema,
   type TaskRecord,
+  type TaskRef,
+  type Verdict,
+  VerdictSchema,
 } from "@apptoria/core";
-import { readMetas } from "@apptoria/orchestrator";
+import { RUN_PATHS, readMetas } from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
 import { describeEngines } from "./compose.js";
 import { doctorCommand } from "./doctor.js";
@@ -79,6 +86,10 @@ Environment:
                          every machine onto that engine (claude is an alias); fake runs a
                          key-free dry run
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
+  APPTORIA_FAKE_FALLTHROUGH  1: scripted steps first, the real engine after (see
+                         examples/planted-flaw)
+  APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
+                         (default: Chrome, then Edge, then a Chromium under <home>/browsers)
 
 One key variable per provider in use (environment or .env in this folder):
   ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)`;
@@ -101,6 +112,30 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
     });
   }
   return details;
+}
+
+/** Review round extras for the detail view: reviews of the round, the latest verdict, backlog lines. */
+async function reviewDetails(
+  runLog: RunLog,
+  ref: TaskRef,
+  round: number | undefined,
+): Promise<{ reviews: Review[]; verdict?: Verdict; backlogCount: number }> {
+  const read = (path: string) => runLog.readJson(ref, path).catch(() => undefined);
+  const reviews: Review[] = [];
+  let verdict: Verdict | undefined;
+  if (round !== undefined) {
+    for (const kind of ReviewerKindSchema.options) {
+      const parsed = ReviewSchema.safeParse(await read(RUN_PATHS.review(round, kind)));
+      if (parsed.success) reviews.push(parsed.data);
+    }
+    for (let n = round; n >= 1 && verdict === undefined; n--) {
+      const parsed = VerdictSchema.safeParse(await read(RUN_PATHS.verdict(n)));
+      if (parsed.success) verdict = parsed.data;
+    }
+  }
+  const backlog = (await runLog.readText(ref, RUN_PATHS.backlog).catch(() => undefined)) ?? "";
+  const backlogCount = backlog.split("\n").filter((l) => l.trim()).length;
+  return { reviews, ...(verdict ? { verdict } : {}), backlogCount };
 }
 
 /** `factory status T-NNNN`: the detail view of one task. Spends nothing, needs no config. */
@@ -131,6 +166,7 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           return [];
         }
       });
+    const review = await reviewDetails(runLog, ref, run.success ? run.data.reviewRound : undefined);
     io.out(
       renderTaskDetail(
         {
@@ -138,6 +174,7 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...(run.success ? { run: run.data } : {}),
           ...(cost.success ? { cost: cost.data } : {}),
           denied: mergeDenied(metas, events),
+          ...review,
         },
         nextStepHints(record, commandPrefix(io.env)),
       ),

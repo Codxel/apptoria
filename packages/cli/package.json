@@ -12,15 +12,13 @@
   },
   "dependencies": {
     "@apptoria/adapters": "workspace:*",
+    "@apptoria/brain-mcp": "workspace:*",
     "@apptoria/core": "workspace:*",
-    "@apptoria/orchestrator": "workspace:*",
     "@apptoria/hooks": "workspace:*",
-    "@apptoria/machines": "workspace:*"
+    "@apptoria/machines": "workspace:*",
+    "@apptoria/orchestrator": "workspace:*"
   },
   "bin": {
     "factory": "./dist/main.js"
-  },
-  "devDependencies": {
-    "@apptoria/brain-mcp": "workspace:*"
   }
 }
