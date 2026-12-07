@@ -18,4 +18,11 @@ export const paths = {
   specMeta: "01-spec/meta.json",
   build: (incrementId: string, attempt: number) => `02-build/${incrementId}-a${attempt}`,
   verify: (incrementId: string, attempt: number) => `03-verify/${incrementId}-a${attempt}`,
+  reviewRound: (n: number) => `04-review/round-${n}`,
+  reviewBundle: (n: number) => `04-review/round-${n}/input.json`,
+  reviewDiff: (n: number) => `04-review/round-${n}/diff.patch`,
+  screenshots: (n: number) => `04-review/round-${n}/screenshots`,
+  screenshotRecord: (n: number) => `04-review/round-${n}/screenshots/capture.json`,
+  reviewer: (n: number, kind: string) => `04-review/round-${n}/${kind}`,
+  review: (n: number, kind: string) => `04-review/round-${n}/${kind}/review.json`,
 };

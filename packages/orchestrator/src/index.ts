@@ -27,6 +27,27 @@ export { renderPlanClient } from "./render/plan-client.js";
 export { renderPlanInternal, sourceReference } from "./render/plan-internal.js";
 export { renderQuestionnaireText, toClientQuestionnaire } from "./render/questionnaire.js";
 export { renderSpecMarkdown } from "./render/spec-md.js";
+export { type Allowance, splitAllowance } from "./review/allowance.js";
+export {
+  buildReviewBundle,
+  bundleCi,
+  type HostDiff,
+  isLockfile,
+  MAX_FILE_DIFF,
+  MAX_INLINE_DIFF,
+  MAX_TEST_TAIL,
+  shapeDiff,
+  splitPatch,
+  withheldReason,
+} from "./review/bundle.js";
+export {
+  carriedReview,
+  NO_UI_REASON,
+  planReviewers,
+  type ReviewerPlan,
+  skippedReview,
+} from "./review/rerun.js";
+export { detectUi, isUiPath, UI_EXTENSIONS } from "./review/ui-detect.js";
 export {
   initialRunState,
   RUN_STATE_PATH,

@@ -33,6 +33,64 @@ async function canonical(path: string): Promise<string> {
   return process.platform === "win32" ? p.toLowerCase() : p;
 }
 
+type DiffStatus = "added" | "modified" | "deleted" | "renamed";
+
+/**
+ * Parses `git diff --name-status -z`: `X\0path\0`, or `Rnnn\0old\0new\0` for renames and
+ * copies. A copy counts as added and a type change as modified.
+ */
+export function parseNameStatusZ(text: string): { path: string; status: DiffStatus }[] {
+  const parts = text.split("\0");
+  const out: { path: string; status: DiffStatus }[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i] as string;
+    if (code.length === 0) continue;
+    const letter = code[0];
+    if (letter === "R" || letter === "C") {
+      const target = parts[i + 2];
+      i += 2;
+      if (target) out.push({ path: target, status: letter === "R" ? "renamed" : "added" });
+      continue;
+    }
+    const path = parts[i + 1];
+    i += 1;
+    if (!path) continue;
+    const status: DiffStatus = letter === "A" ? "added" : letter === "D" ? "deleted" : "modified";
+    out.push({ path, status });
+  }
+  return out;
+}
+
+/**
+ * Parses `git diff --numstat -z`: `add\tdel\tpath\0`, or `add\tdel\t\0old\0new\0` for a
+ * rename. Binary files report `-` for both counts. Keyed by the new path.
+ */
+export function parseNumstatZ(
+  text: string,
+): Map<string, { additions: number; deletions: number; binary: boolean }> {
+  const parts = text.split("\0");
+  const out = new Map<string, { additions: number; deletions: number; binary: boolean }>();
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i] as string;
+    if (entry.length === 0) continue;
+    const match = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(entry);
+    if (!match) continue;
+    let path = match[3] as string;
+    if (path.length === 0) {
+      path = parts[i + 2] ?? "";
+      i += 2;
+    }
+    if (path.length === 0) continue;
+    const binary = match[1] === "-" && match[2] === "-";
+    out.set(path, {
+      additions: binary ? 0 : Number(match[1]),
+      deletions: binary ? 0 : Number(match[2]),
+      binary,
+    });
+  }
+  return out;
+}
+
 type WorktreeEntry = { path: string; branch?: string; bare: boolean };
 
 function parseWorktreeList(text: string): WorktreeEntry[] {
@@ -213,9 +271,31 @@ export class LocalGitProjectHost implements ProjectHost {
     return splitZ(out.stdout).sort();
   }
 
-  /** Not implemented until milestone 2 work package 7. */
-  async diff(_ws: Workspace, _fromSha: string): ReturnType<ProjectHost["diff"]> {
-    throw new Error("LocalGitProjectHost.diff is not implemented yet");
+  /**
+   * The patch from `fromSha` to HEAD with rename detection, and one entry per changed file from
+   * `--name-status -z` joined with `--numstat -z` (design 6.3).
+   */
+  async diff(ws: Workspace, fromSha: string): ReturnType<ProjectHost["diff"]> {
+    checkRef(fromSha);
+    const base = ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-M"];
+    const range = [fromSha, "HEAD", "--"];
+    const [patch, numstat, nameStatus] = await Promise.all([
+      git([...base, ...range], { cwd: ws.path }),
+      git([...base, "--numstat", "-z", ...range], { cwd: ws.path }),
+      git([...base, "--name-status", "-z", ...range], { cwd: ws.path }),
+    ]);
+    const counts = parseNumstatZ(numstat.stdout);
+    const files = parseNameStatusZ(nameStatus.stdout).map((f) => {
+      const c = counts.get(f.path);
+      return {
+        path: f.path,
+        status: f.status,
+        additions: c?.additions ?? 0,
+        deletions: c?.deletions ?? 0,
+        binary: c?.binary ?? false,
+      };
+    });
+    return { patch: patch.stdout, files };
   }
 
   async readFileAt(project: Project, ref: string, path: string): Promise<string | undefined> {

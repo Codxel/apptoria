@@ -118,4 +118,31 @@ describe("FsRunLog", () => {
     expect(readFileSync(join(runsDir, "T-0001", ".lock"), "utf8")).toBe(String(process.pid));
     await lock?.release();
   });
+
+  it("writes bytes atomically and records them in the manifest", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255]);
+    await log.writeBytes(ref, "04-review/round-1/screenshots/home-desktop.png", png, "internal");
+    const abs = join(runsDir, "T-0001", "04-review", "round-1", "screenshots", "home-desktop.png");
+    expect(new Uint8Array(readFileSync(abs))).toEqual(png);
+    const manifest = readFileSync(join(runsDir, "T-0001", "manifest.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => ArtifactEntrySchema.parse(JSON.parse(l)));
+    expect(manifest.at(-1)).toMatchObject({
+      path: "04-review/round-1/screenshots/home-desktop.png",
+      audience: "internal",
+      bytes: 6,
+      sha256: createHash("sha256").update(png).digest("hex"),
+    });
+    await expect(log.writeBytes(ref, "../escape.png", png, "internal")).rejects.toThrow(/escapes/);
+    await expect(log.writeBytes(ref, "manifest.jsonl", png, "internal")).rejects.toThrow(/managed/);
+  });
+
+  it("gives the absolute local folder of a prefix and creates it", async () => {
+    const dir = await log.localDir(ref, "04-review/round-1/screenshots/");
+    expect(dir).toBe(join(runsDir, "T-0001", "04-review", "round-1", "screenshots"));
+    expect(existsSync(dir as string)).toBe(true);
+    expect(await log.localDir(ref, "")).toBe(join(runsDir, "T-0001"));
+    await expect(log.localDir(ref, "../other")).rejects.toThrow(/escapes/);
+  });
 });

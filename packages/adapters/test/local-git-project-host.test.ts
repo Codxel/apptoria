@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Project } from "@apptoria/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -147,5 +147,69 @@ describe("LocalGitProjectHost", () => {
     await expect(
       host.ensureWorkspace(project, { taskId: "../escape", branch: "factory/x" }),
     ).rejects.toThrow(/Invalid task id/);
+  });
+
+  it("diffs added, modified, deleted, renamed, binary, and spaced paths", async () => {
+    writeIn(repo, "src/keep.ts", "export const a = 1;\n");
+    writeIn(repo, "src/gone.ts", "export const gone = true;\n");
+    writeIn(
+      repo,
+      "src/old name.ts",
+      Array.from({ length: 20 }, (_, i) => `export const v${i} = ${i};`).join("\n"),
+    );
+    sh(repo, "add", "-A");
+    sh(repo, "commit", "-m", "chore: base files");
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    const baseSha = sh(ws.path, "rev-parse", "HEAD");
+
+    writeIn(ws.path, "src/keep.ts", "export const a = 2;\nexport const b = 3;\n");
+    rmSync(join(ws.path, "src", "gone.ts"));
+    sh(ws.path, "mv", "src/old name.ts", "src/new name.ts");
+    writeIn(ws.path, "docs/read me.md", "# Hello\n");
+    mkdirSync(join(ws.path, "assets"), { recursive: true });
+    writeFileSync(
+      join(ws.path, "assets", "logo.png"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 0]),
+    );
+    sh(ws.path, "add", "-A");
+    sh(ws.path, "-c", "user.name=B", "-c", "user.email=b@example.com", "commit", "-m", "feat: x");
+
+    const diff = await host.diff(ws, baseSha);
+    const byPath = new Map(diff.files.map((f) => [f.path, f]));
+    expect([...byPath.keys()].sort()).toEqual(
+      [
+        "assets/logo.png",
+        "docs/read me.md",
+        "src/gone.ts",
+        "src/keep.ts",
+        "src/new name.ts",
+      ].sort(),
+    );
+    expect(byPath.get("src/keep.ts")).toEqual({
+      path: "src/keep.ts",
+      status: "modified",
+      additions: 2,
+      deletions: 1,
+      binary: false,
+    });
+    expect(byPath.get("src/gone.ts")).toMatchObject({ status: "deleted", deletions: 1 });
+    expect(byPath.get("src/new name.ts")).toMatchObject({
+      status: "renamed",
+      additions: 0,
+      deletions: 0,
+    });
+    expect(byPath.get("docs/read me.md")).toMatchObject({ status: "added", additions: 1 });
+    expect(byPath.get("assets/logo.png")).toMatchObject({ status: "added", binary: true });
+    expect(diff.patch).toContain("diff --git a/src/keep.ts b/src/keep.ts");
+    expect(diff.patch).toContain("+export const b = 3;");
+    expect(diff.patch).toContain("rename to src/new name.ts");
+    expect(diff.patch).toContain("Binary files");
+  });
+
+  it("returns an empty diff when nothing changed and rejects a bad ref", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    const diff = await host.diff(ws, ws.baseSha);
+    expect(diff).toEqual({ patch: "", files: [] });
+    await expect(host.diff(ws, "--output=x")).rejects.toThrow(/Invalid git ref/);
   });
 });
