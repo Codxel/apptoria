@@ -137,7 +137,11 @@ describe("brain changes on a local git host", () => {
       });
       expect(merged.status).toBe("merged");
       expect(sh(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0001");
-      expect(readFileSync(join(repo, ...LESSON.split("/")), "utf8")).toBe("# Run tests\n");
+      // The checkout may convert line endings (core.autocrlf on Windows); the committed blob is LF.
+      expect(readFileSync(join(repo, ...LESSON.split("/")), "utf8").replace(/\r\n/g, "\n")).toBe(
+        "# Run tests\n",
+      );
+      expect(sh(repo, "cat-file", "-p", `main:${LESSON}`)).toBe("# Run tests");
       expect(readFileSync(join(repo, "notes-untracked.txt"), "utf8")).toBe("the Operator's file\n");
       await host.removeWorkspace(project, ws, {
         deleteBranchIfEmpty: false,
