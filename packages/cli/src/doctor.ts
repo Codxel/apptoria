@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import {
   type BrowserCandidate,
   CLAUDE_ENGINE,
@@ -14,18 +15,25 @@ import {
 } from "@apptoria/adapters";
 import {
   type FactoryConfig,
+  learningSettings,
   loadRuntimeEnv,
   type Project,
   type RunnerInfo,
   type RuntimeEnv,
 } from "@apptoria/core";
 import { riskSettings } from "@apptoria/orchestrator";
-import { describeEngines, engineOverride, gateHookSettings } from "./compose.js";
+import {
+  defaultFactoryBrainDir,
+  describeEngines,
+  engineOverride,
+  gateHookSettings,
+} from "./compose.js";
 import { claudeBinary } from "./engine-binary.js";
 import { apiKeyLine, engineReport, providersInUse } from "./engine-report.js";
 import { commandPrefix } from "./hints.js";
 import { GATE_HOOK_STATE_TEXT } from "./hooks-command.js";
 import type { Io } from "./io.js";
+import { listStacks, templatesDir } from "./new-command.js";
 import { buildId, liveRunner } from "./runner-process.js";
 import { parse } from "./task-command.js";
 
@@ -108,6 +116,77 @@ export function autoMergeLine(env: Pick<RuntimeEnv, "autoMergeOff">, config?: Fa
     return "Automatic merge: off (risk.autoMerge: false in the config)";
   }
   return "Automatic merge: on (low risk, up to date, after the reviews; a product or a task can turn it off)";
+}
+
+/**
+ * `Learning: on` or off and why, and whether brain changes apply on their own and why not
+ * (milestone 5 design 6.5 step 1 and 7.3). A product's own `learning` block can still turn
+ * either off for that product.
+ */
+export function learningLines(
+  env: Pick<RuntimeEnv, "learningOff" | "autoMergeOff">,
+  config?: FactoryConfig,
+): string[] {
+  const settings = learningSettings(config);
+  const off = !settings.enabled
+    ? "off (learning.enabled: false in the config)"
+    : env.learningOff
+      ? "off in this session (APPTORIA_LEARNING)"
+      : undefined;
+  const autoOff =
+    off !== undefined
+      ? "learning is off"
+      : !settings.autoApply
+        ? "learning.autoApply: false in the config"
+        : env.autoMergeOff
+          ? "automatic merge is off in this session (APPTORIA_AUTO_MERGE)"
+          : config && !riskSettings(config).autoMerge
+            ? "risk.autoMerge: false in the config"
+            : undefined;
+  return [
+    `Learning: ${off ?? "on"}`,
+    autoOff === undefined
+      ? "Brain changes applied automatically: lessons and glossary terms (decisions and conventions wait for brain approve)"
+      : `Brain changes applied automatically: none (${autoOff}); every entry waits for brain approve`,
+  ];
+}
+
+/** Markdown files under a folder, counted recursively; 0 when it does not exist. */
+function countEntries(dir: string): number {
+  if (!existsSync(dir)) return 0;
+  let n = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) n += countEntries(join(dir, entry.name));
+    else if (entry.isFile() && entry.name.endsWith(".md")) n += 1;
+  }
+  return n;
+}
+
+/** The stack profiles, the template folder, and the learned folder (milestone 5 section 11). */
+async function brainLines(env: RuntimeEnv): Promise<string[]> {
+  const brainDir = env.factoryBrainDir ?? defaultFactoryBrainDir();
+  const lines: string[] = [];
+  const templates = templatesDir(brainDir);
+  if (!existsSync(templates)) {
+    lines.push(
+      `Stack profiles: none (${templates} is missing; factory new cannot start a product)`,
+    );
+  } else {
+    const stacks = await listStacks(brainDir).catch(() => []);
+    lines.push(
+      stacks.length > 0
+        ? `Stack profiles: ${stacks.map((s) => s.profile.id).join(", ")} (templates readable in ${templates})`
+        : `Stack profiles: none readable in ${templates}`,
+    );
+  }
+  const learned = join(env.home, "learned", "brain");
+  const count = countEntries(learned);
+  lines.push(
+    existsSync(learned)
+      ? `Learned brain: ${learned}, ${count} entr${count === 1 ? "y" : "ies"}`
+      : `Learned brain: ${learned}, empty (factory-wide lessons go there after brain approve)`,
+  );
+  return lines;
 }
 
 /** One line per product: the state of its merge hooks (milestone 4 design 8.2). */
@@ -220,6 +299,8 @@ export async function doctorCommand(
   }
 
   line(autoMergeLine(env, report.config));
+  for (const text of learningLines(env, report.config)) line(text);
+  for (const text of await brainLines(env)) line(text);
   if (report.config) {
     const projects = await probes.projects(env).catch(() => []);
     for (const text of await mergeHookLines(env, report.config, io, projects)) line(text);

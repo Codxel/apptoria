@@ -250,6 +250,8 @@ type BuilderStep = {
   output?: unknown;
   /** Waits this long before writing, to simulate a long step (runner crash tests). */
   delayMs?: number;
+  /** Tool calls run through the guard before the files are written; denials are reported. */
+  toolCalls?: FakeToolCall[];
 };
 
 function parseBuilderStep(step: unknown, index: number): BuilderStep {
@@ -259,7 +261,7 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
   }
   const record = step as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!["files", "commit", "output", "delayMs"].includes(key)) {
+    if (!["files", "commit", "output", "delayMs", "toolCalls"].includes(key)) {
       throw new Error(`${where} has unknown key ${JSON.stringify(key)}`);
     }
   }
@@ -280,8 +282,23 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
   if (delay !== undefined && (typeof delay !== "number" || !Number.isFinite(delay) || delay < 0)) {
     throw new Error(`${where}.delayMs must be a number of milliseconds`);
   }
+  const calls = record.toolCalls;
+  if (
+    calls !== undefined &&
+    (!Array.isArray(calls) ||
+      calls.some(
+        (c) =>
+          typeof c !== "object" ||
+          c === null ||
+          typeof (c as { tool?: unknown }).tool !== "string" ||
+          !("input" in c),
+      ))
+  ) {
+    throw new Error(`${where}.toolCalls must be a list of { "tool": "<name>", "input": {...} }`);
+  }
   return {
     files,
+    ...(Array.isArray(calls) ? { toolCalls: calls as FakeToolCall[] } : {}),
     ...(typeof delay === "number" ? { delayMs: delay } : {}),
     ...(typeof record.commit === "string" ? { commit: record.commit } : {}),
     ...("output" in record ? { output: record.output } : {}),
@@ -304,6 +321,7 @@ function insideCwd(cwd: string, rel: string): string {
 function builderHandler(step: BuilderStep): FakeHandler {
   return async (request) => {
     if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
+    if (step.toolCalls) await fakeToolCalls(request, step.toolCalls);
     const writes = Object.entries(step.files).map(
       ([rel, content]) => [insideCwd(request.cwd, rel), content] as const,
     );

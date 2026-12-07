@@ -19,6 +19,7 @@ import {
   type TaskRecord,
 } from "@apptoria/core";
 import { TaskLockedError } from "@apptoria/orchestrator";
+import { waitingForTaskLine, waitingRows } from "./brain-command.js";
 import { type Composed, compose } from "./compose.js";
 import { commandPrefix, nextStepHints, readRiskMark } from "./hints.js";
 import type { Io } from "./io.js";
@@ -241,6 +242,12 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     io.out(
       `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge})`,
     );
+    const waitingLine = waitingForTaskLine(
+      await waitingRows(env, project.projectId),
+      project.projectId,
+      commandPrefix(io.env),
+    );
+    if (waitingLine) io.out(waitingLine);
     return await continueAndReport(app, io, env.tenantId, t.id, {
       queue: Boolean(values.queue),
       foreground: Boolean(values.foreground),

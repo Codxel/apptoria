@@ -6,8 +6,14 @@ import {
   SqliteTaskStore,
 } from "@apptoria/adapters";
 import {
+  BrainProposalSchema,
   CostSummarySchema,
   checkEngineAssignments,
+  FAILURE_CLASSES,
+  type FailureClass,
+  FailureRecordSchema,
+  LearningSchema,
+  learningSettings,
   loadRuntimeEnv,
   MACHINES,
   MergeDecisionSchema,
@@ -25,14 +31,22 @@ import {
   type Verdict,
   VerdictSchema,
 } from "@apptoria/core";
-import { dailyCapUsd, RUN_PATHS, readMetas, riskSettings } from "@apptoria/orchestrator";
+import {
+  dailyCapUsd,
+  FAILURES_FILE,
+  RUN_PATHS,
+  readMetas,
+  riskSettings,
+} from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
 import { backupCommand, lastBackupLine } from "./backup-command.js";
+import { brainCommand, renderBrainWaiting, waitingRows } from "./brain-command.js";
 import { describeEngines } from "./compose.js";
 import { costCommand, spentToday, todayLine } from "./cost-command.js";
 import { approveCommand, rejectCommand } from "./decision-command.js";
-import { doctorCommand } from "./doctor.js";
+import { doctorCommand, learningLines } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
+import { failuresCommand, newDefectCount } from "./failures-command.js";
 import { gateCommand } from "./gate-command.js";
 import { commandPrefix, nextStepHints, readRiskMark } from "./hints.js";
 import { hooksCommand } from "./hooks-command.js";
@@ -139,6 +153,34 @@ Commands:
       --lang es|en                              The app's interface language (default en)
       --dir <path>                              Where to create it (default <home>/projects/<project>)
       --list-stacks                             List the stack profiles
+  brain list [<project>]        Brain entries that wait for you (decisions, lessons, glossary terms,
+                                conventions the learning step proposed), by product and task
+      --all                                     Also the applied, rejected, duplicate, and reverted ones
+      --json                                    Machine-readable output
+      --rebuild                                 Rescan the run folders into the index first
+  brain show T-NNNN [E...]      The learning outcome and each entry: status, level, evidence, and
+                                the file as it would be written (or as it was applied) (--json)
+  brain approve T-NNNN [E...]   Apply the waiting entries to the product's brain: one commit on a
+                                short-lived branch, a merge commit; nothing is pushed
+      --comments "<text>"                       A note recorded with your decision (optional)
+      --comments-file <path>                    The same, read from a text file
+  brain apply T-NNNN [E...]     The same for entries that could have applied on their own (lessons
+                                and glossary terms held back by a switch or a refusal)
+  brain reject T-NNNN [E...]    Reject waiting entries; no git (--comments or --comments-file required)
+  brain revert T-NNNN [E...]    Undo applied entries with a new commit (a lesson is retired, a
+                                decision withdrawn, an appended line removed); never deletes a file
+  brain learn T-NNNN            Run the learning step again for a done task whose step failed or
+                                was skipped, in this terminal
+      --add-budget <usd>                        Raise the task budget first
+  brain promote <path>          Show a factory-wide lesson of the learned folder and how to move it
+                                into the tracked brain through a pull request; writes nothing
+  failures                      Failure records by signature: defects (the factory's own bugs) by
+                                default; nothing is sent anywhere
+      --class defect|guidance|environment|none|all   Which class (default defect)
+      --project <id>, --since <YYYY-MM-DD>      Narrow the records
+      --json                                    Machine-readable output
+      --report                                  Write the defects to <home>/reports/defects-<date>.md
+      --rebuild                                 Rescan the run folders into the index first
   projects                      List the products: location, remote, last publication (--json)
   publish <project>             Push the product's default branch to its git remote, after a check
                                 and a confirmation; never forced, never factory data
@@ -177,7 +219,9 @@ Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, p
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
-running. runner stop: 1 still running after the wait. hooks install: 2 a product could not be protected. new: 1 an unknown stack profile. Other commands: 0 success.
+running. runner stop: 1 still running after the wait. hooks install: 2 a product could not be protected. new: 1 an unknown stack profile. brain approve,
+apply, and revert: 0 applied or nothing to do, 2 refused (nothing changed). brain learn: 2 refused (no
+budget, the daily cap) or the step failed. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
 Environment:
@@ -198,6 +242,8 @@ Environment:
                          (0 or off: no cap)
   APPTORIA_AUTO_MERGE    off (or 0, false): no automatic merge in this session; every change
                          waits for approve
+  APPTORIA_LEARNING      off (or 0, false): no learning step in this session; tasks end done
+                         with "learning is off"
   APPTORIA_BACKUP_DIR    Off-machine folder every backup is copied to (it must exist)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
@@ -267,6 +313,29 @@ async function reviewDetails(
   return { reviews, ...(verdict ? { verdict } : {}), backlogCount };
 }
 
+/** The task's failure records by class, as recorded; undefined when the task has none. */
+async function failureClassCounts(
+  runLog: RunLog,
+  ref: TaskRef,
+): Promise<Partial<Record<FailureClass, number>> | undefined> {
+  const text = (await runLog.readText(ref, FAILURES_FILE).catch(() => undefined)) ?? "";
+  const counts: Partial<Record<FailureClass, number>> = {};
+  let any = false;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const parsed = FailureRecordSchema.safeParse(JSON.parse(line));
+      if (!parsed.success) continue;
+      counts[parsed.data.class] = (counts[parsed.data.class] ?? 0) + 1;
+      any = true;
+    } catch {
+      // A torn line is skipped.
+    }
+  }
+  if (!any) return undefined;
+  return Object.fromEntries(FAILURE_CLASSES.map((c) => [c, counts[c] ?? 0]));
+}
+
 /** `factory status T-NNNN`: the detail view of one task. Spends nothing, needs no config. */
 async function statusOfTask(id: string, io: Io): Promise<number> {
   const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
@@ -303,6 +372,14 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
     const mergeGateNotice = events.findLast(
       (e) => e.type === "notice" && typeof e.data?.mergeGate === "string",
     )?.note;
+    const learning = LearningSchema.safeParse(await read(RUN_PATHS.learning));
+    const proposal = BrainProposalSchema.safeParse(await read(RUN_PATHS.proposal));
+    const failureClasses = await failureClassCounts(runLog, ref);
+    const brainWaiting = proposal.success
+      ? proposal.data.entries.some(
+          (e) => e.status === "pending_approval" || e.status === "pending_apply",
+        )
+      : false;
     io.out(
       renderTaskDetail(
         {
@@ -317,8 +394,16 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...(gate.success ? { gate: gate.data } : {}),
           ...(decision.success ? { decision: decision.data } : {}),
           ...(mergeGateNotice ? { mergeGateNotice } : {}),
+          ...(learning.success ? { learning: learning.data } : {}),
+          ...(proposal.success ? { entries: proposal.data.entries } : {}),
+          ...(failureClasses ? { failureClasses } : {}),
         },
-        nextStepHints(record, commandPrefix(io.env), gate.success ? gate.data.risk : undefined),
+        nextStepHints(
+          record,
+          commandPrefix(io.env),
+          gate.success ? gate.data.risk : undefined,
+          brainWaiting,
+        ),
       ),
     );
     return 0;
@@ -349,7 +434,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         const records = await store.list(env.tenantId);
         const prefix = commandPrefix(io.env);
         const board = await runnerBoard(env, store);
-        io.out(`Factory data: ${env.home}  (tenant ${env.tenantId})`);
+        const defects = await newDefectCount(env, new Date(Date.now() - 7 * 86_400_000));
+        io.out(
+          `Factory data: ${env.home}  (tenant ${env.tenantId})${defects > 0 ? `  defects: ${defects} new (${prefix} failures)` : ""}`,
+        );
         io.out(renderRunnerLine(board, prefix));
         if (board.runner && board.runner.build !== buildId(io.factoryRoot)) {
           io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);
@@ -376,6 +464,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
             (record) => nextStepHints(record, prefix),
           ),
         );
+        for (const line of renderBrainWaiting(await waitingRows(env), prefix)) io.out(line);
       } finally {
         await store.close();
       }
@@ -409,6 +498,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return hooksCommand(rest, io);
     case "new":
       return newCommand(rest, io);
+    case "brain":
+      return brainCommand(rest, io);
+    case "failures":
+      return failuresCommand(rest, io);
     case "gate":
       // Internal: called by the merge hooks, not listed in the help.
       return gateCommand(rest, io);
@@ -425,6 +518,13 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const why = env.autoMergeOff ? " (off in this session: APPTORIA_AUTO_MERGE)" : "";
       io.out(
         `risk: autoMerge ${risk.autoMerge}${why}, installHook ${risk.installHook}, skipModelWhenRulesHigh ${risk.skipModelWhenRulesHigh}, maxPatchChars ${risk.maxPatchChars}, mediumLines ${risk.mediumLines}, mediumFiles ${risk.mediumFiles}`,
+      );
+      const learning = learningSettings(config);
+      io.out(`learning: ${JSON.stringify(learning)}`);
+      for (const line of learningLines(env, config)) io.out(line);
+      const writer = config.machines.brainWriter;
+      io.out(
+        `brain writer: ${writer.provider}/${writer.model}, max $${writer.maxBudgetUsd} per run`,
       );
       for (const problem of checkEngineAssignments(config, describeEngines(env, io))) {
         io.out(`Engine problem: ${problem}`);

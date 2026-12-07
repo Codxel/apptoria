@@ -1,9 +1,12 @@
 import {
   type CostSummary,
+  type FailureClass,
   GATE_BLOCKER_TEXT,
+  type Learning,
   type Lease,
   type LeaseHistoryEntry,
   type MergeDecision,
+  type ProposedEntry,
   type Review,
   type Risk,
   type RiskGateCheck,
@@ -157,6 +160,11 @@ export type TaskDetail = {
   decision?: MergeDecision;
   /** The latest notice that the product's merge hooks could not be installed. */
   mergeGateNotice?: string;
+  /** `07-learning/learning.json` and the entries of `proposal.json` (milestone 5 section 11). */
+  learning?: Learning;
+  entries?: ProposedEntry[];
+  /** The task's failure records (`failures.jsonl`) by class, as recorded. */
+  failureClasses?: Partial<Record<FailureClass, number>>;
 };
 
 /** The text without its closing period. */
@@ -234,6 +242,22 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   if (detail.gate) lines.push(`Risk gate: ${gateSummary(detail.gate)}`);
   if (detail.decision) lines.push(`Decision: ${decisionSummary(detail.decision)}`);
   if (detail.mergeGateNotice) lines.push(`Merge hooks: ${detail.mergeGateNotice}`);
+  if (detail.learning) {
+    lines.push(`Learning: ${detail.learning.status}: ${detail.learning.note}`);
+  }
+  if (detail.entries && detail.entries.length > 0) {
+    lines.push("Brain entries:");
+    for (const e of detail.entries) {
+      const path = e.applied ? `  ${e.applied.path}` : "";
+      lines.push(`  ${e.id}  ${e.kind}  ${e.layer}  ${e.status}  ${e.title}${path}`);
+    }
+  }
+  if (detail.failureClasses) {
+    const parts = Object.entries(detail.failureClasses)
+      .filter(([, n]) => (n ?? 0) > 0)
+      .map(([c, n]) => `${c} ${n}`);
+    lines.push(`Failure records: ${parts.length > 0 ? parts.join(", ") : "none"}`);
+  }
   if (cost) {
     const machines = Object.entries(cost.byMachine)
       .filter(([, value]) => value > 0)

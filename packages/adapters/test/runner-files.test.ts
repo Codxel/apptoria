@@ -204,3 +204,39 @@ describe("fake builder delayMs", () => {
     );
   });
 });
+
+describe("fake builder toolCalls", () => {
+  it("accepts tool calls and rejects a malformed list", () => {
+    expect(() =>
+      FakeAgentRunner.fromScript({
+        builder: [{ files: {}, toolCalls: [{ tool: "Bash", input: { command: "git push" } }] }],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      FakeAgentRunner.fromScript({ builder: [{ files: {}, toolCalls: [{ input: {} }] }] }),
+    ).toThrow("builder[0].toolCalls must be a list");
+  });
+
+  it("runs the calls through the guard and reports the denials", async () => {
+    const runner = FakeAgentRunner.fromScript({
+      builder: [
+        {
+          files: {},
+          toolCalls: [
+            { tool: "Bash", input: { command: "git push origin main" } },
+            { tool: "Read", input: { file_path: "README.md" } },
+          ],
+        },
+      ],
+    });
+    const result = await runner.run({
+      machine: "builder",
+      cwd: process.cwd(),
+      guard: async ({ tool }: { tool: string }) =>
+        tool === "Bash"
+          ? { decision: "deny" as const, ruleId: "B9", reason: "no push" }
+          : { decision: "allow" as const },
+    } as unknown as Parameters<typeof runner.run>[0]);
+    expect(result.deniedToolCalls).toEqual([{ tool: "Bash", ruleId: "B9", reason: "no push" }]);
+  });
+});

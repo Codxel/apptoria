@@ -1,5 +1,11 @@
 import { existsSync } from "node:fs";
-import { type ReviewSummary, reviewSummary, SEVERITY_ORDER } from "@apptoria/orchestrator";
+import { LearningSchema } from "@apptoria/core";
+import {
+  type ReviewSummary,
+  RUN_PATHS,
+  reviewSummary,
+  SEVERITY_ORDER,
+} from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
 import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
@@ -39,7 +45,12 @@ export function renderRisk(summary: Pick<ReviewSummary, "risk" | "gate">): strin
 }
 
 /** The text of `factory review` (design section 7). Internal output for the Operator. */
-export function renderReview(summary: ReviewSummary, prefix: string, repo?: string): string[] {
+export function renderReview(
+  summary: ReviewSummary,
+  prefix: string,
+  repo?: string,
+  learningNote?: string,
+): string[] {
   const { record } = summary;
   const id = record.task.id;
   const lines: string[] = [];
@@ -84,6 +95,7 @@ export function renderReview(summary: ReviewSummary, prefix: string, repo?: stri
     const who = d.role === "factory" ? "Decision" : "Your decision";
     lines.push(`${who}: ${decisionSummary(d)}`);
   }
+  if (record.state === "done" && learningNote) lines.push(`Learning: ${learningNote}`);
   if (waiting) {
     if (summary.branch && summary.baseSha) {
       const where = repo ? `git -C "${repo}"` : "git";
@@ -135,7 +147,13 @@ export async function reviewCommand(argv: string[], io: Io): Promise<number> {
       tenantId: env.tenantId,
       projectId: summary.record.task.projectId,
     });
-    for (const line of renderReview(summary, commandPrefix(io.env), project?.location)) {
+    const learning = LearningSchema.safeParse(
+      await app.runLog
+        .readJson({ tenantId: env.tenantId, taskId: id }, RUN_PATHS.learning)
+        .catch(() => undefined),
+    );
+    const note = learning.success ? learning.data.note : undefined;
+    for (const line of renderReview(summary, commandPrefix(io.env), project?.location, note)) {
       io.out(line);
     }
     return 0;
