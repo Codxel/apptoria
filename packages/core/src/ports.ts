@@ -243,6 +243,45 @@ export interface ProjectHost {
   ): Promise<{ refs: number; defaultBranch?: string; headSha: string; dirty: boolean }>;
 }
 
+/** The result of pushing one ref (design 10). */
+export type PushResult = {
+  ref: string;
+  result: "pushed" | "up_to_date" | "rejected" | "failed";
+  detail?: string;
+};
+
+/**
+ * Pushes a product's refs to a remote that already exists (design 4.4 and section 10). Only
+ * `factory publish`, the Operator's foreground command, uses it: never the runner, a worker, or
+ * a housekeeping job. A local-phase tool.
+ */
+export interface ProjectPublisher {
+  /** `remote` is a remote name or a URL. `url` is undefined for a name with no remote. */
+  inspect(
+    project: Project,
+    remote: string,
+  ): Promise<{ url?: string; defaultBranch: string; headSha: string }>;
+  /** Pushes each full ref (`refs/heads/main`) to the same name, never forced. */
+  push(
+    project: Project,
+    input: { remote: string; refs: string[]; token?: string; dryRun: boolean },
+  ): Promise<PushResult[]>;
+}
+
+/** One `factory publish` push of one ref, as recorded in `publications`. */
+export type Publication = {
+  tenantId: string;
+  projectId: string;
+  remoteName: string;
+  /** Masked: credentials are never stored. */
+  remoteUrl: string;
+  ref: string;
+  sha: string;
+  at: string;
+  by: string;
+  result: PushResult["result"];
+};
+
 export type TaskRef = { tenantId: string; taskId: string };
 
 /** The audit log for one task. Phase 1: files under `<home>/runs/<task-id>/`. */

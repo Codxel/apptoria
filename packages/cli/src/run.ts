@@ -34,6 +34,7 @@ import { commandPrefix, nextStepHints } from "./hints.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { planCommand } from "./plan-command.js";
+import { projectsCommand, publishCommand } from "./publish-command.js";
 import { reviewCommand } from "./review-command.js";
 import { runnerCommand } from "./runner-command.js";
 import { buildId, isRunnerDead, VERSION } from "./runner-process.js";
@@ -122,6 +123,15 @@ Commands:
   backup restore <id|path>      Restore a backup into a new folder (never in place)
       --into <empty folder>                     Where to restore (required)
       --keep-locations                          Keep the products' original paths
+  projects                      List the products: location, remote, last publication (--json)
+  publish <project>             Push the product's default branch to its git remote, after a check
+                                and a confirmation; never forced, never factory data
+      --remote <name>                           The remote (default origin)
+      --url <url>                               Add the remote first (an empty repository you made)
+      --branch <name>                           Also push this branch (repeatable)
+      --tags                                    Also push the tags
+      --dry-run                                 Show what would be pushed; push nothing
+      --yes                                     Do not ask (required without a terminal)
   runner start                  Start the background runner (it keeps running when the terminal closes)
       --foreground                              Run the runner in this terminal instead
       --once                                    Exit when nothing is left to run
@@ -142,7 +152,8 @@ and return at once; --foreground keeps it in this terminal. A human wait is alwa
 
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
-the off-machine copy failed (the local backup stands), 1 failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
+or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
@@ -167,7 +178,8 @@ Environment:
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
 
 One key variable per provider in use (environment or .env in this folder):
-  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)`;
+  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)
+  GITHUB_TOKEN           Optional, for factory publish to an https://github.com/ remote only`;
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });
@@ -349,6 +361,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return runnerCommand(rest, io);
     case "backup":
       return backupCommand(rest, io);
+    case "publish":
+      return publishCommand(rest, io);
+    case "projects":
+      return projectsCommand(rest, io);
     case "worker":
       return workerCommand(rest, io);
     case "config": {

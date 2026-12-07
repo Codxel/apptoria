@@ -242,7 +242,7 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
   }
 }
 
-async function askLine(io: Io, prompt: string): Promise<string | undefined> {
+export async function askLine(io: Io, prompt: string): Promise<string | undefined> {
   const rl = createInterface({ input: io.stdin ?? process.stdin, terminal: false });
   try {
     (io.stdout ?? process.stdout).write(prompt);

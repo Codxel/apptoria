@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Project, ProjectRef, ProjectRegistry } from "@apptoria/core";
+import type { Project, ProjectRef, ProjectRegistry, Publication } from "@apptoria/core";
 import { inTransaction, openDatabase, schemaVersionOf } from "./open.js";
 import type { SqliteOptions } from "./sqlite-task-store.js";
 
@@ -75,6 +75,45 @@ export class SqliteProjectRegistry implements ProjectRegistry {
       )
       .all(tenantId) as ProjectRow[];
     return rows.map(toProject);
+  }
+
+  /** Records one push attempt of `factory publish` (design 10, step 7). */
+  async recordPublication(p: Publication): Promise<void> {
+    this.db
+      .prepare(
+        "INSERT INTO publications (tenant_id, project_id, remote_name, remote_url, ref, sha, at, by, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(p.tenantId, p.projectId, p.remoteName, p.remoteUrl, p.ref, p.sha, p.at, p.by, p.result);
+  }
+
+  /** The publications of a product, newest first. */
+  async publications(ref: ProjectRef, limit = 20): Promise<Publication[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT tenant_id, project_id, remote_name, remote_url, ref, sha, at, by, result FROM publications WHERE tenant_id = ? AND project_id = ? ORDER BY seq DESC LIMIT ?",
+      )
+      .all(ref.tenantId, ref.projectId, limit) as {
+      tenant_id: string;
+      project_id: string;
+      remote_name: string;
+      remote_url: string;
+      ref: string;
+      sha: string;
+      at: string;
+      by: string;
+      result: string;
+    }[];
+    return rows.map((r) => ({
+      tenantId: r.tenant_id,
+      projectId: r.project_id,
+      remoteName: r.remote_name,
+      remoteUrl: r.remote_url,
+      ref: r.ref,
+      sha: r.sha,
+      at: r.at,
+      by: r.by,
+      result: r.result as Publication["result"],
+    }));
   }
 
   async close(): Promise<void> {

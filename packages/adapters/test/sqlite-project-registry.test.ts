@@ -82,6 +82,30 @@ describe("SqliteProjectRegistry", () => {
     await registry.close();
   });
 
+  it("records publications and returns them newest first", async () => {
+    const registry = new SqliteProjectRegistry({ path: ":memory:", now });
+    const row = {
+      tenantId: "local",
+      projectId: "demo",
+      remoteName: "origin",
+      remoteUrl: "https://github.com/acme/demo.git",
+      ref: "refs/heads/main",
+      sha: "abc",
+      at: "2026-12-07T10:00:00.000Z",
+      by: "operator",
+      result: "pushed" as const,
+    };
+    await registry.recordPublication(row);
+    await registry.recordPublication({ ...row, sha: "def", result: "rejected" });
+    const ref = { tenantId: "local", projectId: "demo" };
+    expect((await registry.publications(ref)).map((p) => p.sha)).toEqual(["def", "abc"]);
+    expect(await registry.publications(ref, 1)).toEqual([
+      { ...row, sha: "def", result: "rejected" },
+    ]);
+    expect(await registry.publications({ tenantId: "local", projectId: "other" })).toEqual([]);
+    await registry.close();
+  });
+
   it("rejects the same id with another location", async () => {
     const registry = new SqliteProjectRegistry({ path: ":memory:", now });
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });

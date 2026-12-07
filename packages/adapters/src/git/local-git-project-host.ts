@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Project, ProjectHost, Workspace } from "@apptoria/core";
-import { type GitOptions, type GitResult, git, gitOut } from "./git.js";
+import { ensureNoHooksDir, type GitOptions, type GitResult, git, gitOut } from "./git.js";
 
 export type LocalGitProjectHostOptions = {
   /** `<APPTORIA_HOME>/worktrees`, outside every product repo. */
@@ -166,14 +166,7 @@ export class LocalGitProjectHost implements ProjectHost {
    * placed there (the folder sits under the agents' temp folder) never runs either.
    */
   private hooksOff(): string {
-    const dir = this.noHooksDir;
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
-    } else if (readdirSync(dir).length > 0) {
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dir, { recursive: true });
-    }
-    return dir;
+    return ensureNoHooksDir(this.noHooksDir);
   }
 
   /** Every git command of this host runs with the product's hooks off (design section 12). */

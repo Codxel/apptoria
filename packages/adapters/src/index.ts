@@ -80,6 +80,7 @@ export {
   parseLockHolder,
 } from "./fs/pid-lock.js";
 export {
+  ensureNoHooksDir,
   FACTORY_GIT_IDENTITY,
   GIT_LOCK_RETRY_DELAYS_MS,
   GitError,
@@ -89,6 +90,17 @@ export {
   gitOut,
   isGitLockError,
 } from "./git/git.js";
+export {
+  checkUrl,
+  forbiddenPaths,
+  GitRemotePublisher,
+  type GitRemotePublisherOptions,
+  type GitRunner,
+  hasUrlCredentials,
+  maskUrl,
+  type RefStanding,
+  tokenGitEnv,
+} from "./git/git-remote-publisher.js";
 export {
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,

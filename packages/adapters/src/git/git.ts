@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { makeScrubber } from "./scrub.js";
 
 export type GitResult = { stdout: string; stderr: string; exitCode: number };
@@ -57,6 +58,20 @@ export const GIT_LOCK_RETRY_DELAYS_MS: readonly number[] = [100, 250, 500, 1000]
 /** True when git failed only because another git process holds a lock in the repository. */
 export function isGitLockError(stderr: string): boolean {
   return /index\.lock|packed-refs\.lock|another git process|\.lock'?: File exists/i.test(stderr);
+}
+
+/**
+ * The no-hooks folder, created if missing and emptied if anything was put in it, so a hook placed
+ * there (the folder sits under the agents' temp folder) never runs either. Returns `dir`.
+ */
+export function ensureNoHooksDir(dir: string): string {
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+  } else if (readdirSync(dir).length > 0) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+  }
+  return dir;
 }
 
 /** The `-c` arguments that turn the repository's hooks off, or none. */
