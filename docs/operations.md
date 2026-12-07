@@ -24,6 +24,8 @@ corepack pnpm factory runner restart    # stop, then start (after an update)
 - **Cancel.** `factory cancel T-NNNN` stops a running task first (up to 30 seconds), then cancels it as before.
 - **Settings.** `limits.maxConcurrentTasks` sets the slots (`runner start --slots <n>` overrides it for one runner). `runner.pollMs`, `runner.leaseSeconds`, `runner.maxAbandons`, and `runner.crashRetrySeconds` in `factory.config.ts` are optional.
 
+Do not pipe the output of `runner start` (for example into `Tee-Object`): on Windows the runner inherits the pipe, so the command waits until the runner stops. Redirecting to a file, or no redirection, is fine.
+
 If the background runner does not survive closing the terminal on your machine, run it in its own window instead, and minimize the window: `corepack pnpm factory runner start --foreground`.
 
 ## 2. Logs and notices

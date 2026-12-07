@@ -267,6 +267,18 @@ export class LocalGitProjectHost implements ProjectHost {
       await this.git(["worktree", "prune"], { cwd });
       await mkdir(dirname(path), { recursive: true });
       if (branchExists) {
+        const list = parseWorktreeList(
+          await this.gitOut(["worktree", "list", "--porcelain"], { cwd }),
+        );
+        const holder = list.find((e) => e.branch === branch);
+        if (holder) {
+          throw new Error(
+            `The task branch ${branch} is already checked out in another worktree at ${holder.path}, ` +
+              "probably by another factory data folder that reused this task id. " +
+              `Remove it (git -C "${cwd}" worktree remove "${holder.path}") and delete the branch, ` +
+              "or use a product without factory branches.",
+          );
+        }
         await this.git(["worktree", "add", path, branch], { cwd });
       } else {
         await this.git(["worktree", "add", "-b", branch, path, defaultBranch], { cwd });

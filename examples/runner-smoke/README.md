@@ -6,7 +6,7 @@ Run everything from the factory folder in PowerShell, after `corepack pnpm insta
 
 ## 1. Two test products (once)
 
-Each is a git repo with one commit on `main` and an `npm test` script (git needs your name and email configured, as for any commit). Skip a product that already exists.
+Each is a git repo with one commit on `main` and an `npm test` script (git needs your name and email configured, as for any commit). Skip a product that already exists, but only if it has no `factory/T-...` branches or worktrees from an earlier dry run: task ids start again at T-0001 in a new data folder, and git refuses a branch that another worktree has checked out (the task then blocks with that message). List them with `git -C ..\testing-ground\demo-app worktree list` and `git -C ..\testing-ground\demo-app branch --list factory/*`.
 
 ```powershell
 foreach ($name in "demo-app", "demo-two") {

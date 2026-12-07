@@ -122,6 +122,14 @@ describe("LocalGitProjectHost", () => {
     expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
   });
 
+  it("explains a task branch that another worktree already has checked out", async () => {
+    const other = join(base, "other-home", "T-0001");
+    sh(repo, "worktree", "add", "-b", branch, other, "main");
+    await expect(host.ensureWorkspace(project, { taskId: "T-0001", branch })).rejects.toThrow(
+      /already checked out in another worktree at .*other-home/,
+    );
+  });
+
   it("reads files at base and at head", async () => {
     const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
     commitInWorktree(ws.path, "README.md", "# Changed\n", "docs(T-0001): readme");
