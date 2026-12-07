@@ -170,6 +170,7 @@ describe("doctor", () => {
     engineBinary: () => "/bin/claude",
     git: () => "git version 2.50.0",
     playwrightCore: () => false,
+    browser: () => undefined,
   };
 
   it("exits 0 when a real run can start, never printing the key", async () => {
@@ -215,6 +216,36 @@ describe("doctor", () => {
     const bad = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_CONFIG: "/nope/config.mjs" });
     expect(await doctorCommand([], bad.io, allGood)).toBe(1);
     expect(bad.text()).toContain("Config: not checked");
+  });
+
+  it("reports the browser the capturer would use, never failing the check for it", async () => {
+    const seen: { browsersDir: string; channel?: string }[] = [];
+    const withChrome: DoctorProbes = {
+      ...allGood,
+      playwrightCore: () => true,
+      browser: (input) => {
+        seen.push(input);
+        return {
+          label: "Microsoft Edge (channel msedge)",
+          path: "C:\\Edge\\msedge.exe",
+          launch: { channel: "msedge" },
+        };
+      },
+    };
+    const c = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_BROWSER_CHANNEL: "msedge" });
+    expect(await doctorCommand([], c.io, withChrome)).toBe(0);
+    expect(c.text()).toContain("playwright-core: present");
+    expect(c.text()).toContain("Browser: Microsoft Edge (channel msedge) at C:\\Edge\\msedge.exe");
+    expect(seen).toEqual([
+      { browsersDir: join(c.io.env.APPTORIA_HOME ?? "", "browsers"), channel: "msedge" },
+    ]);
+
+    const none = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    const noBrowser = { ...allGood, playwrightCore: () => true };
+    expect(await doctorCommand([], none.io, noBrowser)).toBe(0);
+    expect(none.text()).toContain("Browser: none, UI reviews are code-only");
+    expect(none.text()).toContain("PLAYWRIGHT_BROWSERS_PATH");
+    expect(none.text()).toContain(join(none.io.env.APPTORIA_HOME ?? "", "browsers"));
   });
 
   it("runs through the CLI with the real probes", async () => {

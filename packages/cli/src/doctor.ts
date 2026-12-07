@@ -1,7 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { CLAUDE_ENGINE, FAKE_ENGINE } from "@apptoria/adapters";
+import {
+  type BrowserCandidate,
+  CLAUDE_ENGINE,
+  FAKE_ENGINE,
+  findBrowsers,
+  noBrowserReason,
+} from "@apptoria/adapters";
 import { loadRuntimeEnv } from "@apptoria/core";
 import { describeEngines, engineOverride } from "./compose.js";
 import { claudeBinary } from "./engine-binary.js";
@@ -17,6 +23,8 @@ export type DoctorProbes = {
   git(): string | undefined;
   /** Whether the optional screenshot driver `playwright-core` is installed. */
   playwrightCore(): boolean;
+  /** The first browser the screenshot capturer would launch, undefined when none is present. */
+  browser(input: { browsersDir: string; channel?: string }): BrowserCandidate | undefined;
 };
 
 /** Providers whose engine runs a platform binary that ships as an optional dependency. */
@@ -39,6 +47,7 @@ export const defaultProbes: DoctorProbes = {
       return false;
     }
   },
+  browser: (input) => findBrowsers(input)[0],
 };
 
 /**
@@ -110,7 +119,15 @@ export async function doctorCommand(
 
   if (probes.playwrightCore()) {
     line("playwright-core: present");
-    line("Browser: not checked in this build (the screenshot capturer is not wired yet)");
+    const browser = probes.browser({
+      browsersDir: env.browsersDir,
+      ...(env.browserChannel ? { channel: env.browserChannel } : {}),
+    });
+    if (browser) {
+      line(`Browser: ${browser.label}${browser.path ? ` at ${browser.path}` : ""}`);
+    } else {
+      line(`Browser: none, UI reviews are code-only: ${noBrowserReason(env.browsersDir)}`);
+    }
   } else {
     line("playwright-core: not installed (no screenshots; UI reviews are code-only)");
     line("Browser: none (needs playwright-core)");

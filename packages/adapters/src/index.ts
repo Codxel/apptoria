@@ -48,10 +48,35 @@ export {
 } from "./git/local-git-project-host.js";
 export {
   COMMAND_ENV_ALLOWLIST,
+  killTree,
   LocalCommandRunner,
   MAX_OUTPUT_BYTES,
   scrubbedEnv,
 } from "./process/local-command-runner.js";
+export {
+  type DevServer,
+  type DevServerStart,
+  startDevServer,
+} from "./screenshots/dev-server.js";
+export { NoScreenshotCapturer } from "./screenshots/none.js";
+export {
+  type BrowserCandidate,
+  type BrowserLookup,
+  browserInstallHint,
+  type DriverBrowser,
+  type DriverContext,
+  type DriverPage,
+  type DriverRoute,
+  findBrowsers,
+  isLoopbackUrl,
+  loadPlaywrightCore,
+  MAX_SHOT_HEIGHT,
+  noBrowserReason,
+  PlaywrightScreenshotCapturer,
+  type PlaywrightScreenshotCapturerOptions,
+  type ScreenshotDriver,
+  VIEWPORTS,
+} from "./screenshots/playwright-capturer.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
 export { TerminalNotifier } from "./terminal/terminal-notifier.js";
