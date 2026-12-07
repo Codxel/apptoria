@@ -20,6 +20,8 @@ describe("loadRuntimeEnv", () => {
       worktreesDir: join(data, "worktrees"),
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
+      fakeFallthrough: false,
+      browsersDir: join(data, "browsers"),
     });
   });
 
@@ -51,7 +53,24 @@ describe("loadRuntimeEnv", () => {
       worktreesDir: join(data, "worktrees"),
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
+      fakeFallthrough: false,
+      browsersDir: join(data, "browsers"),
     });
+  });
+
+  it("reads the fall-through flag and the browser channel; browsers stay under home", () => {
+    const env = loadRuntimeEnv(
+      { APPTORIA_FAKE_FALLTHROUGH: "1", APPTORIA_BROWSER_CHANNEL: " msedge " },
+      "/h",
+      ROOT,
+    );
+    expect(env.fakeFallthrough).toBe(true);
+    expect(env.browserChannel).toBe("msedge");
+    expect(env.browsersDir).toBe(join(env.home, "browsers"));
+    expect(loadRuntimeEnv({ APPTORIA_FAKE_FALLTHROUGH: "yes" }, "/h", ROOT).fakeFallthrough).toBe(
+      false,
+    );
+    expect(loadRuntimeEnv({}, "/h", ROOT).browserChannel).toBeUndefined();
   });
 
   it("expands a Windows-style home prefix", () => {

@@ -213,6 +213,11 @@ export class LocalGitProjectHost implements ProjectHost {
     return splitZ(out.stdout).sort();
   }
 
+  /** Not implemented until milestone 2 work package 7. */
+  async diff(_ws: Workspace, _fromSha: string): ReturnType<ProjectHost["diff"]> {
+    throw new Error("LocalGitProjectHost.diff is not implemented yet");
+  }
+
   async readFileAt(project: Project, ref: string, path: string): Promise<string | undefined> {
     checkRef(ref);
     const rel = path.replaceAll("\\", "/").replace(/^\.\//, "");

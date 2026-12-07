@@ -118,6 +118,21 @@ export class FsRunLog implements RunLog {
     await this.write(ref, path, Buffer.from(text, "utf8"), audience);
   }
 
+  /** Not implemented until milestone 2 work package 7. */
+  async writeBytes(
+    _ref: TaskRef,
+    _path: string,
+    _bytes: Uint8Array,
+    _audience: Audience,
+  ): Promise<void> {
+    throw new Error("FsRunLog.writeBytes is not implemented yet");
+  }
+
+  /** Not implemented until milestone 2 work package 7. */
+  async localDir(_ref: TaskRef, _prefix: string): Promise<string | undefined> {
+    throw new Error("FsRunLog.localDir is not implemented yet");
+  }
+
   async readText(ref: TaskRef, path: string): Promise<string | undefined> {
     const { abs } = this.resolvePath(ref, path);
     try {

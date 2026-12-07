@@ -4,7 +4,15 @@ import { MachineSchema } from "./config.js";
 import { FailureCauseSchema } from "./failure.js";
 import { TaskStateSchema } from "./task.js";
 
-export const StepSchema = z.enum(["normalize", "analyze", "plan", "build"]);
+export const StepSchema = z.enum([
+  "normalize",
+  "analyze",
+  "plan",
+  "build",
+  "review",
+  "approve",
+  "scope",
+]);
 export type Step = z.infer<typeof StepSchema>;
 
 export const TokensSchema = z.strictObject({
@@ -115,6 +123,10 @@ export const RunStateSchema = z.strictObject({
   /** Run-log path of the CI report the next builder attempt must fix. */
   lastCiFailure: z.string().optional(),
   blockedFrom: TaskStateSchema.optional(),
+  /** Current review round. Undefined means 1, which covers milestone 1 tasks parked at `reviewing`. */
+  reviewRound: z.number().int().min(1).optional(),
+  /** Verdict round the current fix unit answers (`R<fixRound>`). */
+  fixRound: z.number().int().min(1).optional(),
   /** The step failure that last blocked the task; cleared by a successful run of that step. */
   lastFailure: z
     .strictObject({

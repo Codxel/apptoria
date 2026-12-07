@@ -31,12 +31,18 @@ export type RuntimeEnv = {
    * scripted engine. Checked by the CLI composition, which knows the registered providers.
    */
   agentRunner?: string;
+  /** Scripted steps first, the real engine after (planted-flaw smoke). `APPTORIA_FAKE_FALLTHROUGH=1`. */
+  fakeFallthrough: boolean;
   /** Script for the fake runner. `APPTORIA_FAKE_SCRIPT`. */
   fakeScriptPath?: string;
   /** Claude agent settings and caches (`CLAUDE_CONFIG_DIR`). Always `<home>/claude`. */
   agentConfigDir: string;
   /** Temp folder for agent processes (`TMPDIR`, `TEMP`, `TMP`). Always `<home>/tmp`. */
   tempDir: string;
+  /** Browsers the Operator installed for screenshots. Always `<home>/browsers`. */
+  browsersDir: string;
+  /** Browser channel for screenshots, for example `chrome`. `APPTORIA_BROWSER_CHANNEL`. */
+  browserChannel?: string;
 };
 
 type Env = Record<string, string | undefined>;
@@ -64,6 +70,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
   const brainDir = value("APPTORIA_BRAIN_DIR");
   const fakeScript = value("APPTORIA_FAKE_SCRIPT");
   const runner = value("APPTORIA_AGENT_RUNNER");
+  const channel = value("APPTORIA_BROWSER_CHANNEL");
   return {
     home,
     dbPath: absolute(value("APPTORIA_DB_PATH") ?? join(home, "factory.db"), homeDir),
@@ -75,8 +82,11 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     worktreesDir: join(home, "worktrees"),
     ...(brainDir ? { factoryBrainDir: absolute(brainDir, homeDir) } : {}),
     ...(runner ? { agentRunner: runner } : {}),
+    fakeFallthrough: value("APPTORIA_FAKE_FALLTHROUGH") === "1",
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),
+    browsersDir: join(home, "browsers"),
+    ...(channel ? { browserChannel: channel } : {}),
   };
 }

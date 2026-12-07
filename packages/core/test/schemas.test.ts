@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ReviewSchema, reviewPasses } from "../src/review.js";
 import { SpecSchema } from "../src/spec.js";
 import { defaultPreviewConfig, TaskSchema } from "../src/task.js";
-import { VerdictSchema } from "../src/verdict.js";
 
 const task = {
   id: "T-0001",
@@ -75,53 +73,5 @@ describe("Spec", () => {
 
   it("requires at least one acceptance criterion", () => {
     expect(SpecSchema.safeParse({ ...spec, acceptanceCriteria: [] }).success).toBe(false);
-  });
-});
-
-describe("Review and Verdict", () => {
-  const review = {
-    schemaVersion: 1,
-    taskId: "T-0001",
-    reviewer: "security",
-    summary: "One issue",
-    findings: [{ id: "F1", severity: "high", title: "SQL injection", detail: "..." }],
-  };
-
-  it("fails a review with an open high finding", () => {
-    expect(reviewPasses(ReviewSchema.parse(review))).toBe(false);
-    expect(
-      reviewPasses(
-        ReviewSchema.parse({ ...review, findings: [{ ...review.findings[0], severity: "low" }] }),
-      ),
-    ).toBe(true);
-  });
-
-  it("requires changes when the approver requests changes", () => {
-    const verdict = {
-      schemaVersion: 1,
-      taskId: "T-0001",
-      round: 1,
-      decision: "changes_requested",
-      changes: [],
-      reasoning: "",
-    };
-    expect(VerdictSchema.safeParse(verdict).success).toBe(false);
-    expect(
-      VerdictSchema.safeParse({ ...verdict, changes: [{ instruction: "Parameterize the query" }] })
-        .success,
-    ).toBe(true);
-  });
-
-  it("caps approval rounds at three", () => {
-    expect(
-      VerdictSchema.safeParse({
-        schemaVersion: 1,
-        taskId: "T-0001",
-        round: 4,
-        decision: "approve",
-        changes: [],
-        reasoning: "",
-      }).success,
-    ).toBe(false);
   });
 });

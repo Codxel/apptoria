@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { engineSchema } from "@apptoria/adapters";
 import {
+  ApproverOutputSchema,
+  ReviewerOutputSchema,
+  ScopeRulingOutputSchema,
+} from "@apptoria/core";
+import {
   BuilderOutputSchema,
   NormalizerOutputSchema,
   SupervisorAnalyzeWireSchema,
@@ -18,6 +23,10 @@ const SCHEMAS = {
   supervisorAnalyze: SupervisorAnalyzeWireSchema,
   supervisorPlan: SupervisorPlanOutputSchema,
   builder: BuilderOutputSchema,
+  // Milestone 2 wire schemas; the WIRE_SCHEMAS registry (work package 6) replaces this map.
+  supervisorScope: ScopeRulingOutputSchema,
+  reviewer: ReviewerOutputSchema,
+  approver: ApproverOutputSchema,
 };
 
 describe("schemas sent to the engine", () => {

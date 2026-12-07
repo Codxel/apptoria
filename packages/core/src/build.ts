@@ -12,6 +12,10 @@ const builderShape = {
   ),
   scopeQuestions: z.array(z.string()),
   notes: z.string().optional(),
+  /** Fix units only: what was done for each review finding. */
+  findingsAddressed: z
+    .array(z.strictObject({ findingId: z.string(), how: z.string().min(1) }))
+    .optional(),
 };
 
 /** What the builder returns (wire schema). */

@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type { Tokens } from "./audit.js";
 import type { Machine } from "./config.js";
 import type { FailureCause } from "./failure.js";
@@ -10,7 +11,14 @@ export type Fallback = {
 };
 
 /** A tool call an agent wants to make, as the guard sees it. */
-export type ToolCall = { tool: string; input: unknown; cwd: string; agentId?: string };
+export type ToolCall = {
+  tool: string;
+  input: unknown;
+  cwd: string;
+  agentId?: string;
+  /** Which tool server an MCP call goes to, as the engine reports it. Absent for built-in tools. */
+  mcpServer?: { name: string; source: string };
+};
 
 export type GuardDecision =
   | { decision: "allow" }
@@ -25,6 +33,26 @@ export type AgentSystemPrompt =
   | { kind: "custom"; text: string }
   /** The coding agent preset plus appended instructions. */
   | { kind: "coding_agent"; append: string };
+
+export type AgentToolResult = { text: string; isError?: boolean };
+
+/** One tool an agent can call through a tool server. Provider-neutral (engines with `mcpTools`). */
+export type AgentToolDef = {
+  /** For example "brain_search". */
+  name: string;
+  description: string;
+  /** Zod raw shape of the input. */
+  inputShape: Record<string, z.ZodType>;
+  readOnly: boolean;
+  handler(input: unknown): Promise<AgentToolResult>;
+};
+
+export type AgentToolServer = { name: string; instructions?: string; tools: AgentToolDef[] };
+
+/** The name an engine and the guard see for a tool of a tool server. */
+export function mcpToolName(server: string, tool: string): string {
+  return `mcp__${server}__${tool}`;
+}
 
 export type AgentRunRequest = {
   machine: Machine;
@@ -47,6 +75,8 @@ export type AgentRunRequest = {
   additionalDirectories?: string[];
   /** The only built-in tools that exist for this run. */
   tools: string[];
+  /** In-process tool servers; their tools are pre-approved by full name and still pass the guard. */
+  toolServers?: AgentToolServer[];
   guard: ToolGuard;
   /** JSON Schema for the structured output. */
   outputSchema: Record<string, unknown>;

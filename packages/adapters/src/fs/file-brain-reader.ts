@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   BrainDecision,
+  BrainEntry,
   BrainLayer,
   BrainReader,
   BrainRoots,
@@ -149,6 +150,11 @@ export class FileBrainReader implements BrainReader {
     await this.readLayer(this.layerDir(roots, "factory"), "factory", snapshot);
     await this.readLayer(this.layerDir(roots, "project"), "project", snapshot);
     return snapshot;
+  }
+
+  /** Not implemented until the brain tools package (milestone 2 work package 5). */
+  async entries(_roots: BrainRoots): Promise<BrainEntry[]> {
+    throw new Error("FileBrainReader.entries is not implemented yet");
   }
 
   async exists(roots: BrainRoots, layer: BrainLayer, path: string): Promise<boolean> {
