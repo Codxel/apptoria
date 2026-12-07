@@ -14,3 +14,5 @@ In phase 1 all reviewers use Claude models: a different model from the builder's
 
 ## Consequences
 The `ReviewerProvider` interface is kept so another family can be added without a rewrite. This decision is revisited when moving to phase 2.
+
+Amended by 0016: another family is added as an engine adapter behind `AgentRunner`, for any machine, not only reviewers.

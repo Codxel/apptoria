@@ -1,1 +1,54 @@
+export {
+  AGENT_ENV_ALLOWLIST,
+  APPTORIA_CLIENT_VERSION,
+  buildAgentEnv,
+  buildQueryOptions,
+  ClaudeAgentRunner,
+  type ClaudeAgentRunnerOptions,
+  engineSchema,
+  MISSING_API_KEY_MESSAGE,
+} from "./claude/claude-agent-runner.js";
+export {
+  ClaudeResultMapper,
+  type DeniedToolCall,
+  type MapperInput,
+  makePreToolUseHook,
+  mapSdkMessages,
+  tokensFromModelUsage,
+} from "./claude/map-result.js";
+export {
+  FakeAgentRunner,
+  type FakeAgentRunnerOptions,
+  type FakeHandler,
+  type FakeHandlers,
+  type FakeResult,
+  type FakeToolCall,
+  fakeToolCalls,
+} from "./fake/fake-agent-runner.js";
+export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";
+export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
+export {
+  FACTORY_GIT_IDENTITY,
+  GitError,
+  type GitOptions,
+  type GitResult,
+  git,
+  gitOut,
+} from "./git/git.js";
+export {
+  LocalGitProjectHost,
+  type LocalGitProjectHostOptions,
+} from "./git/local-git-project-host.js";
+export {
+  COMMAND_ENV_ALLOWLIST,
+  LocalCommandRunner,
+  MAX_OUTPUT_BYTES,
+  scrubbedEnv,
+} from "./process/local-command-runner.js";
+export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
+export { TerminalNotifier } from "./terminal/terminal-notifier.js";
+export {
+  TerminalRequesterChannel,
+  type TerminalRequesterChannelOptions,
+} from "./terminal/terminal-requester-channel.js";

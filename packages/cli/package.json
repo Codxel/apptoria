@@ -12,7 +12,10 @@
   },
   "dependencies": {
     "@apptoria/adapters": "workspace:*",
-    "@apptoria/core": "workspace:*"
+    "@apptoria/core": "workspace:*",
+    "@apptoria/orchestrator": "workspace:*",
+    "@apptoria/hooks": "workspace:*",
+    "@apptoria/machines": "workspace:*"
   },
   "bin": {
     "factory": "./dist/main.js"

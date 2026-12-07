@@ -7,3 +7,10 @@ coverage/
 .env.*
 !.env.example
 *.db
+
+# Everything the factory and its tools write stays in this folder (decision 0015).
+.apptoria/
+.pnpm-store/
+.pnpm-cache/
+.pnpm-state/
+.tmp/

@@ -1,2 +1,7 @@
 packages:
   - packages/*
+
+# Keep everything pnpm writes inside this folder (decision 0015). All three are git-ignored.
+storeDir: .pnpm-store
+cacheDir: .pnpm-cache
+stateDir: .pnpm-state

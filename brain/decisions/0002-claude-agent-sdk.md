@@ -14,3 +14,5 @@ Use `@anthropic-ai/claude-agent-sdk` in TypeScript. Default models: Opus 5.5 for
 
 ## Consequences
 Models are changed in `factory.config.ts`. A reviewer from another family is added through a `ReviewerProvider` adapter, not by changing the engine.
+
+Amended by 0016: the SDK is the phase 1 engine behind the factory's `AgentRunner` interface, so another provider is an adapter, not a rewrite.

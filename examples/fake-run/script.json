@@ -1,0 +1,205 @@
+{
+  "normalizer": [
+    {
+      "title": "Add a health endpoint",
+      "kind": "feature",
+      "description": "Add a health endpoint.",
+      "language": "en"
+    }
+  ],
+  "supervisor:analyze": [
+    {
+      "summary": "Add a health check that reports the service status.",
+      "points": [
+        {
+          "id": "P1",
+          "topic": "api",
+          "statement": "The service exposes a health check.",
+          "resolution": "Add a health function that reports the service status.",
+          "source": {
+            "kind": "user",
+            "quote": "add a health endpoint"
+          },
+          "impact": "low",
+          "areas": ["api"]
+        },
+        {
+          "id": "P2",
+          "topic": "quality",
+          "statement": "Code and tests follow the project conventions.",
+          "resolution": "The code is written in English, with an automated test written first.",
+          "source": {
+            "kind": "brain",
+            "layer": "factory",
+            "path": "brain/conventions.md"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        },
+        {
+          "id": "P3",
+          "topic": "quality",
+          "statement": "The health check does not expose private data.",
+          "resolution": "It reports only a status value.",
+          "source": {
+            "kind": "standard",
+            "name": "server-side-validation"
+          },
+          "impact": "low",
+          "areas": ["api"]
+        },
+        {
+          "id": "P4",
+          "topic": "api",
+          "statement": "What the health check returns.",
+          "resolution": "",
+          "source": {
+            "kind": "question",
+            "questionId": "Q1"
+          },
+          "impact": "medium",
+          "areas": ["api"]
+        }
+      ],
+      "questions": [
+        {
+          "id": "Q1",
+          "topic": "api",
+          "question": "What should the health check return?",
+          "why_it_matters": "Monitoring tools read this value, so changing it later breaks them.",
+          "type": "single",
+          "options": [
+            {
+              "id": "a",
+              "text": "A JSON object with status ok"
+            },
+            {
+              "id": "b",
+              "text": "The plain text OK"
+            }
+          ],
+          "suggestion": ["a"],
+          "free_text": {
+            "label": "Other answer or details",
+            "hint": "For example: also the app version."
+          },
+          "if_unanswered": "We will return a JSON object with status ok.",
+          "internal_reason": "The request does not say what the health check returns and the repository has no existing health check to copy.",
+          "point_ids": ["P4"],
+          "impact": "medium"
+        }
+      ],
+      "proposeClosing": false
+    },
+    {
+      "summary": "Add a health check that reports the service status as JSON.",
+      "points": [
+        {
+          "id": "P1",
+          "topic": "api",
+          "statement": "The service exposes a health check.",
+          "resolution": "Add a health function that reports the service status.",
+          "source": {
+            "kind": "user",
+            "quote": "add a health endpoint"
+          },
+          "impact": "low",
+          "areas": ["api"]
+        },
+        {
+          "id": "P2",
+          "topic": "quality",
+          "statement": "Code and tests follow the project conventions.",
+          "resolution": "The code is written in English, with an automated test written first.",
+          "source": {
+            "kind": "brain",
+            "layer": "factory",
+            "path": "brain/conventions.md"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        },
+        {
+          "id": "P3",
+          "topic": "quality",
+          "statement": "The health check does not expose private data.",
+          "resolution": "It reports only a status value.",
+          "source": {
+            "kind": "standard",
+            "name": "server-side-validation"
+          },
+          "impact": "low",
+          "areas": ["api"]
+        },
+        {
+          "id": "P4",
+          "topic": "api",
+          "statement": "The health check returns a JSON object.",
+          "resolution": "It returns an object whose status is ok.",
+          "source": {
+            "kind": "user",
+            "quote": "A JSON object with status ok",
+            "answerTo": "Q1"
+          },
+          "impact": "medium",
+          "areas": ["api"]
+        }
+      ],
+      "questions": [],
+      "proposeClosing": false
+    }
+  ],
+  "supervisor:plan": [
+    {
+      "goal": "Report the service health so monitoring can check it.",
+      "stack": {
+        "name": "Node.js",
+        "reason": "The project already runs on Node.js."
+      },
+      "scope": ["A health function that returns status ok", "An automated test for it"],
+      "outOfScope": ["An HTTP server"],
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "health() returns an object whose status is ok",
+          "checkedBy": "test",
+          "pointIds": ["P1", "P4"]
+        }
+      ],
+      "increments": [
+        {
+          "id": "I1",
+          "title": "Health check",
+          "criteria": ["AC1"],
+          "usable": true,
+          "description": "Add src/health.mjs and its test."
+        }
+      ],
+      "affectedFiles": ["src/health.mjs", "test/health.test.mjs"],
+      "sensitiveAreas": [],
+      "contradictsBrain": [],
+      "language": "en"
+    }
+  ],
+  "builder": [
+    {
+      "files": {
+        "src/health.mjs": "/** Reports the service status. */\nexport function health() {\n  return { status: \"ok\" };\n}\n",
+        "test/health.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { health } from \"../src/health.mjs\";\n\ntest(\"health returns status ok\", () => {\n  assert.deepEqual(health(), { status: \"ok\" });\n});\n"
+      },
+      "commit": "feat(T-0001): add a health endpoint",
+      "output": {
+        "status": "completed",
+        "summary": "Added health() with a test.",
+        "testsAdded": ["test/health.test.mjs"],
+        "criteriaCovered": [
+          {
+            "criterionId": "AC1",
+            "tests": ["test/health.test.mjs"]
+          }
+        ],
+        "scopeQuestions": []
+      }
+    }
+  ]
+}

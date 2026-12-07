@@ -1,0 +1,257 @@
+import { existsSync } from "node:fs";
+import type {
+  AgentRunner,
+  AgentRunResult,
+  BrainReader,
+  BrainRoots,
+  CommandRunner,
+  FactoryConfig,
+  LeakOptions,
+  Notifier,
+  Project,
+  ProjectHost,
+  ProjectRegistry,
+  RequesterChannel,
+  RunLog,
+  RuntimeEnv,
+  StepMeta,
+  Task,
+  TaskRef,
+  TaskState,
+  TaskStore,
+  Workspace,
+} from "@apptoria/core";
+import { taskBranchName } from "@apptoria/core";
+import { type MachineCall, type MachineResult, runMachine } from "@apptoria/machines";
+import { checkLimits, computeCost, writeCost } from "./budget.js";
+import { requireRunState, updateRunState, writeRunState } from "./run-state.js";
+import { appendEvent, type EventInput, move } from "./transitions.js";
+
+/** Everything the orchestrator talks to. Ports only: adapters are chosen by the caller. */
+export type OrchestratorDeps = {
+  store: TaskStore;
+  projects: ProjectRegistry;
+  host: ProjectHost;
+  runLog: RunLog;
+  brain: BrainReader;
+  agents: AgentRunner;
+  commands: CommandRunner;
+  channel: RequesterChannel;
+  notifier: Notifier;
+  config: FactoryConfig;
+  /** `env.factoryBrainDir` must be set (the CLI resolves the installed `brain/` folder). */
+  env: RuntimeEnv;
+  now?: () => Date;
+  /** Local file check for the workspace (node_modules). Defaults to `fs.existsSync`. */
+  pathExists?: (path: string) => boolean;
+};
+
+export type Resolved = Omit<OrchestratorDeps, "now" | "pathExists"> & {
+  now: () => Date;
+  pathExists: (path: string) => boolean;
+  factoryBrainDir: string;
+  /** Model ids from the config: forbidden in client artifacts. */
+  modelIds: string[];
+};
+
+export function resolveDeps(deps: OrchestratorDeps): Resolved {
+  const factoryBrainDir = deps.env.factoryBrainDir;
+  if (!factoryBrainDir) {
+    throw new Error("env.factoryBrainDir is not set; the orchestrator needs the factory brain");
+  }
+  const modelIds = new Set<string>();
+  for (const machine of Object.values(deps.config.machines)) {
+    modelIds.add(machine.model);
+    if (machine.fallbackModel) modelIds.add(machine.fallbackModel);
+  }
+  return {
+    ...deps,
+    now: deps.now ?? (() => new Date()),
+    pathExists: deps.pathExists ?? existsSync,
+    factoryBrainDir,
+    modelIds: [...modelIds],
+  };
+}
+
+/** One task being driven. */
+export type Ctx = { d: Resolved; task: Task; ref: TaskRef };
+
+export function refOf(task: Pick<Task, "tenantId" | "id">): TaskRef {
+  return { tenantId: task.tenantId, taskId: task.id };
+}
+
+export function leakOptions(ctx: Ctx): LeakOptions {
+  return { extraTerms: ctx.d.modelIds, requesterText: ctx.task.description };
+}
+
+export async function event(ctx: Ctx, input: EventInput): Promise<void> {
+  await appendEvent(ctx.d.runLog, ctx.task, input, ctx.d.now);
+}
+
+export async function moveTask(ctx: Ctx, from: TaskState, to: TaskState, note?: string) {
+  return move(ctx.d, ctx.task, from, to, note);
+}
+
+/** Every move into `blocked` records where it came from (run.json first, then the move). */
+export async function block(ctx: Ctx, from: TaskState, note: string): Promise<void> {
+  await updateRunState(ctx.d.runLog, ctx.ref, (s) => ({ ...s, blockedFrom: from }));
+  await moveTask(ctx, from, "blocked", note);
+  await ctx.d.notifier.notify({ taskId: ctx.task.id, level: "blocked", message: note });
+}
+
+export async function loadProject(ctx: Ctx): Promise<Project> {
+  const project = await ctx.d.projects.get({
+    tenantId: ctx.task.tenantId,
+    projectId: ctx.task.projectId,
+  });
+  if (!project) throw new Error(`Project ${ctx.task.projectId} is not registered`);
+  return project;
+}
+
+/** The task worktree, created on first use and saved in run.json. Idempotent. */
+export async function ensureWorkspace(ctx: Ctx): Promise<{ project: Project; ws: Workspace }> {
+  const project = await loadProject(ctx);
+  const state = await requireRunState(ctx.d.runLog, ctx.ref);
+  if (state.workspace) return { project, ws: state.workspace };
+  const ws = await ctx.d.host.ensureWorkspace(project, {
+    taskId: ctx.task.id,
+    branch: taskBranchName(ctx.task.id, ctx.task.title),
+  });
+  await writeRunState(ctx.d.runLog, ctx.ref, { ...state, workspace: ws });
+  return { project, ws };
+}
+
+export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
+  return { factoryBrainDir: ctx.d.factoryBrainDir, projectRoot: ws.path };
+}
+
+/**
+ * Budget and active-duration gate before an agent step. Blocks the task and returns false when a
+ * limit is reached; otherwise returns the money left for the task.
+ */
+export async function gate(
+  ctx: Ctx,
+  from: TaskState,
+): Promise<{ ok: true; remainingUsd: number } | { ok: false }> {
+  const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
+  const check = checkLimits(cost, ctx.d.config);
+  if (!check.ok) {
+    await block(ctx, from, check.note);
+    return { ok: false };
+  }
+  return { ok: true, remainingUsd: ctx.task.budgetUsd - cost.totalUsd };
+}
+
+type Denial = AgentRunResult["deniedToolCalls"][number];
+
+/**
+ * Runs one agent step through `runMachine` and records `step_started`, `hook_denied`, and the
+ * transcript. Metas are not written here: the caller writes its artifacts first, then calls
+ * `finishStep` (resume ordering rule).
+ */
+export async function runStep<T>(
+  ctx: Ctx,
+  call: MachineCall<T>,
+  opts: { folder: string; remainingUsd: number },
+): Promise<{ result: MachineResult<T>; denials: Denial[] }> {
+  const denials: Denial[] = [];
+  const inner = ctx.d.agents;
+  const recording: AgentRunner = {
+    async run(request) {
+      const result = await inner.run(request);
+      denials.push(...result.deniedToolCalls);
+      return result;
+    },
+  };
+  let chain: Promise<void> = Promise.resolve();
+  const transcript = `${opts.folder}/transcript.jsonl`;
+  const onMessage = (line: string) => {
+    const single = line.replace(/\r?\n/g, " ");
+    chain = chain.then(() => ctx.d.runLog.appendLine(ctx.ref, transcript, single));
+  };
+  await event(ctx, {
+    type: "step_started",
+    step: call.step,
+    machine: call.machine,
+    ...(call.mode ? { note: call.mode } : {}),
+  });
+  const result = await runMachine(
+    {
+      runner: recording,
+      config: ctx.d.config,
+      task: ctx.task,
+      remainingBudgetUsd: opts.remainingUsd,
+      now: ctx.d.now,
+      onMessage,
+    },
+    call,
+  );
+  await chain;
+  for (const denial of denials) {
+    await event(ctx, {
+      type: "hook_denied",
+      step: call.step,
+      machine: call.machine,
+      note: `${denial.ruleId}: ${denial.reason}`,
+      data: { tool: denial.tool, ruleId: denial.ruleId },
+    });
+  }
+  return { result, denials };
+}
+
+/**
+ * Writes the metas of a finished step (final attempt as `meta.json`, the others as
+ * `meta.attempt-K.json`, never overwriting an earlier run of the same step), rewrites
+ * `cost.json`, and records `step_finished`.
+ */
+export async function finishStep(
+  ctx: Ctx,
+  folder: string,
+  call: { step: string; machine: StepMeta["machine"] },
+  result: MachineResult<unknown>,
+): Promise<void> {
+  await writeStepMetas(ctx.d.runLog, ctx.ref, folder, result.metas);
+  await writeCost(ctx.d.runLog, ctx.ref, ctx.task);
+  const last = result.metas.at(-1);
+  await event(ctx, {
+    type: "step_finished",
+    step: call.step,
+    machine: call.machine,
+    costUsd: result.costUsd,
+    note: result.ok ? "success" : result.reason,
+    ...(last ? { data: { attempts: result.metas.length, model: last.model } } : {}),
+  });
+}
+
+export async function writeStepMetas(
+  runLog: RunLog,
+  ref: TaskRef,
+  folder: string,
+  metas: StepMeta[],
+): Promise<void> {
+  if (metas.length === 0) return;
+  const existing = await runLog.list(ref, `${folder}/`);
+  let next = 1;
+  for (const path of existing) {
+    const match = /\/meta\.attempt-(\d+)\.json$/.exec(path);
+    if (match) next = Math.max(next, Number(match[1]) + 1);
+  }
+  const finalPath = `${folder}/meta.json`;
+  const previous = await runLog.readJson(ref, finalPath);
+  if (previous !== undefined) {
+    // An earlier run of this step (for example plan version 1): keep it under a new name.
+    await runLog.writeJson(ref, `${folder}/meta.attempt-${next}.json`, previous, "internal");
+    next += 1;
+  }
+  for (const meta of metas.slice(0, -1)) {
+    await runLog.writeJson(ref, `${folder}/meta.attempt-${next}.json`, meta, "internal");
+    next += 1;
+  }
+  await runLog.writeJson(ref, finalPath, metas.at(-1), "internal");
+}
+
+/** Short text for a note: first errors, bounded length. */
+export function summarize(errors: string[], max = 600): string {
+  const text = errors.join("; ");
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
+}

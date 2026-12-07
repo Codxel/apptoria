@@ -178,9 +178,9 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 | Factory code | GitHub repo `codxel/apptoria` | Versioned and reviewed through PRs. The Operator clones it and runs it locally. |
 | Phase 1 execution | Local: the `factory` CLI and a background process on the Operator's machine | No servers and no hosting cost. Parallel tasks run as local processes, each in its own git worktree. The orchestrator is container-ready from day one (a `Dockerfile`, configuration only through environment variables, no hard-coded local paths), so moving to phase 2 means running the same image in the cloud and switching SQLite for Postgres. |
 | Phase 2+ execution | Container workers (Fly.io or Railway) or Anthropic [Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview) | Once there are Clients: per-client isolation, always-on queue. Decided in phase 2, with cost data. |
-| Phase 1 queue and state | SQLite in the factory's data folder (`~/.apptoria/factory.db`) | One file, no server, same tables as the future Postgres schema. `factory status` shows the board. |
+| Phase 1 queue and state | SQLite in the factory's data folder (`.apptoria/factory.db` inside the factory folder, decision 0015) | One file, no server, same tables as the future Postgres schema. `factory status` shows the board. |
 | Phase 2+ queue and state | Postgres (Neon or Supabase) | Multi-tenant, cost queries, web dashboard. |
-| Products (phase 1) | Local git repositories in the Operator's workspace (`~/apptoria-projects/<project>`) | Each product has its own repo and `brain/`. Publishing is optional: `factory publish <project>` creates or updates its GitHub repo whenever the Operator chooses, and nothing is created on GitHub automatically. The same risk gate applies before and after publishing. |
+| Products (phase 1) | Local git repositories in the factory's workspace (`.apptoria/projects/<project>` inside the factory folder by default, decision 0015) | Each product has its own repo and `brain/`. Publishing is optional: `factory publish <project>` creates or updates its GitHub repo whenever the Operator chooses, and nothing is created on GitHub automatically. The same risk gate applies before and after publishing. |
 | Brain | Versioned Markdown in each repo's `brain/` + search index | Auditable with git, readable by humans and agents. See [brain.md](brain.md). |
 | UI testing | Playwright (mobile and desktop screenshots) | Feeds the UI reviewer real evidence, not guesses. |
 | Error intake | Sentry webhook to the normalizer (phase 2+) | Products only reach production in phase 2, so error intake starts there. |
@@ -188,7 +188,7 @@ The **orchestrator is not an agent**: it is TypeScript code in `packages/orchest
 | Audit | `runs/<task-id>/` in the factory's local data folder + JSON events (phase 1); `events` table in Postgres (phase 2+) | Every step records input, output, model, tokens, cost, and duration. |
 | Stack for products | Chosen per product by the Product Supervisor; default for web apps: Next.js + TypeScript + Postgres + Tailwind | The factory builds any type of software (decision 0014). The default covers the common web case and is a starting point, not a restriction (decision 0004). The brain keeps one stack profile per stack used (conventions, test tooling, preview recipe, security checklist). Hosting is deferred to phase 2+. |
 
-Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console, stored in the Operator's local environment or keychain, never in a repo. Create it with a monthly spend limit.
+Authentication note: Anthropic does not allow third-party products to use claude.ai login; the Agent SDK uses an API key from the Claude Console, stored in the Operator's local environment or in the git-ignored `.env` file of the factory folder (decision 0017), never committed to a repo. Create it with a monthly spend limit.
 
 ## 6. Parallelism and isolation
 

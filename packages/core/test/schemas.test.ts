@@ -17,6 +17,7 @@ const task = {
   requestedBy: "operator",
   budgetUsd: 10,
   previews: { mode: "off" },
+  language: "en",
   createdAt: "2026-12-06T00:00:00.000Z",
 };
 
@@ -54,13 +55,22 @@ describe("Spec", () => {
     stack: { name: "node-http", reason: "Existing service" },
     scope: ["GET /health"],
     outOfScope: ["Metrics"],
-    acceptanceCriteria: [{ id: "AC1", text: "GET /health returns 200", checkedBy: "test" }],
+    acceptanceCriteria: [
+      { id: "AC1", text: "GET /health returns 200", checkedBy: "test", pointIds: [] },
+    ],
     increments: [{ id: "I1", title: "Endpoint", criteria: ["AC1"], usable: true }],
     affectedFiles: ["src/server.ts"],
+    sensitiveAreas: [],
+    contradictsBrain: [],
   };
 
   it("accepts a valid spec", () => {
     expect(SpecSchema.parse(spec)).toEqual(spec);
+  });
+
+  it("keeps documents written before the milestone 1 fields valid", () => {
+    const { sensitiveAreas: _a, contradictsBrain: _b, ...old } = spec;
+    expect(SpecSchema.parse(old).sensitiveAreas).toEqual([]);
   });
 
   it("requires at least one acceptance criterion", () => {

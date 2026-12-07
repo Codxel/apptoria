@@ -1,0 +1,172 @@
+/**
+ * Secret path patterns (design section 7.3). Matching is case-insensitive and applies to every path
+ * segment, so a secret file or directory anywhere in a path makes the whole path secret.
+ */
+
+const ALLOWED_ENV_FILES = new Set([".env.example", ".env.sample", ".env.template"]);
+const SECRET_FILE_NAMES = new Set([
+  ".env",
+  ".npmrc",
+  ".netrc",
+  ".pypirc",
+  ".git-credentials",
+  "credentials",
+]);
+const SECRET_EXTENSIONS = [".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"];
+const SECRET_PREFIXES = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
+const SECRET_DIRS = new Set([".ssh", ".aws", ".gnupg", ".azure", ".kube", ".docker", ".claude"]);
+
+/** Representative secret names, used to decide whether a glob segment could match a secret. */
+const SECRET_SAMPLES = [
+  ".env",
+  ".env.local",
+  ".env.production",
+  "x.pem",
+  "x.key",
+  "x.p12",
+  "x.pfx",
+  "x.keystore",
+  "x.jks",
+  "id_rsa",
+  "id_rsa.pub",
+  "id_dsa",
+  "id_ecdsa",
+  "id_ed25519",
+  ".npmrc",
+  ".netrc",
+  ".pypirc",
+  ".git-credentials",
+  "credentials",
+  "credentials.json",
+  "secrets.json",
+  "secrets.yaml",
+  "service-account.json",
+  "service-account-prod.json",
+  ...SECRET_DIRS,
+];
+
+const GLOB_CHARS = /[*?[\]{}]/;
+
+/** Splits a path on both `/` and `\`, dropping empty segments. */
+export function splitSegments(p: string): string[] {
+  return p.split(/[\\/]+/).filter((s) => s.length > 0);
+}
+
+/**
+ * Normalizes one segment the way Windows does before opening a file: an alternate data stream
+ * suffix (`:stream`) and trailing dots or spaces are dropped. Applied on every platform because it
+ * only ever makes matching stricter.
+ */
+function normalizeName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/:.*$/, "")
+    .replace(/[. ]+$/, "");
+}
+
+/** True when a single file or directory name matches a secret pattern. */
+export function isSecretName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (ALLOWED_ENV_FILES.has(lower)) return false;
+  const n = normalizeName(name);
+  if (n.length === 0) return false;
+  if (ALLOWED_ENV_FILES.has(n)) return false;
+  if (SECRET_FILE_NAMES.has(n) || SECRET_DIRS.has(n)) return true;
+  if (n.startsWith(".env.") || lower.startsWith(".env.")) return true;
+  if (SECRET_EXTENSIONS.some((e) => n.endsWith(e))) return true;
+  if (SECRET_PREFIXES.some((p) => n.startsWith(p))) return true;
+  if (n.startsWith("credentials.") || n.startsWith("secrets.")) return true;
+  if (n.startsWith("service-account") && n.endsWith(".json")) return true;
+  return false;
+}
+
+function isGcloudConfig(segments: string[], index: number): boolean {
+  return (
+    segments[index]?.toLowerCase() === ".config" &&
+    normalizeName(segments[index + 1] ?? "") === "gcloud"
+  );
+}
+
+/** True when any segment of the path matches a secret pattern. */
+export function isSecretPath(p: string): boolean {
+  const segments = splitSegments(p);
+  return segments.some((s, i) => isSecretName(s) || isGcloudConfig(segments, i));
+}
+
+/**
+ * Converts one glob segment (`*`, `?`, `[...]`, `{a,b}`) to an anchored, case-insensitive regular
+ * expression. Returns null when the segment cannot be converted.
+ */
+export function globSegmentToRegExp(segment: string): RegExp | null {
+  let out = "";
+  let braceDepth = 0;
+  for (let i = 0; i < segment.length; i++) {
+    const c = segment.charAt(i);
+    if (c === "*") {
+      out += ".*";
+    } else if (c === "?") {
+      out += ".";
+    } else if (c === "[") {
+      const end = segment.indexOf("]", i + 2);
+      if (end === -1) {
+        out += "\\[";
+        continue;
+      }
+      let body = segment.slice(i + 1, end);
+      if (body.startsWith("!")) body = `^${body.slice(1)}`;
+      out += `[${body.replace(/\\/g, "\\\\")}]`;
+      i = end;
+    } else if (c === "{") {
+      braceDepth++;
+      if (braceDepth > 1) return null;
+      out += "(?:";
+    } else if (c === "}" && braceDepth > 0) {
+      braceDepth--;
+      out += ")";
+    } else if (c === "," && braceDepth > 0) {
+      out += "|";
+    } else {
+      out += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    }
+  }
+  if (braceDepth !== 0) return null;
+  try {
+    return new RegExp(`^${out}$`, "i");
+  } catch {
+    return null;
+  }
+}
+
+/** True when the glob segment could match `name`, following the shell rule for leading dots. */
+export function globSegmentMatches(segment: string, name: string): boolean {
+  if (!GLOB_CHARS.test(segment)) return segment.toLowerCase() === name.toLowerCase();
+  if (name.startsWith(".") && !segment.startsWith(".") && !segment.startsWith("{")) return false;
+  const re = globSegmentToRegExp(segment);
+  return re === null ? true : re.test(name);
+}
+
+/**
+ * True when a glob pattern (or a plain path) could name a secret. A segment made only of `*` is
+ * ignored so that ordinary patterns such as `**` and `src/*` stay usable; any other wildcard
+ * segment is tested against representative secret names.
+ */
+export function isSecretGlob(pattern: string): boolean {
+  const segments = splitSegments(pattern);
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i] ?? "";
+    if (!GLOB_CHARS.test(segment)) {
+      if (isSecretName(segment) || isGcloudConfig(segments, i)) return true;
+      continue;
+    }
+    if (/^\*+$/.test(segment)) continue;
+    const re = globSegmentToRegExp(segment);
+    if (re === null) return true;
+    if (SECRET_SAMPLES.some((sample) => re.test(sample))) return true;
+  }
+  return false;
+}
+
+/** True when the string contains glob characters. */
+export function hasGlobChars(text: string): boolean {
+  return GLOB_CHARS.test(text);
+}

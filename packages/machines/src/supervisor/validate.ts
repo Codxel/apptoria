@@ -1,0 +1,291 @@
+import {
+  type BrainLayer,
+  findLeaks,
+  type LeakOptions,
+  type SupervisorAnalyzeOutput,
+  type SupervisorPlanOutput,
+  validateSpec,
+} from "@apptoria/core";
+import type { AnalysisRound } from "./schema.js";
+
+type BrainExists = (layer: BrainLayer, path: string) => Promise<boolean>;
+type Field = { where: string; text: string | undefined };
+
+function fold(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function duplicates(ids: string[]): string[] {
+  const seen = new Set<string>();
+  const dups = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) dups.add(id);
+    seen.add(id);
+  }
+  return [...dups];
+}
+
+function leakErrors(fields: Field[], options: LeakOptions | undefined): string[] {
+  const errors: string[] = [];
+  for (const { where, text } of fields) {
+    if (!text) continue;
+    for (const leak of findLeaks(text, options)) {
+      errors.push(
+        `${where} is client-facing and must not contain internal details (rule ${leak.rule}, matched "${leak.match}")`,
+      );
+    }
+  }
+  return errors;
+}
+
+/** Checks every brain path once; returns the paths that do not exist. */
+async function missingBrainPaths(
+  refs: { where: string; layer: BrainLayer; path: string }[],
+  brainExists: BrainExists,
+): Promise<string[]> {
+  const cache = new Map<string, Promise<boolean>>();
+  const errors: string[] = [];
+  for (const ref of refs) {
+    const key = `${ref.layer}:${ref.path}`;
+    let exists = cache.get(key);
+    if (!exists) {
+      exists = brainExists(ref.layer, ref.path);
+      cache.set(key, exists);
+    }
+    if (!(await exists)) {
+      errors.push(
+        `${ref.where} cites ${ref.layer} brain path ${ref.path}, which does not exist; use an exact path from the brain index`,
+      );
+    }
+  }
+  return errors;
+}
+
+/**
+ * Semantic checks on a Supervisor analysis (design 5.2 step 3). Errors fail the step; warnings
+ * (user quotes that cannot be found) are recorded only.
+ *
+ * `taskDescription` and `feedback` are the requester's own words that `user` quotes are compared
+ * with, together with earlier answers. Without `taskDescription`, `leakOptions.requesterText` is
+ * used.
+ */
+export async function validateAnalysis(
+  output: SupervisorAnalyzeOutput,
+  input: {
+    round: number;
+    history: AnalysisRound[];
+    brainExists: BrainExists;
+    leakOptions?: LeakOptions;
+    taskDescription?: string;
+    feedback?: string;
+  },
+): Promise<{ errors: string[]; warnings: string[] }> {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const earlier = input.history.filter((r) => r.round < input.round);
+
+  // Ids.
+  for (const id of duplicates(output.points.map((p) => p.id))) {
+    errors.push(`point id ${id} is used more than once`);
+  }
+  for (const id of duplicates(output.questions.map((q) => q.id))) {
+    errors.push(`question id ${id} is used more than once`);
+  }
+
+  const earlierQuestionRound = new Map<string, AnalysisRound>();
+  const answered = new Map<string, { round: number; question: string }>();
+  const unanswered = new Set<string>();
+  for (const r of earlier) {
+    for (const q of r.output.questions) earlierQuestionRound.set(q.id, r);
+    const answeredIds = new Set((r.answers ?? []).map((a) => a.id));
+    for (const q of r.output.questions) {
+      if (answeredIds.has(q.id)) answered.set(q.id, { round: r.round, question: fold(q.question) });
+    }
+    for (const id of r.unanswered ?? []) if (!answeredIds.has(id)) unanswered.add(id);
+  }
+
+  for (const q of output.questions) {
+    const previous = earlierQuestionRound.get(q.id);
+    if (previous) {
+      errors.push(
+        answered.has(q.id)
+          ? `question ${q.id} was already asked and answered in round ${previous.round}; never repeat an answered question, ask a new, narrower one with a new id if needed`
+          : `question id ${q.id} was already used in round ${previous.round}; new question ids continue after the last one used`,
+      );
+      continue;
+    }
+    const text = fold(q.question);
+    for (const [id, a] of answered) {
+      if (a.question === text) {
+        errors.push(
+          `question ${q.id} repeats question ${id}, answered in round ${a.round}; use that answer instead`,
+        );
+      }
+    }
+  }
+
+  // Question links in both directions.
+  const pointsById = new Map(output.points.map((p) => [p.id, p]));
+  const questionsById = new Map(output.questions.map((q) => [q.id, q]));
+  for (const p of output.points) {
+    if (p.source.kind !== "question") continue;
+    const q = questionsById.get(p.source.questionId);
+    if (!q) {
+      errors.push(
+        `point ${p.id} references question ${p.source.questionId}, which is not in this output`,
+      );
+    } else if (!q.point_ids.includes(p.id)) {
+      errors.push(`point ${p.id} references question ${q.id}, but ${q.id}.point_ids omits ${p.id}`);
+    }
+  }
+  for (const q of output.questions) {
+    for (const pid of q.point_ids) {
+      const p = pointsById.get(pid);
+      if (!p) {
+        errors.push(`question ${q.id} lists point ${pid}, which does not exist`);
+      } else if (p.source.kind !== "question" || p.source.questionId !== q.id) {
+        errors.push(
+          `question ${q.id} lists point ${pid}, but that point's source is not question ${q.id}`,
+        );
+      }
+    }
+  }
+
+  // Assumptions and resolutions.
+  for (const p of output.points) {
+    if (p.source.kind === "assumption") {
+      const qid = p.source.questionId;
+      if (!earlierQuestionRound.has(qid)) {
+        errors.push(
+          `point ${p.id} is an assumption for ${qid}, which was not asked in an earlier round`,
+        );
+      } else if (answered.has(qid)) {
+        errors.push(
+          `point ${p.id} is an assumption for ${qid}, which was answered; resolve it from the answer`,
+        );
+      } else if (!unanswered.has(qid)) {
+        errors.push(
+          `point ${p.id} is an assumption for ${qid}, which was not left unanswered by the requester`,
+        );
+      }
+    }
+    if (p.source.kind !== "question" && p.resolution.trim() === "") {
+      errors.push(`point ${p.id} has an empty resolution; only question points may leave it empty`);
+    }
+  }
+
+  // Brain paths.
+  const brainRefs: { where: string; layer: BrainLayer; path: string }[] = [];
+  for (const p of output.points) {
+    if (p.source.kind === "brain") {
+      brainRefs.push({ where: `point ${p.id}`, layer: p.source.layer, path: p.source.path });
+    }
+    if (p.contradictsBrain) {
+      brainRefs.push({
+        where: `point ${p.id} contradictsBrain`,
+        layer: p.contradictsBrain.layer,
+        path: p.contradictsBrain.path,
+      });
+    }
+  }
+  errors.push(...(await missingBrainPaths(brainRefs, input.brainExists)));
+
+  // Closing rule.
+  if (input.round >= 3 && output.questions.length > 0 && !output.proposeClosing) {
+    errors.push(
+      `round ${input.round} still has questions, so proposeClosing must be true with an explicit assumption in every if_unanswered`,
+    );
+  }
+
+  // Leak filter over client-facing fields.
+  const fields: Field[] = [
+    { where: "summary", text: output.summary },
+    { where: "closingNote", text: output.closingNote },
+  ];
+  for (const p of output.points) {
+    fields.push({ where: `point ${p.id} statement`, text: p.statement });
+    fields.push({ where: `point ${p.id} resolution`, text: p.resolution });
+  }
+  for (const q of output.questions) {
+    fields.push(
+      { where: `question ${q.id} topic`, text: q.topic },
+      { where: `question ${q.id} question`, text: q.question },
+      { where: `question ${q.id} why_it_matters`, text: q.why_it_matters },
+      { where: `question ${q.id} free_text.label`, text: q.free_text.label },
+      { where: `question ${q.id} free_text.hint`, text: q.free_text.hint },
+      { where: `question ${q.id} if_unanswered`, text: q.if_unanswered },
+      ...q.options.map((o) => ({ where: `question ${q.id} option ${o.id}`, text: o.text })),
+    );
+  }
+  errors.push(...leakErrors(fields, input.leakOptions));
+
+  // User quotes: a miss is a warning only (paraphrases would make the step flaky).
+  const corpus: string[] = [];
+  const description = input.taskDescription ?? input.leakOptions?.requesterText;
+  if (description) corpus.push(description);
+  if (input.feedback) corpus.push(input.feedback);
+  for (const r of earlier) {
+    const questions = new Map(r.output.questions.map((q) => [q.id, q]));
+    for (const a of r.answers ?? []) {
+      if (a.free_text) corpus.push(a.free_text);
+      const q = questions.get(a.id);
+      for (const s of a.selection) {
+        const option = q?.options.find((o) => o.id === s);
+        if (option) corpus.push(option.text);
+      }
+    }
+  }
+  const folded = corpus.map(fold);
+  for (const p of output.points) {
+    if (p.source.kind !== "user") continue;
+    const quote = fold(p.source.quote);
+    if (!folded.some((text) => text.includes(quote))) {
+      warnings.push(
+        `point ${p.id} quotes "${p.source.quote}", which is not in the task description or earlier answers`,
+      );
+    }
+    const answerTo = p.source.answerTo;
+    if (answerTo !== undefined && !answered.has(answerTo)) {
+      warnings.push(
+        `point ${p.id} quotes an answer to ${answerTo}, which was not answered earlier`,
+      );
+    }
+  }
+
+  return { errors, warnings };
+}
+
+/**
+ * Semantic checks on a Supervisor plan: `validateSpec`, `contradictsBrain` paths, and the leak
+ * filter over the client-facing text fields.
+ */
+export async function validatePlan(
+  output: SupervisorPlanOutput,
+  input: { brainExists: BrainExists; leakOptions?: LeakOptions },
+): Promise<string[]> {
+  const errors = validateSpec(output);
+  errors.push(
+    ...(await missingBrainPaths(
+      output.contradictsBrain.map((c, i) => ({
+        where: `contradictsBrain[${i}]`,
+        layer: c.layer,
+        path: c.path,
+      })),
+      input.brainExists,
+    )),
+  );
+  const fields: Field[] = [
+    { where: "goal", text: output.goal },
+    { where: "stack.name", text: output.stack.name },
+    { where: "stack.reason", text: output.stack.reason },
+    ...output.scope.map((text, i) => ({ where: `scope[${i}]`, text })),
+    ...output.outOfScope.map((text, i) => ({ where: `outOfScope[${i}]`, text })),
+    ...output.acceptanceCriteria.map((c) => ({ where: `criterion ${c.id} text`, text: c.text })),
+  ];
+  for (const inc of output.increments) {
+    fields.push({ where: `increment ${inc.id} title`, text: inc.title });
+    fields.push({ where: `increment ${inc.id} description`, text: inc.description });
+  }
+  errors.push(...leakErrors(fields, input.leakOptions));
+  return errors;
+}

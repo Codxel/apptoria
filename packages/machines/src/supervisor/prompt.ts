@@ -1,0 +1,273 @@
+import type {
+  BrainSnapshot,
+  SupervisorAnalyzeOutput,
+  SupervisorPlanOutput,
+  Task,
+  ToolGuard,
+} from "@apptoria/core";
+import { renderBrainContext } from "../brain-context.js";
+import { fill, jsonBlock, LANGUAGE_NAMES, RULES_BLOCK } from "../prompt-common.js";
+import { promptVersion } from "../prompt-version.js";
+import type { MachineCall } from "../run-machine.js";
+import {
+  type AnalysisRound,
+  SupervisorAnalyzeOutputSchema,
+  SupervisorAnalyzeWireSchema,
+  SupervisorPlanOutputSchema,
+} from "./schema.js";
+
+/** Factory standards with their stable names, used as `standard` sources. */
+export const FACTORY_STANDARDS: { name: string; text: string }[] = [
+  { name: "secure-login", text: "Secure login: hashed passwords, safe sessions, rate limiting." },
+  { name: "responsive-design", text: "Responsive design that works on phones and desktops." },
+  { name: "server-side-validation", text: "All user input is validated on the server." },
+  { name: "parameterized-queries", text: "Database queries are always parameterized." },
+  { name: "basic-accessibility", text: "Basic accessibility: labels, contrast, keyboard use." },
+  { name: "bilingual-es-en", text: "Apps are bilingual in Spanish and English by default." },
+];
+
+const ROLE = [
+  "You are the product supervisor for this product. You own its scope: you decide what gets built and why, and you resolve every open point with the best available source before anything is built.",
+  "You are read-only. You may inspect the repository in the working directory and the brain with Read, Glob, and Grep. You never change files.",
+].join("\n");
+
+function standardsBlock(): string {
+  return [
+    "<standards>",
+    "Factory standards. Cite them by name in a standard source.",
+    ...FACTORY_STANDARDS.map((s) => `- ${s.name}: ${s.text}`),
+    "</standards>",
+  ].join("\n");
+}
+
+const CLIENT_SAFE_RULE =
+  "are client-facing: write them in {language} (the task language) as project decisions, and never mention the brain, file paths, decision numbers, sources, model or machine names, or how the factory works. Internal remarks go only in";
+
+const ASK_CONDITIONS = [
+  "Ask a question only if all three conditions hold:",
+  "   a. The requester, the brain, and the factory standards do not resolve it.",
+  "   b. The answer changes what gets built (data, screens, permissions, integrations, cost, or timeline).",
+  "   c. Getting it wrong is expensive to fix later.",
+  "   Do not ask what has an obvious standard answer, and do not ask about cosmetic details (exact colors, button copy) unless the requester raised them.",
+].join("\n");
+
+export const ROUND_3_CLOSING_RULE =
+  'This is round 3 or later. If anything is still open, set proposeClosing to true, write a closingNote, keep only the questions that still change what gets built, and make every if_unanswered an explicit assumption ("We will assume ...") so the requester can close in one step.';
+
+function analyzeInstructions(round: number, language: string): string {
+  const items = [
+    "Break the requirement into concrete points (screens, data, roles, integrations, business rules, copy, deadlines, stack, quality). Inspect the repository before deciding anything about it.",
+    [
+      "Give each point exactly one source, in this priority order:",
+      "   - user: the requester said it in the task or in an answer. Copy the quote verbatim; set answerTo to the question id when it comes from an answer.",
+      "   - brain: an entry of the brain resolves it. Use the layer and the exact path from the brain index, and open the entry with Read before citing it.",
+      "   - standard: a factory standard resolves it. Use its name from the standards list.",
+      "   - assumption: only for a question asked in an earlier round and left unanswered; apply its suggestion and reference its questionId.",
+      "   - question: nothing above resolves it. The point references a question in this output, its resolution may be empty, and that question lists the point in point_ids.",
+    ].join("\n"),
+    ASK_CONDITIONS,
+    "Each question: type single or multiple, at least one option, a suggestion using option ids (exactly one for single), a free_text label, if_unanswered, why_it_matters written for the requester, and internal_reason describing what the factory knew and did not know. Group questions by topic, highest impact first. New question ids continue from the last one used. Never repeat an answered question; if a free text answer is ambiguous, ask a new, narrower question. Free text wins over a selection when they conflict.",
+    ...(round >= 3 ? [ROUND_3_CLOSING_RULE] : []),
+    "Set impact (the cost of getting the point wrong) and areas honestly. Set contradictsBrain, with the exact path and an explanation, when the request conflicts with an accepted decision.",
+    `statement, resolution, summary, closingNote, and every question field except internal_reason and point_ids ${fill(CLIENT_SAFE_RULE, { language })} internalNote and internal_reason.`,
+  ];
+  return ["<instructions>", ...items.map((text, i) => `${i + 1}. ${text}`), "</instructions>"].join(
+    "\n",
+  );
+}
+
+function taskJson(task: Task): Record<string, unknown> {
+  return {
+    id: task.id,
+    kind: task.kind,
+    title: task.title,
+    description: task.description,
+    language: task.language,
+  };
+}
+
+function lastQuestionNumber(history: AnalysisRound[]): number {
+  let max = 0;
+  for (const r of history) {
+    for (const q of r.output.questions) max = Math.max(max, Number(q.id.slice(1)));
+  }
+  return max;
+}
+
+function historyJson(history: AnalysisRound[]): unknown[] {
+  return history.map((r) => {
+    const answers = new Map((r.answers ?? []).map((a) => [a.id, a]));
+    const unanswered = new Set(r.unanswered ?? []);
+    return {
+      round: r.round,
+      summary: r.output.summary,
+      points: r.output.points,
+      questions: r.output.questions.map((q) => {
+        const a = answers.get(q.id);
+        return {
+          ...q,
+          answer: a
+            ? {
+                selection: a.selection,
+                ...(a.free_text !== undefined ? { free_text: a.free_text } : {}),
+              }
+            : unanswered.has(q.id)
+              ? ANALYZE_USER.unanswered
+              : ANALYZE_USER.pending,
+        };
+      }),
+    };
+  });
+}
+
+/** Static text of the analyze user prompt; placeholders in braces. */
+const ANALYZE_USER = {
+  intro: "Analyze this task. This is analysis round {round}.",
+  earlier: "Earlier rounds, with their points, questions, and answers:",
+  noEarlier: "There are no earlier rounds.",
+  lastQuestion: "The last question id used is Q{last}. New questions start at Q{next}.",
+  firstQuestion: "No questions have been asked yet. Number questions from Q1.",
+  feedback:
+    "The requester or the operator sent these refinement comments or instructions. Take them into account; quote them as user sources when they decide a point:",
+  language: "Write the client-facing fields in {language}.",
+  unanswered: "left unanswered: apply if_unanswered as an assumption point",
+  pending: "no answer yet",
+};
+
+/** Hash of every static piece of the analyze prompt, including the round 3 variant. */
+export const ANALYZE_PROMPT_VERSION = promptVersion(
+  [
+    ROLE,
+    standardsBlock(),
+    RULES_BLOCK,
+    analyzeInstructions(3, "{language}"),
+    JSON.stringify(ANALYZE_USER),
+  ].join("\n"),
+);
+
+export function analyzeCall(input: {
+  task: Task;
+  round: number;
+  history: AnalysisRound[];
+  pendingFeedback?: string;
+  brain: BrainSnapshot;
+  cwd: string;
+  factoryBrainDir: string;
+  guard: ToolGuard;
+  tools: string[];
+  validate: (output: SupervisorAnalyzeOutput) => Promise<string[]>;
+}): MachineCall<SupervisorAnalyzeOutput> {
+  const language = LANGUAGE_NAMES[input.task.language];
+  const system = [
+    ROLE,
+    renderBrainContext(input.brain),
+    standardsBlock(),
+    RULES_BLOCK,
+    analyzeInstructions(input.round, language),
+  ].join("\n\n");
+
+  const earlier = input.history.filter((r) => r.round < input.round);
+  const last = lastQuestionNumber(earlier);
+  const prompt = [
+    fill(ANALYZE_USER.intro, { round: String(input.round) }),
+    jsonBlock("task", taskJson(input.task)),
+    earlier.length > 0
+      ? `${ANALYZE_USER.earlier}\n${jsonBlock("earlier_rounds", historyJson(earlier))}`
+      : ANALYZE_USER.noEarlier,
+    last > 0
+      ? fill(ANALYZE_USER.lastQuestion, { last: String(last), next: String(last + 1) })
+      : ANALYZE_USER.firstQuestion,
+    ...(input.pendingFeedback
+      ? [`${ANALYZE_USER.feedback}\n<feedback>\n${input.pendingFeedback}\n</feedback>`]
+      : []),
+    fill(ANALYZE_USER.language, { language }),
+  ].join("\n\n");
+
+  return {
+    machine: "supervisor",
+    mode: "analyze",
+    step: "analyze",
+    round: input.round,
+    systemPrompt: { kind: "custom", text: system },
+    prompt,
+    promptVersion: ANALYZE_PROMPT_VERSION,
+    cwd: input.cwd,
+    additionalDirectories: [input.factoryBrainDir],
+    tools: input.tools,
+    guard: input.guard,
+    wireSchema: SupervisorAnalyzeWireSchema,
+    schema: SupervisorAnalyzeOutputSchema,
+    validate: input.validate,
+  };
+}
+
+function planInstructions(language: string): string {
+  const items = [
+    "Write the spec from the analysis points and nothing else. Do not add scope the points do not support.",
+    "Choose the stack with a client-safe reason: the existing codebase first, then the product brain, then the default web stack.",
+    "Write verifiable acceptance criteria (ids AC1, AC2, ...), each with checkedBy and the pointIds it covers.",
+    "Split the work into usable increments in build order (ids I1, I2, ...), each listing its criteria and a short description of what to build. Every criterion belongs to at least one increment. Small tasks get exactly one increment.",
+    "List affectedFiles from the repository: the files you expect to create or change.",
+    "Declare sensitiveAreas (data_model, auth, payments) honestly, and contradictsBrain with the exact path and an explanation for every conflict with an accepted decision.",
+    `goal, stack, scope, outOfScope, criterion texts, and increment titles and descriptions ${fill(CLIENT_SAFE_RULE, { language })} your own reasoning, which is not part of the output.`,
+    "Set language to the task language.",
+  ];
+  return ["<instructions>", ...items.map((text, i) => `${i + 1}. ${text}`), "</instructions>"].join(
+    "\n",
+  );
+}
+
+/** Static text of the plan user prompt; placeholders in braces. */
+const PLAN_USER = {
+  intro: "Write the spec for this task from its final analysis, which has no open questions.",
+  earlier: "Earlier analysis rounds, for context only:",
+  language: "Write the client-facing fields in {language}.",
+};
+
+export const PLAN_PROMPT_VERSION = promptVersion(
+  [ROLE, RULES_BLOCK, planInstructions("{language}"), JSON.stringify(PLAN_USER)].join("\n"),
+);
+
+export function planCall(input: {
+  task: Task;
+  analysis: SupervisorAnalyzeOutput;
+  history: AnalysisRound[];
+  brain: BrainSnapshot;
+  cwd: string;
+  factoryBrainDir: string;
+  guard: ToolGuard;
+  tools: string[];
+  validate: (output: SupervisorPlanOutput) => Promise<string[]>;
+}): MachineCall<SupervisorPlanOutput> {
+  const language = LANGUAGE_NAMES[input.task.language];
+  const system = [
+    ROLE,
+    renderBrainContext(input.brain),
+    RULES_BLOCK,
+    planInstructions(language),
+  ].join("\n\n");
+  const prompt = [
+    PLAN_USER.intro,
+    jsonBlock("task", taskJson(input.task)),
+    jsonBlock("analysis", input.analysis),
+    ...(input.history.length > 0
+      ? [`${PLAN_USER.earlier}\n${jsonBlock("earlier_rounds", historyJson(input.history))}`]
+      : []),
+    fill(PLAN_USER.language, { language }),
+  ].join("\n\n");
+  return {
+    machine: "supervisor",
+    mode: "plan",
+    step: "plan",
+    systemPrompt: { kind: "custom", text: system },
+    prompt,
+    promptVersion: PLAN_PROMPT_VERSION,
+    cwd: input.cwd,
+    additionalDirectories: [input.factoryBrainDir],
+    tools: input.tools,
+    guard: input.guard,
+    wireSchema: SupervisorPlanOutputSchema,
+    schema: SupervisorPlanOutputSchema,
+    validate: input.validate,
+  };
+}

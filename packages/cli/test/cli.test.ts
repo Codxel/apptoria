@@ -1,10 +1,19 @@
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 import type { Task } from "@apptoria/core";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 import { renderStatus } from "../src/status.js";
+import { slugifyProjectId } from "../src/task-command.js";
+
+const EXAMPLE_SCRIPT = fileURLToPath(
+  new URL("../../../examples/fake-run/script.json", import.meta.url),
+);
 
 function capture(env: Record<string, string> = {}) {
   const out: string[] = [];
@@ -12,7 +21,13 @@ function capture(env: Record<string, string> = {}) {
   return {
     out,
     err,
-    io: { out: (l: string) => out.push(l), err: (l: string) => err.push(l), env, homeDir: "/x" },
+    io: {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      env,
+      homeDir: "/x",
+      factoryRoot: "/x",
+    },
   };
 }
 
@@ -50,6 +65,7 @@ describe("renderStatus", () => {
       requestedBy: "operator",
       budgetUsd: 10,
       previews: { mode: "off" },
+      language: "en",
       createdAt: "2026-12-06T00:00:00.000Z",
     };
     const text = renderStatus([
@@ -73,5 +89,228 @@ describe("renderStatus", () => {
         "  T-0002  demo  Second  [budget exhausted]",
       ].join("\n"),
     );
+  });
+});
+
+const TEST_CONFIG = {
+  machines: Object.fromEntries(
+    [
+      "normalizer",
+      "supervisor",
+      "builder",
+      "previewNote",
+      "securityReviewer",
+      "uxReviewer",
+      "uiReviewer",
+      "codeReviewer",
+      "approver",
+      "riskClassifier",
+      "brainWriter",
+    ].map((m) => [
+      m,
+      m === "supervisor"
+        ? { model: "claude-fable-5-2", fallbackModel: "claude-opus-5-5", maxBudgetUsd: 3 }
+        : { model: "claude-opus-5-5", maxBudgetUsd: 1 },
+    ]),
+  ),
+  limits: {
+    taskBudgetUsd: 10,
+    maxConcurrentTasks: 3,
+    maxCiAttempts: 3,
+    maxApprovalRounds: 3,
+    maxTaskDurationMinutes: 300,
+    answerReminderDays: 7,
+    answerBlockDays: 14,
+  },
+};
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
+describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () => {
+  let base: string;
+  let repo: string;
+  let env: Record<string, string>;
+
+  beforeAll(() => {
+    base = mkdtempSync(join(tmpdir(), "apptoria-cli-task-"));
+    repo = join(base, "Demo App");
+    mkdirSync(repo, { recursive: true });
+    git(repo, "init", "-b", "main");
+    git(repo, "config", "user.name", "Test");
+    git(repo, "config", "user.email", "test@example.com");
+    git(repo, "config", "commit.gpgsign", "false");
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ name: "demo-app", private: true, scripts: { test: "node --test" } }),
+    );
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "chore: init");
+    const configPath = join(base, "factory.config.mjs");
+    writeFileSync(configPath, `export default ${JSON.stringify(TEST_CONFIG)};\n`);
+    env = {
+      APPTORIA_HOME: join(base, "home"),
+      APPTORIA_CONFIG: configPath,
+      APPTORIA_AGENT_RUNNER: "fake",
+      APPTORIA_FAKE_SCRIPT: EXAMPLE_SCRIPT,
+    };
+  });
+
+  afterAll(() => {
+    try {
+      rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // Best effort: git object files can be read-only on Windows.
+    }
+  });
+
+  function io(options: { tty?: boolean; input?: string } = {}) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const stdin = new PassThrough();
+    stdin.end(options.input ?? "");
+    const value: Io = {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      env,
+      homeDir: base,
+      factoryRoot: base,
+      stdin,
+      isTTY: options.tty ?? false,
+    };
+    return { out, err, io: value, text: () => out.join("\n") };
+  }
+
+  it("parks at awaiting_answers with --no-input and prints the resume hint", async () => {
+    const c = io({ tty: true });
+    const code = await run(["task", "add a health endpoint", "--repo", repo, "--no-input"], c.io);
+    expect(c.err).toEqual([]);
+    expect(code).toBe(0);
+    expect(c.text()).toContain(
+      "Created T-0001: Add a health endpoint (feature, en, project demo-app",
+    );
+    expect(c.text()).toContain("T-0001 is awaiting_answers: 1 question, round 1");
+    expect(c.text()).toContain("Run: factory resume T-0001");
+  });
+
+  it("resumes on a terminal, takes the suggested answer, and ends at reviewing", async () => {
+    const c = io({ tty: true, input: "\n\n" });
+    const code = await run(["resume", "T-0001"], c.io);
+    expect(c.err).toEqual([]);
+    expect(c.text()).toContain("What should the health check return?");
+    expect(c.text()).toContain("approved automatically");
+    expect(c.text()).toMatch(
+      /T-0001 is reviewing: Verified\. Ready for review \(reviewers arrive in milestone 2\)\. Branch factory\/T-0001-add-a-health-endpoint/,
+    );
+    expect(code).toBe(0);
+    expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
+      "feat(T-0001): add a health endpoint",
+    );
+  });
+
+  it("runs a whole task in one call when the terminal answers", async () => {
+    const c = io({ tty: true, input: "a\nalso fine\n" });
+    const code = await run(
+      ["task", "add a health endpoint", "--repo", repo, "--budget", "2"],
+      c.io,
+    );
+    expect(c.err).toEqual([]);
+    expect(code).toBe(0);
+    expect(c.text()).toContain("T-0002 is reviewing");
+  });
+
+  it("shows cost and branch in status", async () => {
+    const c = io();
+    expect(await run(["status"], c.io)).toBe(0);
+    expect(c.text()).toMatch(
+      /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$10\.00 {2}factory\/T-0001-add-a-health-endpoint/,
+    );
+    expect(c.text()).toContain("$0.05 of $2.00");
+  });
+
+  it("parks without a terminal and cancels with exit code 0", async () => {
+    const parked = io({ tty: false });
+    expect(await run(["task", "add a health endpoint", "--repo", repo], parked.io)).toBe(0);
+    expect(parked.text()).toContain("T-0003 is awaiting_answers");
+    const c = io();
+    expect(await run(["cancel", "T-0003"], c.io)).toBe(0);
+    expect(c.text()).toContain("T-0003 is cancelled: Cancelled by operator");
+    const again = io();
+    expect(await run(["cancel", "T-0003"], again.io)).toBe(1);
+    expect(again.err.join("\n")).toContain("already cancelled");
+  });
+
+  it("rejects --kind brain, a missing --repo, a folder that is not a repo, and bad flags", async () => {
+    const brain = io();
+    expect(await run(["task", "x", "--repo", repo, "--kind", "brain"], brain.io)).toBe(1);
+    expect(brain.err.join("\n")).toContain("brain writer arrives in milestone 5");
+    const missing = io();
+    expect(await run(["task", "x"], missing.io)).toBe(1);
+    expect(missing.err.join("\n")).toContain("Missing --repo");
+    const notRepo = io();
+    expect(await run(["task", "x", "--repo", base], notRepo.io)).toBe(1);
+    expect(notRepo.err.join("\n")).toContain("not a git repository");
+    const unknown = io();
+    expect(await run(["task", "x", "--repo", repo, "--colour"], unknown.io)).toBe(1);
+    const noText = io();
+    expect(await run(["task", "--repo", repo], noText.io)).toBe(1);
+    expect(noText.err.join("\n")).toContain("Missing the task text");
+  });
+
+  it("refuses a project id registered to another folder", async () => {
+    const other = join(base, "other");
+    mkdirSync(other);
+    git(other, "init", "-b", "main");
+    writeFileSync(join(other, "a.txt"), "a");
+    git(other, "add", "-A");
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@e.st", "commit", "-m", "init"], {
+      cwd: other,
+    });
+    const c = io();
+    expect(await run(["task", "x", "--repo", other, "--project", "demo-app"], c.io)).toBe(1);
+    expect(c.err.join("\n")).toContain("already registered");
+  });
+
+  it("retries a blocked task when no instructions are given", async () => {
+    const full = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8"));
+    const broken = join(base, "broken-script.json");
+    writeFileSync(
+      broken,
+      JSON.stringify({ normalizer: full.normalizer, "supervisor:analyze": [] }),
+    );
+    const first = io();
+    first.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+    expect(await run(["task", "retry me", "--repo", repo, "--no-input"], first.io)).toBe(2);
+    const id = /Created (T-\d{4})/.exec(first.text())?.[1] as string;
+    expect(first.text()).toContain(`${id} is blocked`);
+
+    // The resumable fake runner skips the calls already made (two failed attempts), so the
+    // retry script pads them before the real steps.
+    const retry = join(base, "retry-script.json");
+    const analyze = full["supervisor:analyze"];
+    writeFileSync(
+      retry,
+      JSON.stringify({ ...full, "supervisor:analyze": [analyze[0], analyze[0], ...analyze] }),
+    );
+    const again = io();
+    again.io.env = { ...env, APPTORIA_FAKE_SCRIPT: retry };
+    expect(await run(["resume", id, "--no-input"], again.io)).toBe(0);
+    expect(again.text()).toContain(`Retrying ${id}.`);
+    expect(again.text()).toContain(`${id} is awaiting_answers`);
+  });
+
+  it("rejects an unknown or malformed task id on resume", async () => {
+    const c = io();
+    expect(await run(["resume", "T-9999"], c.io)).toBe(1);
+    expect(c.err.join("\n")).toContain("T-9999 not found");
+    const bad = io();
+    expect(await run(["resume", "nope"], bad.io)).toBe(1);
+  });
+
+  it("slugifies folder names into project ids", () => {
+    expect(slugifyProjectId("Demo App")).toBe("demo-app");
+    expect(slugifyProjectId("Café_2")).toBe("cafe_2");
+    expect(slugifyProjectId("***")).toBe("project");
   });
 });

@@ -1,0 +1,151 @@
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { join, relative } from "node:path";
+import type { Project } from "@apptoria/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LocalGitProjectHost } from "../src/git/local-git-project-host.js";
+import { makeRepo, sh, tempBase, writeIn } from "./git-helpers.js";
+
+describe("LocalGitProjectHost", () => {
+  let base: string;
+  let repo: string;
+  let host: LocalGitProjectHost;
+  let project: Project;
+  const branch = "factory/T-0001-health";
+
+  beforeEach(() => {
+    base = tempBase("apptoria-git-");
+    repo = makeRepo(base);
+    host = new LocalGitProjectHost({ worktreesDir: join(base, "home", "worktrees") });
+    project = {
+      tenantId: "local",
+      projectId: "demo",
+      location: repo,
+      createdAt: "2026-12-06T00:00:00.000Z",
+    };
+  });
+
+  afterEach(() => {
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  function commitInWorktree(path: string, rel: string, text: string, message: string): void {
+    writeIn(path, rel, text);
+    sh(path, "add", "-A");
+    sh(path, "-c", "user.name=Builder", "-c", "user.email=b@example.com", "commit", "-m", message);
+  }
+
+  it("inspects the default branch and head", async () => {
+    const info = await host.inspect(project);
+    expect(info.defaultBranch).toBe("main");
+    expect(info.headSha).toBe(sh(repo, "rev-parse", "main"));
+  });
+
+  it("uses the checked out branch when there is no main", async () => {
+    const other = join(base, "trunkrepo");
+    makeRepo(base, "trunkrepo");
+    sh(other, "branch", "-m", "main", "trunk");
+    const info = await host.inspect({ ...project, location: other });
+    expect(info.defaultBranch).toBe("trunk");
+  });
+
+  it("rejects a repo without commits and a folder that is not a repo", async () => {
+    const empty = makeRepo(base, "empty", true);
+    await expect(host.inspect({ ...project, location: empty })).rejects.toThrow(/no commits/);
+    await expect(host.inspect({ ...project, location: join(base, "missing") })).rejects.toThrow(
+      /not a git repository/,
+    );
+  });
+
+  it("rejects a plain folder inside another repo instead of using the outer repo", async () => {
+    const nested = join(repo, "sub");
+    mkdirSync(nested, { recursive: true });
+    await expect(host.inspect({ ...project, location: nested })).rejects.toThrow(
+      /inside the repository/,
+    );
+  });
+
+  it("creates the workspace outside the repo on a new branch from main, idempotently", async () => {
+    const mainSha = sh(repo, "rev-parse", "main");
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    expect(ws.path).toBe(join(base, "home", "worktrees", "local", "demo", "T-0001"));
+    expect(relative(repo, ws.path).startsWith("..")).toBe(true);
+    expect(ws.branch).toBe(branch);
+    expect(ws.baseRef).toBe("main");
+    expect(ws.baseSha).toBe(mainSha);
+    expect(sh(ws.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branch);
+    expect(sh(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+
+    commitInWorktree(ws.path, "src/a.ts", "export const a = 1;\n", "feat(T-0001): a");
+    const again = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    expect(again).toEqual(ws);
+  });
+
+  it("reports head, commits, and changed files; main does not move", async () => {
+    const mainSha = sh(repo, "rev-parse", "main");
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    expect(await host.head(ws)).toEqual({ sha: mainSha, clean: true, dirtyFiles: [] });
+
+    commitInWorktree(ws.path, "src/a.ts", "export const a = 1;\n", "feat(T-0001): a");
+    commitInWorktree(ws.path, "src/b.ts", "export const b = 2;\n", "feat(T-0001): b");
+    writeIn(ws.path, "notes.txt", "dirty\n");
+
+    const head = await host.head(ws);
+    expect(head.clean).toBe(false);
+    expect(head.dirtyFiles).toEqual(["notes.txt"]);
+    expect(head.sha).toBe(sh(ws.path, "rev-parse", "HEAD"));
+
+    const commits = await host.commitsSince(ws, ws.baseSha);
+    expect(commits.map((c) => c.subject)).toEqual(["feat(T-0001): a", "feat(T-0001): b"]);
+    expect(commits[1]?.sha).toBe(head.sha);
+    expect(await host.changedFiles(ws, ws.baseSha)).toEqual(["src/a.ts", "src/b.ts"]);
+
+    expect(await host.branchSha(project, "main")).toBe(mainSha);
+    expect(await host.branchSha(project, branch)).toBe(head.sha);
+    expect(await host.branchSha(project, "nope")).toBeUndefined();
+  });
+
+  it("reads files at base and at head", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    commitInWorktree(ws.path, "README.md", "# Changed\n", "docs(T-0001): readme");
+    expect(await host.readFileAt(project, ws.baseSha, "README.md")).toBe("# Demo\n");
+    expect(await host.readFileAt(project, branch, "README.md")).toBe("# Changed\n");
+    expect(await host.readFileAt(project, "main", "missing.md")).toBeUndefined();
+    expect(await host.readFileAt(project, "main", "")).toBeUndefined();
+    await expect(host.readFileAt(project, "main", "../x")).rejects.toThrow();
+    await expect(host.readFileAt(project, "--output=x", "README.md")).rejects.toThrow();
+  });
+
+  it("removes a workspace, keeping a branch with commits", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    commitInWorktree(ws.path, "src/a.ts", "x\n", "feat(T-0001): a");
+    await host.removeWorkspace(project, ws, { deleteBranchIfEmpty: true });
+    expect(existsSync(ws.path)).toBe(false);
+    expect(await host.branchSha(project, branch)).toBeDefined();
+  });
+
+  it("removes a workspace and deletes its empty branch when asked", async () => {
+    const ws = await host.ensureWorkspace(project, {
+      taskId: "T-0002",
+      branch: "factory/T-0002-x",
+    });
+    await host.removeWorkspace(project, ws, { deleteBranchIfEmpty: true });
+    expect(existsSync(ws.path)).toBe(false);
+    expect(await host.branchSha(project, "factory/T-0002-x")).toBeUndefined();
+    expect(await host.branchSha(project, "main")).toBeDefined();
+  });
+
+  it("recreates a worktree for an existing branch and refuses the default branch", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    commitInWorktree(ws.path, "src/a.ts", "x\n", "feat(T-0001): a");
+    await host.removeWorkspace(project, ws, { deleteBranchIfEmpty: false });
+    const again = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    expect(again.baseSha).toBe(ws.baseSha);
+    expect(existsSync(join(again.path, "src", "a.ts"))).toBe(true);
+    await expect(
+      host.ensureWorkspace(project, { taskId: "T-0003", branch: "main" }),
+    ).rejects.toThrow(/default branch/);
+    await expect(
+      host.ensureWorkspace(project, { taskId: "../escape", branch: "factory/x" }),
+    ).rejects.toThrow(/Invalid task id/);
+  });
+});

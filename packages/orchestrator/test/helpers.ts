@@ -1,0 +1,452 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+  type AgentRunRequest,
+  type AnalysisPoint,
+  defineFactoryConfig,
+  type FactoryConfig,
+  type InternalQuestion,
+  type InternalQuestionnaire,
+  loadRuntimeEnv,
+  type Notifier,
+  type PlanReply,
+  type Project,
+  type QuestionnaireReply,
+  type RequesterChannel,
+  type RunLog,
+  type RuntimeEnv,
+  type SupervisorAnalyzeOutput,
+  type SupervisorPlanOutput,
+  type Task,
+} from "@apptoria/core";
+import {
+  FakeAgentRunner,
+  type FakeHandler,
+  type FakeHandlers,
+  FileBrainReader,
+  FsRunLog,
+  LocalCommandRunner,
+  LocalGitProjectHost,
+  SqliteProjectRegistry,
+  SqliteTaskStore,
+} from "../../adapters/src/index.js";
+import { createOrchestrator, type Orchestrator } from "../src/index.js";
+
+export const OPUS = "claude-opus-5-5";
+export const FABLE = "claude-fable-5-2";
+const SONNET = "claude-sonnet-5-5";
+const HAIKU = "claude-haiku-5-5";
+
+export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): FactoryConfig {
+  return defineFactoryConfig({
+    machines: {
+      normalizer: { model: HAIKU, effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
+      supervisor: { model: FABLE, fallbackModel: OPUS, effort: "high", maxBudgetUsd: 3 },
+      builder: { model: OPUS, effort: "xhigh", maxBudgetUsd: 5 },
+      previewNote: { model: SONNET, maxBudgetUsd: 0.25 },
+      securityReviewer: { model: OPUS, maxBudgetUsd: 1 },
+      uxReviewer: { model: SONNET, maxBudgetUsd: 0.5 },
+      uiReviewer: { model: OPUS, maxBudgetUsd: 1 },
+      codeReviewer: { model: SONNET, maxBudgetUsd: 0.5 },
+      approver: { model: OPUS, maxBudgetUsd: 0.5 },
+      riskClassifier: { model: OPUS, maxBudgetUsd: 0.25 },
+      brainWriter: { model: SONNET, maxBudgetUsd: 0.5 },
+    },
+    limits: {
+      taskBudgetUsd: 10,
+      maxConcurrentTasks: 3,
+      maxCiAttempts: 3,
+      maxApprovalRounds: 3,
+      maxTaskDurationMinutes: 300,
+      answerReminderDays: 7,
+      answerBlockDays: 14,
+      ...overrides,
+    },
+  });
+}
+
+export function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
+export function writeIn(root: string, rel: string, text: string): void {
+  const abs = join(root, ...rel.split("/"));
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, text);
+}
+
+/** Best-effort removal of a temp folder (git object files can be read-only on Windows). */
+export function removeTemp(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    // A temp folder left behind is harmless.
+  }
+}
+
+export function tempDir(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+export const PACKAGE_JSON = `${JSON.stringify(
+  {
+    name: "demo-product",
+    private: true,
+    type: "module",
+    scripts: { lint: "node scripts/lint.mjs", test: "node --test" },
+  },
+  null,
+  2,
+)}\n`;
+
+/** A product repo on `main` with one commit, node-only scripts, and no dependencies. */
+export function makeProductRepo(base: string, files: Record<string, string> = {}): string {
+  const repo = join(base, "product");
+  mkdirSync(repo, { recursive: true });
+  git(repo, "init", "-b", "main");
+  git(repo, "config", "user.name", "Test");
+  git(repo, "config", "user.email", "test@example.com");
+  git(repo, "config", "commit.gpgsign", "false");
+  const all: Record<string, string> = {
+    "README.md": "# Demo product\n",
+    "package.json": PACKAGE_JSON,
+    "scripts/lint.mjs": 'console.log("lint ok");\n',
+    ...files,
+  };
+  for (const [rel, text] of Object.entries(all)) writeIn(repo, rel, text);
+  git(repo, "add", "-A");
+  git(repo, "commit", "-m", "chore: init");
+  return repo;
+}
+
+/** A small factory brain folder (the factory layer). */
+export function makeFactoryBrain(base: string): string {
+  const dir = join(base, "factory-brain");
+  writeIn(dir, "conventions.md", "# Conventions\n\n- Strict TypeScript, tests first.\n");
+  writeIn(dir, "security.md", "# Security\n\n- Passwords are hashed.\n");
+  writeIn(
+    dir,
+    "decisions/0003-auth.md",
+    "# 0003. Session based login\n\n- Status: accepted\n- Tags: auth\n\n## Decision\n\nUse server sessions.\n",
+  );
+  return dir;
+}
+
+type QuestionnaireStep = QuestionnaireReply | ((q: InternalQuestionnaire) => QuestionnaireReply);
+type PlanStep = PlanReply;
+
+/** A `RequesterChannel` that replays scripted replies and defers when the script runs out. */
+export class ScriptedChannel implements RequesterChannel {
+  readonly questionnaires: InternalQuestionnaire[] = [];
+  readonly plans: { planInternalMd: string; reasons: string[] }[] = [];
+  constructor(
+    public questionnaireReplies: QuestionnaireStep[] = [],
+    public planReplies: PlanStep[] = [],
+  ) {}
+
+  async askQuestionnaire(input: { task: Task; questionnaire: InternalQuestionnaire }) {
+    this.questionnaires.push(input.questionnaire);
+    const next = this.questionnaireReplies.shift();
+    if (!next) return { kind: "deferred" as const };
+    return typeof next === "function" ? next(input.questionnaire) : next;
+  }
+
+  async reviewPlan(input: {
+    task: Task;
+    planInternalMd: string;
+    approval: { required: boolean; reasons: string[] };
+  }) {
+    this.plans.push({ planInternalMd: input.planInternalMd, reasons: input.approval.reasons });
+    return this.planReplies.shift() ?? { kind: "deferred" as const };
+  }
+}
+
+export class RecordingNotifier implements Notifier {
+  readonly notices: { taskId: string; level: string; message: string }[] = [];
+  async notify(n: { taskId: string; level: "info" | "warn" | "blocked"; message: string }) {
+    this.notices.push(n);
+  }
+}
+
+export type Harness = {
+  base: string;
+  home: string;
+  repo: string;
+  env: RuntimeEnv;
+  config: FactoryConfig;
+  store: SqliteTaskStore;
+  projects: SqliteProjectRegistry;
+  runLog: FsRunLog;
+  host: LocalGitProjectHost;
+  runner: FakeAgentRunner;
+  channel: ScriptedChannel;
+  notifier: RecordingNotifier;
+  orchestrator: Orchestrator;
+  project: Project;
+  /** A fresh orchestrator over the same database, run folder, and repo (a new process). */
+  reopen(options?: {
+    handlers?: FakeHandlers;
+    channel?: ScriptedChannel;
+    wrapRunLog?: (runLog: RunLog) => RunLog;
+  }): Harness;
+  close(): Promise<void>;
+  /** Closes the databases and removes the temp folder. */
+  dispose(): Promise<void>;
+};
+
+export async function makeHarness(options: {
+  handlers: FakeHandlers;
+  channel?: ScriptedChannel;
+  repoFiles?: Record<string, string>;
+  config?: FactoryConfig;
+  defaultCostUsd?: number;
+  wrapRunLog?: (runLog: RunLog) => RunLog;
+}): Promise<Harness> {
+  const base = tempDir("apptoria-orch-");
+  const home = join(base, "home");
+  mkdirSync(home, { recursive: true });
+  const repo = makeProductRepo(base, options.repoFiles);
+  const factoryBrainDir = makeFactoryBrain(base);
+  const env = loadRuntimeEnv(
+    { APPTORIA_HOME: home, APPTORIA_BRAIN_DIR: factoryBrainDir },
+    home,
+    base,
+  );
+  const config = options.config ?? testConfig();
+
+  const build = (
+    handlers: FakeHandlers,
+    channel: ScriptedChannel,
+    wrapRunLog?: (runLog: RunLog) => RunLog,
+  ): Harness => {
+    const store = new SqliteTaskStore({ path: env.dbPath });
+    const projects = new SqliteProjectRegistry({ path: env.dbPath });
+    const runLog = new FsRunLog({ runsDir: env.runsDir });
+    const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
+    const runner = new FakeAgentRunner({
+      handlers,
+      ...(options.defaultCostUsd !== undefined ? { defaultCostUsd: options.defaultCostUsd } : {}),
+    });
+    const notifier = new RecordingNotifier();
+    const orchestrator = createOrchestrator({
+      store,
+      projects,
+      host,
+      runLog: wrapRunLog ? wrapRunLog(runLog) : runLog,
+      brain: new FileBrainReader(),
+      agents: runner,
+      commands: new LocalCommandRunner(),
+      channel,
+      notifier,
+      config,
+      env,
+    });
+    const project: Project = {
+      tenantId: env.tenantId,
+      projectId: "demo",
+      location: repo,
+      createdAt: "",
+    };
+    const harness: Harness = {
+      base,
+      home,
+      repo,
+      env,
+      config,
+      store,
+      projects,
+      runLog,
+      host,
+      runner,
+      channel,
+      notifier,
+      orchestrator,
+      project,
+      reopen: (o = {}) =>
+        build(o.handlers ?? handlers, o.channel ?? new ScriptedChannel(), o.wrapRunLog),
+      close: async () => {
+        await store.close();
+        await projects.close();
+      },
+      dispose: async () => {
+        await harness.close();
+        removeTemp(base);
+      },
+    };
+    return harness;
+  };
+  const harness = build(
+    options.handlers,
+    options.channel ?? new ScriptedChannel(),
+    options.wrapRunLog,
+  );
+  harness.project = await harness.projects.upsert({
+    tenantId: env.tenantId,
+    projectId: "demo",
+    location: repo,
+  });
+  return harness;
+}
+
+/** Creates the task and drives it. */
+export async function startTask(h: Harness, text: string, extra: { budgetUsd?: number } = {}) {
+  const created = await h.orchestrator.createTask({ text, project: h.project, ...extra });
+  const record = await h.orchestrator.run(created.task.tenantId, created.task.id);
+  return { id: created.task.id, record };
+}
+
+export async function stateSequence(h: Harness, taskId: string): Promise<string[]> {
+  return (await h.store.events(h.env.tenantId, taskId)).map((e) => e.to);
+}
+
+export function ref(h: Harness, taskId: string) {
+  return { tenantId: h.env.tenantId, taskId };
+}
+
+// Script building blocks.
+
+export const normalized = (title = "Add a greeting helper", language: "es" | "en" = "en") => ({
+  structuredOutput: { title, kind: "feature", description: title, language },
+});
+
+export function point(id: string, overrides: Partial<AnalysisPoint> = {}): AnalysisPoint {
+  return {
+    id,
+    topic: "behavior",
+    statement: `Statement ${id}`,
+    resolution: `Resolution ${id}`,
+    source: { kind: "standard", name: "server-side validation" },
+    impact: "low",
+    areas: ["other"],
+    ...overrides,
+  };
+}
+
+export function question(
+  id: string,
+  pointIds: string[],
+  overrides: Partial<InternalQuestion> = {},
+) {
+  const q: InternalQuestion = {
+    id,
+    topic: "behavior",
+    question: "Which greeting should be shown?",
+    why_it_matters: "It changes what the user sees.",
+    type: "single",
+    options: [
+      { id: "a", text: "Hello" },
+      { id: "b", text: "Welcome" },
+    ],
+    suggestion: ["a"],
+    free_text: { label: "Other answer or details" },
+    if_unanswered: "We will use Hello.",
+    internal_reason: "Nothing in the request or the project says which greeting to use.",
+    point_ids: pointIds,
+    impact: "medium",
+    ...overrides,
+  };
+  return q;
+}
+
+export function analysis(
+  points: AnalysisPoint[],
+  questions: InternalQuestion[] = [],
+  extra: Partial<SupervisorAnalyzeOutput> = {},
+): SupervisorAnalyzeOutput {
+  return { summary: "Add a small helper.", points, questions, proposeClosing: false, ...extra };
+}
+
+export function spec(
+  increments = 1,
+  extra: Partial<SupervisorPlanOutput> = {},
+): SupervisorPlanOutput {
+  const ids = Array.from({ length: increments }, (_, i) => i + 1);
+  return {
+    goal: "Provide a greeting helper.",
+    stack: { name: "Node.js", reason: "The project already uses Node.js." },
+    scope: ["A greeting helper with tests"],
+    outOfScope: ["Translations"],
+    acceptanceCriteria: ids.map((n) => ({
+      id: `AC${n}`,
+      text: `Criterion ${n} holds`,
+      checkedBy: "test" as const,
+      pointIds: ["P1"],
+    })),
+    increments: ids.map((n) => ({
+      id: `I${n}`,
+      title: `Increment ${n}`,
+      criteria: [`AC${n}`],
+      usable: true,
+      description: `Build part ${n}`,
+    })),
+    affectedFiles: ["src/greet.mjs"],
+    sensitiveAreas: [],
+    contradictsBrain: [],
+    language: "en",
+    ...extra,
+  };
+}
+
+export const builderOutput = {
+  status: "completed",
+  summary: "Implemented the increment with tests.",
+  testsAdded: ["test/greet.test.mjs"],
+  criteriaCovered: [],
+  scopeQuestions: [],
+};
+
+export function commitAll(req: AgentRunRequest, message: string): void {
+  const env = { ...process.env, ...req.env };
+  execFileSync("git", ["add", "-A"], { cwd: req.cwd, env });
+  execFileSync("git", ["commit", "-m", message], { cwd: req.cwd, env });
+}
+
+/** A builder handler that writes files, commits them, and reports. */
+export function buildStep(
+  files: Record<string, string>,
+  options: { commit?: string | false; output?: unknown; costUsd?: number } = {},
+): FakeHandler {
+  return async (req) => {
+    for (const [rel, text] of Object.entries(files)) writeIn(req.cwd, rel, text);
+    if (options.commit !== false) {
+      commitAll(req, options.commit ?? `feat(${req.taskId}): build increment`);
+    }
+    return {
+      structuredOutput: options.output ?? builderOutput,
+      ...(options.costUsd !== undefined ? { costUsd: options.costUsd } : {}),
+    };
+  };
+}
+
+export const passingFiles = (n: number) => ({
+  [`src/part${n}.mjs`]: `export const part${n} = () => ${n};\n`,
+  [`test/part${n}.test.mjs`]: `import test from "node:test";\nimport assert from "node:assert";\nimport { part${n} } from "../src/part${n}.mjs";\ntest("part ${n}", () => assert.strictEqual(part${n}(), ${n}));\n`,
+});
+
+export const failingFiles = (n: number) => ({
+  [`test/broken${n}.test.mjs`]: `import test from "node:test";\nimport assert from "node:assert";\ntest("broken ${n}", () => assert.strictEqual(1, 2));\n`,
+});
+
+export const fixFile = (n: number) => ({
+  [`test/broken${n}.test.mjs`]: `import test from "node:test";\nimport assert from "node:assert";\ntest("fixed ${n}", () => assert.strictEqual(2, 2));\n`,
+});
+
+/** Handlers for a plain one-increment run with no questions and no approval. */
+export function simpleHandlers(builder: FakeHandler | FakeHandler[]): FakeHandlers {
+  return {
+    normalizer: () => normalized(),
+    "supervisor:analyze": () => ({
+      structuredOutput: analysis([
+        point("P1", { source: { kind: "user", quote: "greeting helper" } }),
+      ]),
+    }),
+    "supervisor:plan": () => ({ structuredOutput: spec(1) }),
+    builder,
+  };
+}
+
+export async function readJson(h: Harness, taskId: string, path: string): Promise<unknown> {
+  return h.runLog.readJson(ref(h, taskId), path);
+}

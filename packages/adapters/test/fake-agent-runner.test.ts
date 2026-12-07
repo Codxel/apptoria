@@ -1,0 +1,184 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentRunRequest, ToolGuard } from "@apptoria/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeAgentRunner, fakeToolCalls } from "../src/fake/fake-agent-runner.js";
+import { makeRepo, sh, tempBase } from "./git-helpers.js";
+
+function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
+  return {
+    machine: "normalizer",
+    tenantId: "local",
+    projectId: "demo",
+    taskId: "T-0001",
+    model: "claude-haiku-4-5",
+    maxBudgetUsd: 1,
+    systemPrompt: { kind: "custom", text: "x" },
+    prompt: "p",
+    cwd: ".",
+    tools: [],
+    guard: () => ({ decision: "allow" }),
+    outputSchema: { type: "object" },
+    ...overrides,
+  };
+}
+
+describe("FakeAgentRunner", () => {
+  it("fills defaults and records requests", async () => {
+    const runner = new FakeAgentRunner({
+      handlers: { normalizer: () => ({ structuredOutput: { ok: true } }) },
+    });
+    const req = request();
+    const result = await runner.run(req);
+    expect(result).toEqual({
+      outcome: "success",
+      structuredOutput: { ok: true },
+      costUsd: 0.01,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+      requestedModel: "claude-haiku-4-5",
+      modelsUsed: ["claude-haiku-4-5"],
+      durationMs: 1,
+      numTurns: 1,
+      deniedToolCalls: [],
+      errors: [],
+    });
+    expect(runner.requests).toEqual([req]);
+  });
+
+  it("selects machine:mode before machine and consumes arrays in order", async () => {
+    const runner = new FakeAgentRunner({
+      defaultCostUsd: 0.5,
+      handlers: {
+        supervisor: () => ({ text: "generic" }),
+        "supervisor:analyze": [
+          (_r, i) => ({ structuredOutput: { round: 1, i } }),
+          (_r, i) => ({ structuredOutput: { round: 2, i }, outcome: "refusal", costUsd: 2 }),
+        ],
+      },
+    });
+    const a = await runner.run(request({ machine: "supervisor", mode: "analyze" }));
+    const b = await runner.run(request({ machine: "supervisor", mode: "analyze" }));
+    const c = await runner.run(request({ machine: "supervisor", mode: "plan" }));
+    expect(a.structuredOutput).toEqual({ round: 1, i: 0 });
+    expect(a.costUsd).toBe(0.5);
+    expect(b).toMatchObject({
+      structuredOutput: { round: 2, i: 1 },
+      outcome: "refusal",
+      costUsd: 2,
+    });
+    expect(c.text).toBe("generic");
+    await expect(runner.run(request({ machine: "supervisor", mode: "analyze" }))).rejects.toThrow(
+      /call 3 was not scripted/,
+    );
+  });
+
+  it("throws on a missing handler", async () => {
+    const runner = new FakeAgentRunner({ handlers: {} });
+    await expect(runner.run(request({ machine: "builder" }))).rejects.toThrow(/no handler/);
+  });
+
+  it("runs simulated tool calls through the guard and records denials", async () => {
+    const guard: ToolGuard = (call) => {
+      const input = call.input as { command?: string };
+      if (input.command === "git push") {
+        return { decision: "deny", ruleId: "B1", reason: "no push" };
+      }
+      if (input.command === "boom") throw new Error("evaluator crashed");
+      return { decision: "allow" };
+    };
+    const runner = new FakeAgentRunner({
+      handlers: {
+        builder: async (req) => {
+          const { allowed, denied } = await fakeToolCalls(req, [
+            { tool: "Bash", input: { command: "git push" } },
+            { tool: "Bash", input: { command: "npm test" } },
+            { tool: "Bash", input: { command: "boom" } },
+          ]);
+          return { text: `${allowed.length}/${denied.length}` };
+        },
+      },
+    });
+    const result = await runner.run(request({ machine: "builder", guard }));
+    expect(result.text).toBe("1/2");
+    expect(result.deniedToolCalls).toEqual([
+      { tool: "Bash", ruleId: "B1", reason: "no push" },
+      { tool: "Bash", ruleId: "guard_error", reason: "evaluator crashed" },
+    ]);
+  });
+});
+
+describe("FakeAgentRunner.fromScriptFile", () => {
+  let base: string;
+  let repo: string;
+
+  beforeEach(() => {
+    base = tempBase("apptoria-fake-");
+    repo = makeRepo(base);
+  });
+
+  afterEach(() => {
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  const identity = {
+    GIT_AUTHOR_NAME: "Builder Bot",
+    GIT_AUTHOR_EMAIL: "builder@example.com",
+    GIT_COMMITTER_NAME: "Builder Bot",
+    GIT_COMMITTER_EMAIL: "builder@example.com",
+  };
+
+  it("replays outputs and builder commits", async () => {
+    const scriptPath = join(base, "script.json");
+    writeFileSync(
+      scriptPath,
+      JSON.stringify({
+        normalizer: [{ title: "x" }],
+        "supervisor:analyze": [{ round: 1 }, { round: 2 }],
+        "supervisor:plan": [{ spec: true }],
+        builder: [
+          {
+            files: { "src/a.ts": "export const a = 1;\n" },
+            commit: "feat(T-0001): a",
+            output: { summary: "a" },
+          },
+          { files: { "notes.txt": "no commit\n" } },
+        ],
+      }),
+    );
+    const runner = FakeAgentRunner.fromScriptFile(scriptPath);
+    expect((await runner.run(request())).structuredOutput).toEqual({ title: "x" });
+    const analyze = request({ machine: "supervisor", mode: "analyze" });
+    expect((await runner.run(analyze)).structuredOutput).toEqual({ round: 1 });
+    expect((await runner.run(analyze)).structuredOutput).toEqual({ round: 2 });
+    expect(
+      (await runner.run(request({ machine: "supervisor", mode: "plan" }))).structuredOutput,
+    ).toEqual({ spec: true });
+
+    const build = request({ machine: "builder", cwd: repo, env: identity });
+    const first = await runner.run(build);
+    expect(first.structuredOutput).toEqual({ summary: "a" });
+    expect(readFileSync(join(repo, "src", "a.ts"), "utf8")).toBe("export const a = 1;\n");
+    expect(sh(repo, "log", "-1", "--format=%s|%an|%ae")).toBe(
+      "feat(T-0001): a|Builder Bot|builder@example.com",
+    );
+    const second = await runner.run(build);
+    expect(second.structuredOutput).toBeUndefined();
+    expect(existsSync(join(repo, "notes.txt"))).toBe(true);
+    expect(sh(repo, "rev-list", "--count", "HEAD")).toBe("2");
+  });
+
+  it("refuses builder paths that escape the workspace", async () => {
+    const runner = FakeAgentRunner.fromScript({ builder: [{ files: { "../evil.txt": "x" } }] });
+    await expect(
+      runner.run(request({ machine: "builder", cwd: repo, env: identity })),
+    ).rejects.toThrow(/escapes/);
+    expect(existsSync(join(base, "evil.txt"))).toBe(false);
+  });
+
+  it("rejects unknown keys and malformed scripts", () => {
+    expect(() => FakeAgentRunner.fromScript({ reviewer: [] })).toThrow(/Unknown key/);
+    expect(() => FakeAgentRunner.fromScript({ builder: [{ file: {} }] })).toThrow(/unknown key/);
+    expect(() => FakeAgentRunner.fromScript([])).toThrow(/JSON object/);
+    expect(() => FakeAgentRunner.fromScriptFile(join(base, "missing.json"))).toThrow(/Cannot read/);
+  });
+});

@@ -12,7 +12,7 @@ apptoria/
   docs/                     This documentation
   packages/
     core/                   Types (Task, Review, Verdict, Risk), zod schemas, config
-    machines/               One folder per machine: prompt.md, schema.ts, run.ts
+    machines/               One folder per machine: prompt.ts (TypeScript, so no assets to copy), schema.ts
     orchestrator/           State machine, limits, budget, logging
     hooks/                  Agent SDK security hooks
     brain-mcp/              MCP server with brain_search and brain_read
@@ -34,7 +34,7 @@ Every milestone closes with a mandatory review: does what we built force a redes
 - TypeScript monorepo with pnpm, lint, types, and tests (Vitest).
 - `packages/core`: types and schemas for `Task`, `Spec`, `Review`, `Verdict`, `Risk`.
 - `factory.config.ts` with the models from the architecture table, including Fable 5.2 for the Supervisor with a refusal fallback to Opus 5.5.
-- Claude Console API key with a spend limit, stored in the local environment or keychain.
+- Claude Console API key with a spend limit, stored in the local environment or in the git-ignored `.env` file of the factory folder (decision 0017).
 - `TaskQueue` and `TaskStore` interfaces with the SQLite adapter; configuration only through environment variables.
 - Branch protection on the factory repo's `main`.
 

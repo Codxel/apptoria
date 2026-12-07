@@ -21,22 +21,46 @@ Roadmap:
 
 ## Status
 
-Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. See the [build plan](docs/build-plan.md).
+Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). See the [build plan](docs/build-plan.md).
 
 ## Getting started
 
-Requirements: Node 22.13 or later and pnpm 10 (`corepack enable`).
+Requirements: Node 22.13 or later and pnpm 10. Corepack ships with Node and runs the pinned pnpm without installing it globally: write `corepack pnpm` wherever this README says `pnpm` (for example `corepack pnpm build`). `corepack enable` adds a global `pnpm` command instead; it is optional.
 
 ```sh
 pnpm install
 pnpm build
-pnpm factory status        # task board (creates ~/.apptoria/factory.db on first run)
+pnpm factory status        # task board (creates .apptoria/factory.db on first run)
 pnpm factory config        # models, budgets, and limits in use
 ```
 
-To have `factory` on your path, run `pnpm link --global` inside `packages/cli`.
+Everything the factory and pnpm write stays inside this folder, in git-ignored folders (`.apptoria/`, `.pnpm-store/`, `.pnpm-cache/`, `.pnpm-state/`, `.tmp/`); see decision 0015. Run pnpm from this folder.
 
-Configuration comes only from environment variables; see [.env.example](.env.example). The Claude Console API key goes in `ANTHROPIC_API_KEY` in your shell or keychain, never in a file in this repo. Create it with a monthly spend limit.
+To have `factory` on your path, run `pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
+
+Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit.
+
+### Running a task
+
+A task goes through analysis (with questions when something is ambiguous), a plan (with your approval when the rules require it), the builder in a worktree on its own branch, and verification. In milestone 1 it stops at `reviewing` with the branch name; nothing is merged and the product's `main` never moves.
+
+1. Dry run first, with the fake runner: no API key, no network, no cost. [examples/fake-run](examples/fake-run/README.md) has a script and the commands to create a tiny demo repo (they work in PowerShell too):
+
+   ```sh
+   APPTORIA_HOME=/tmp/apptoria-dry APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json \
+     pnpm factory task "add a health endpoint" --repo ../demo-app
+   pnpm factory status
+   ```
+
+2. Then the real runner (the default, `APPTORIA_AGENT_RUNNER=claude`):
+
+   ```sh
+   pnpm factory task "add a health endpoint that returns status ok" --repo ../demo-app --budget 3
+   ```
+
+   `ANTHROPIC_API_KEY` comes from your shell or from `.env` in this folder. The factory never logs or copies the key, agents cannot read `.env`, and every `ANTHROPIC_*` variable is removed before the product's lint, types, and test commands run.
+
+Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `factory resume T-NNNN` continues it later. A blocked task needs `factory resume T-NNNN --instructions "<what to do>"`; `factory cancel T-NNNN` removes its worktree. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
 
 ### Development
 
@@ -49,8 +73,11 @@ docker build -t apptoria-orchestrator . && docker run --rm apptoria-orchestrator
 
 | Package | Contents |
 |---|---|
-| `packages/core` | Types and zod schemas (`Task`, `Spec`, `Review`, `Verdict`, `Risk`), factory config schema, runtime environment, and the `TaskStore` and `TaskQueue` ports |
-| `packages/adapters` | Port implementations. Phase 1: SQLite (`node:sqlite`, no native build) |
+| `packages/core` | Types and zod schemas (`Task`, `Spec`, analysis, questionnaire, audit), factory config schema, runtime environment, the leak filter, and the ports |
+| `packages/hooks` | Tool-call policies for agents (deny by default) |
+| `packages/machines` | Prompts, output schemas, and validation per machine, plus `runMachine` |
+| `packages/orchestrator` | The task state machine over the ports: handlers, budget, approval rules, verification, renderers |
+| `packages/adapters` | Port implementations. Phase 1: SQLite (`node:sqlite`, no native build), local git, files, terminal, Claude Agent SDK, fake runner |
 | `packages/cli` | The `factory` command |
 
 ## Language
