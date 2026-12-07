@@ -118,6 +118,7 @@ export {
   tokenGitEnv,
 } from "./git/git-remote-publisher.js";
 export {
+  defaultBranchOf,
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
 } from "./git/local-git-project-host.js";

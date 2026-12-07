@@ -169,6 +169,26 @@ function splitZ(text: string): string[] {
 }
 
 /**
+ * The default branch of the repository at `cwd`: `main` when it exists, else the branch of the
+ * main worktree. The one rule the host and `factory gate` share.
+ */
+export async function defaultBranchOf(cwd: string, noHooksDir?: string): Promise<string> {
+  const opts = noHooksDir !== undefined ? { noHooksDir } : {};
+  const main = await git(["show-ref", "--verify", "--quiet", "refs/heads/main"], {
+    cwd,
+    allowFailure: true,
+    ...opts,
+  });
+  if (main.exitCode === 0) return "main";
+  const list = parseWorktreeList(
+    await gitOut(["worktree", "list", "--porcelain"], { cwd, ...opts }),
+  );
+  const branch = list[0]?.branch;
+  if (!branch) throw new Error(`Cannot determine the default branch of ${cwd}`);
+  return branch;
+}
+
+/**
  * `ProjectHost` on local git repositories (phase 1). Task worktrees live in
  * `<worktreesDir>/<tenantId>/<projectId>/<taskId>`. Every call is `execFile("git", ...)`; the
  * default branch is never checked out, committed to, or moved.
@@ -211,15 +231,7 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   private async defaultBranch(cwd: string): Promise<string> {
-    const main = await this.git(["show-ref", "--verify", "--quiet", "refs/heads/main"], {
-      cwd,
-      allowFailure: true,
-    });
-    if (main.exitCode === 0) return "main";
-    const list = parseWorktreeList(await this.gitOut(["worktree", "list", "--porcelain"], { cwd }));
-    const branch = list[0]?.branch;
-    if (!branch) throw new Error(`Cannot determine the default branch of ${cwd}`);
-    return branch;
+    return defaultBranchOf(cwd, this.hooksOff());
   }
 
   async inspect(project: Project): Promise<{ defaultBranch: string; headSha: string }> {

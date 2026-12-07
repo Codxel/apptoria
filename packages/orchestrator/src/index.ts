@@ -19,7 +19,7 @@ export {
   toSpendEntry,
   writeCost,
 } from "./budget.js";
-export { NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
+export { mergeGateNote, NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
 export { type DriveOptions, HANDLERS, TaskLockedError } from "./driver.js";
 export {
   approvedNote,
@@ -95,6 +95,12 @@ export {
 } from "./review/summary.js";
 export { detectUi, isUiPath, UI_EXTENSIONS } from "./review/ui-detect.js";
 export { type ProductRisk, readProductRisk, riskSettings } from "./risk/assess.js";
+export {
+  evaluateMergeGate,
+  type MergeGateAnswer,
+  type MergeGateQueryDeps,
+  taskIdOfBranch,
+} from "./risk/gate-query.js";
 export {
   initialRunState,
   RUN_STATE_PATH,

@@ -17,7 +17,7 @@ import {
   type TaskState,
   type TaskStore,
 } from "@apptoria/core";
-import { inTransaction, openDatabase, schemaVersionOf } from "./open.js";
+import { inTransaction, openDatabase, openReadOnly, schemaVersionOf } from "./open.js";
 
 type TaskRow = {
   payload: string;
@@ -78,6 +78,11 @@ export type SqliteOptions = {
   path: string;
   /** Clock, injectable for tests. */
   now?: () => Date;
+  /**
+   * Open an existing database read-only, with no migration (`factory gate`, milestone 4 design
+   * 8.4). Throws when the file does not exist. Only `SqliteTaskStore` reads it.
+   */
+  readOnly?: boolean;
 };
 
 /** `TaskStore` and `TaskQueue` on a local SQLite file (phase 1). */
@@ -86,7 +91,7 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
   private readonly now: () => Date;
 
   constructor(options: SqliteOptions) {
-    this.db = openDatabase(options.path);
+    this.db = options.readOnly ? openReadOnly(options.path) : openDatabase(options.path);
     this.now = options.now ?? (() => new Date());
   }
 

@@ -30,7 +30,9 @@ import { costCommand, spentToday, todayLine } from "./cost-command.js";
 import { approveCommand, rejectCommand } from "./decision-command.js";
 import { doctorCommand } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
+import { gateCommand } from "./gate-command.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
+import { hooksCommand } from "./hooks-command.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { planCommand } from "./plan-command.js";
@@ -143,6 +145,11 @@ Commands:
   runner logs                   Show the runner log (--task T-NNNN, --notices, --lines <n>, --follow)
   runner restart                Stop, then start the runner (after updating the factory)
   runner autostart --print      Print how to start the runner at logon; installs nothing
+  hooks status [<project>]      Show the merge hooks of each product repo (they refuse a hand
+                                merge of a factory branch that has no passing risk gate)
+  hooks install [<project> | --all]   Install or update them (--print: write nothing, show the
+                                scripts and the line for a product's own hook manager)
+  hooks remove [<project> | --all]    Remove them (only the factory's own files)
   config                        Show the provider and model per machine, budgets, and limits
   doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
@@ -154,7 +161,7 @@ Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, p
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
-running. runner stop: 1 still running after the wait. Other commands: 0 success.
+running. runner stop: 1 still running after the wait. hooks install: 2 a product could not be protected. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
 Environment:
@@ -367,6 +374,11 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return projectsCommand(rest, io);
     case "worker":
       return workerCommand(rest, io);
+    case "hooks":
+      return hooksCommand(rest, io);
+    case "gate":
+      // Internal: called by the merge hooks, not listed in the help.
+      return gateCommand(rest, io);
     case "config": {
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const config = await loadFactoryConfig(env.configPath);
