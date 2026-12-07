@@ -58,6 +58,18 @@ export const BackupManifestSchema = z.strictObject({
     /** SHA-256 of the `runs/` lines of `files.jsonl`, in order. */
     sha256: z.string(),
   }),
+  /**
+   * `learned/`: factory-scope entries the factory learned (milestone 5 design 7.6). Absent in
+   * older backups and when the folder does not exist.
+   */
+  learned: z
+    .strictObject({
+      files: z.number().int().min(0),
+      bytes: z.number().int().min(0),
+      /** SHA-256 of the `learned/` lines of `files.jsonl`, in order. */
+      sha256: z.string(),
+    })
+    .optional(),
   projects: z.array(BackupProjectSchema),
   /** Tasks with a live lease: their run folders were copied as they were at that moment. */
   liveTasks: z.array(z.string()),

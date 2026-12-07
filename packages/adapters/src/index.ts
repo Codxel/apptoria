@@ -60,6 +60,7 @@ export {
 export { FallthroughRunner, type ScriptedSteps } from "./fake/fallthrough-runner.js";
 export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";
 export { CompositeNotifier, FileNotifier } from "./fs/file-notifier.js";
+export { FsLearnedBrain } from "./fs/fs-learned-brain.js";
 export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
 export {
   follow,
@@ -79,6 +80,7 @@ export {
   type PidLock,
   parseLockHolder,
 } from "./fs/pid-lock.js";
+export { FsProjectLocks, type FsProjectLocksOptions } from "./fs/project-locks.js";
 export {
   GATE_HOOK_NAMES,
   GATE_HOOK_VERSION,
@@ -166,7 +168,10 @@ export {
   VIEWPORTS,
 } from "./screenshots/playwright-capturer.js";
 export { integrityCheck, NewerSchemaError, snapshotTo } from "./sqlite/open.js";
+export { SqliteBrainEntryIndex } from "./sqlite/sqlite-brain-entry-index.js";
 export { type SpendRow, SqliteCostLedger } from "./sqlite/sqlite-cost-ledger.js";
+export { SqliteFailureStore } from "./sqlite/sqlite-failure-store.js";
+export { SqliteIntakeLedger } from "./sqlite/sqlite-intake-ledger.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";

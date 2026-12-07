@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { mkdir, realpath, rm } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type {
   MergeGateStatus,
@@ -434,7 +434,11 @@ export class LocalGitProjectHost implements ProjectHost {
   async removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
+    options: {
+      deleteBranchIfEmpty: boolean;
+      deleteBranchIfMerged?: boolean;
+      deleteBranch?: boolean;
+    },
   ): Promise<void> {
     const cwd = project.location;
     const entry = existsSync(ws.path) ? await this.findWorktree(cwd, ws.path) : undefined;
@@ -442,11 +446,18 @@ export class LocalGitProjectHost implements ProjectHost {
       await this.git(["worktree", "remove", "--force", entry.path], { cwd });
     }
     await this.git(["worktree", "prune"], { cwd });
-    if (!options.deleteBranchIfEmpty && !options.deleteBranchIfMerged) return;
+    if (!options.deleteBranchIfEmpty && !options.deleteBranchIfMerged && !options.deleteBranch) {
+      return;
+    }
     const defaultBranch = await this.defaultBranch(cwd);
     if (ws.branch === defaultBranch) return;
     const tip = await this.branchSha(project, ws.branch);
     if (!tip) return;
+    if (options.deleteBranch) {
+      // Milestone 5 design 4.1: only ever passed for a `factory/brain/` branch.
+      await this.git(["branch", "-D", ws.branch], { cwd });
+      return;
+    }
     if (options.deleteBranchIfMerged) {
       // `git branch -d` checks against the main tree's HEAD, which may not be the default
       // branch; the same rule is checked against the default branch itself.
@@ -470,6 +481,56 @@ export class LocalGitProjectHost implements ProjectHost {
     if (count === "0") {
       await this.git(["branch", "-D", ws.branch], { cwd });
     }
+  }
+
+  /**
+   * Writes files into a factory-owned workspace and commits only those paths with the factory
+   * identity and the product's hooks off (milestone 5 design 4.1). `resetToBase` first resets the
+   * workspace branch to the default branch tip and removes untracked files, discarding what a
+   * crashed run left. `changed: false`, and no commit, when the tree already matched.
+   */
+  async commitFiles(
+    ws: Workspace,
+    input: { files: { path: string; text: string }[]; message: string; resetToBase?: boolean },
+  ): Promise<{ sha: string; changed: boolean }> {
+    const cwd = ws.path;
+    const paths = input.files.map((f) => {
+      const rel = f.path.replaceAll("\\", "/");
+      const parts = rel.split("/");
+      if (
+        rel.length === 0 ||
+        rel.startsWith("/") ||
+        /^[A-Za-z]:/.test(rel) ||
+        parts.some((p) => p === "" || p === "." || p === "..") ||
+        parts[0]?.toLowerCase() === ".git"
+      ) {
+        throw new Error(`Path must be relative to the repository root: ${JSON.stringify(f.path)}`);
+      }
+      return rel;
+    });
+    if (input.resetToBase) {
+      checkRef(ws.baseRef);
+      await this.git(["reset", "--quiet", "--hard", `refs/heads/${ws.baseRef}`], { cwd });
+      await this.git(["clean", "--quiet", "-fd"], { cwd });
+    }
+    for (const [i, f] of input.files.entries()) {
+      const target = join(cwd, ...(paths[i] as string).split("/"));
+      await mkdir(dirname(target), { recursive: true });
+      const current = existsSync(target) ? await readFile(target, "utf8") : undefined;
+      if (current !== f.text) await writeFile(target, f.text, "utf8");
+    }
+    if (paths.length > 0) await this.git(["add", "--", ...paths], { cwd });
+    const staged = await this.git(["diff", "--cached", "--quiet", "--", ...paths], {
+      cwd,
+      allowFailure: true,
+    });
+    if (paths.length === 0 || staged.exitCode === 0) {
+      return { sha: await this.gitOut(["rev-parse", "HEAD"], { cwd }), changed: false };
+    }
+    await this.git(["commit", "--quiet", "--no-verify", "-m", input.message, "--", ...paths], {
+      cwd,
+    });
+    return { sha: await this.gitOut(["rev-parse", "HEAD"], { cwd }), changed: true };
   }
 
   /** `git merge-base --is-ancestor`: exit 0 is yes, 1 is no, anything else is an error. */

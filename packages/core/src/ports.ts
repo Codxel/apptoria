@@ -264,6 +264,17 @@ export interface ProjectHost {
     },
   ): Promise<void>;
   /**
+   * Writes files into a factory-owned workspace and commits them with the factory identity and
+   * hooks off (milestone 5 design 4.1). `resetToBase` first resets the workspace branch to the
+   * default branch tip, discarding what a crashed run left. Only paths in `files` are staged.
+   * `changed: false` when the tree already matched. On a GitHub host: commits on the pull
+   * request branch through the API.
+   */
+  commitFiles(
+    ws: Workspace,
+    input: { files: { path: string; text: string }[]; message: string; resetToBase?: boolean },
+  ): Promise<{ sha: string; changed: boolean }>;
+  /**
    * Merges the reviewed head of a task branch into the default branch with a merge commit
    * (design 4.4). Refuses when the branch moved past `expectedHeadSha`, when the tree that has
    * the default branch checked out has modified tracked files, or on a conflict (aborted).

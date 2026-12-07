@@ -240,6 +240,8 @@ const SCRIPT_KEYS = [
   "approver",
   "supervisor:scope",
   "riskClassifier",
+  // Milestone 5 design 4.4: an entry is the wire output of the brain writer.
+  "brainWriter",
 ];
 
 type BuilderStep = {

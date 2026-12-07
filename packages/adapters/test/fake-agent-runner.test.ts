@@ -258,6 +258,16 @@ describe("FakeAgentRunner.fromScriptFile", () => {
     );
   });
 
+  it("replays a brainWriter list as the wire output (milestone 5 design 4.4)", async () => {
+    const answer = { entries: [], covered: [], summary: "Nothing new." };
+    const runner = FakeAgentRunner.fromScript({ brainWriter: [answer] });
+    const result = await runner.run(request({ machine: "brainWriter" }));
+    expect(result.structuredOutput).toEqual(answer);
+    await expect(runner.run(request({ machine: "brainWriter" }))).rejects.toThrow(
+      /brainWriter has 1 scripted calls/,
+    );
+  });
+
   it.each(["fake-run", "planted-flaw"])(
     "loads examples/%s/script.json with its riskClassifier list",
     async (name) => {

@@ -9,6 +9,8 @@ import {
   FakeAgentRunner,
   FallthroughRunner,
   FileBrainReader,
+  FsLearnedBrain,
+  FsProjectLocks,
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
@@ -16,7 +18,9 @@ import {
   NoScreenshotCapturer,
   PlaywrightScreenshotCapturer,
   type ScriptedSteps,
+  SqliteBrainEntryIndex,
   SqliteCostLedger,
+  SqliteFailureStore,
   SqliteProjectRegistry,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -261,6 +265,8 @@ export function compose(
   const projects = new SqliteProjectRegistry({ path: env.dbPath });
   const runners = new SqliteRunnerRegistry({ path: env.dbPath });
   const ledger = new SqliteCostLedger({ path: env.dbPath });
+  const failures = new SqliteFailureStore({ path: env.dbPath });
+  const brainIndex = new SqliteBrainEntryIndex({ path: env.dbPath });
   const host = new LocalGitProjectHost({
     worktreesDir: env.worktreesDir,
     noHooksDir: join(env.tempDir, "no-hooks"),
@@ -286,6 +292,10 @@ export function compose(
     screenshots: createScreenshotCapturer(env),
     ledger,
     queue: store,
+    failures,
+    brainIndex,
+    locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
+    learned: new FsLearnedBrain(join(env.home, "learned")),
   });
   return {
     orchestrator,
@@ -302,6 +312,8 @@ export function compose(
       await projects.close();
       await runners.close();
       await ledger.close();
+      await failures.close();
+      await brainIndex.close();
     },
   };
 }

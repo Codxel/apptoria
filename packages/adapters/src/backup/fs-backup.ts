@@ -53,6 +53,8 @@ export type CreateBackupInput = {
   backupsDir: string;
   dbPath: string;
   runsDir: string;
+  /** `<home>/learned` (milestone 5 design 7.6). Copied as `learned/` when it exists. */
+  learnedDir?: string;
   tenantId: string;
   build: string;
   trigger: "manual" | "daily";
@@ -179,7 +181,7 @@ export async function lockBackups(backupsDir: string): Promise<PidLock> {
 /**
  * Takes one backup into `<backupsDir>/<id>/` (design 9), written as `<id>.partial` and renamed
  * when finished: the database by `VACUUM INTO` plus an integrity check, `runs/` with a hash per
- * file, one git bundle per registered product, `files.jsonl`, and `manifest.json`. A product that
+ * file, `learned/` when it exists (milestone 5), one git bundle per registered product, `files.jsonl`, and `manifest.json`. A product that
  * could not be bundled makes the backup `partial`; a database that cannot be copied throws. The
  * caller holds the backup lock.
  */
@@ -207,6 +209,12 @@ export async function createBackup(
   const runEntries = existsSync(input.runsDir)
     ? await copyTree(input.runsDir, join(work, "runs"), "runs/")
     : [];
+
+  // 2b. Factory-scope entries the factory learned (milestone 5).
+  const learnedEntries =
+    input.learnedDir !== undefined && existsSync(input.learnedDir)
+      ? await copyTree(input.learnedDir, join(work, "learned"), "learned/")
+      : [];
 
   // 3. One bundle per product.
   const projects: BackupProject[] = [];
@@ -245,7 +253,7 @@ export async function createBackup(
   }
 
   // 4. The file list and the manifest.
-  const entries = [dbEntry, ...runEntries, ...bundleEntries];
+  const entries = [dbEntry, ...runEntries, ...learnedEntries, ...bundleEntries];
   await writeFile(join(work, FILES), linesOf(entries), "utf8");
   const manifest = BackupManifestSchema.parse({
     schemaVersion: 1,
@@ -268,6 +276,15 @@ export async function createBackup(
       bytes: runEntries.reduce((sum, e) => sum + e.bytes, 0),
       sha256: sha256Of(linesOf(runEntries)),
     },
+    ...(learnedEntries.length > 0
+      ? {
+          learned: {
+            files: learnedEntries.length,
+            bytes: learnedEntries.reduce((sum, e) => sum + e.bytes, 0),
+            sha256: sha256Of(linesOf(learnedEntries)),
+          },
+        }
+      : {}),
     projects,
     liveTasks: [...input.liveTasks].sort(),
     excluded: [...BACKUP_EXCLUDED],
@@ -479,6 +496,8 @@ export type RestoreResult = {
   manifest: BackupManifest;
   into: string;
   runFiles: number;
+  /** Files restored under `<into>/learned` (milestone 5). */
+  learnedFiles: number;
   /** Tasks whose saved worktree path was moved under `<into>/worktrees`. */
   workspacesReset: number;
   projects: { projectId: string; location: string; restored: boolean; note?: string }[];
@@ -496,7 +515,7 @@ export class RestoreRefusedError extends Error {
 
 /**
  * Restores a backup folder into an empty folder (design 9, restore step 1): verifies the hashes,
- * copies `factory.db` and `runs/`, recreates each bundled product under `<into>/projects/<id>`,
+ * copies `factory.db`, `runs/`, and `learned/`, recreates each bundled product under `<into>/projects/<id>`,
  * points `projects.location` at those folders (unless `keepLocations`), moves each saved worktree
  * path under `<into>/worktrees` (recreated by the workspace self-heal), and ends every live lease
  * and runner row in the restored copy. Never restores in place: `into` must be missing or empty
@@ -541,12 +560,15 @@ export async function restoreBackup(input: {
   await mkdir(into, { recursive: true });
   const entries = await readFileList(source);
   let runFiles = 0;
+  let learnedFiles = 0;
   for (const entry of entries) {
-    if (entry.path !== DB_FILE && !entry.path.startsWith("runs/")) continue;
+    const learned = entry.path.startsWith("learned/");
+    if (entry.path !== DB_FILE && !entry.path.startsWith("runs/") && !learned) continue;
     const to = fromPosix(into, entry.path);
     await mkdir(dirname(to), { recursive: true });
     await copyFile(fromPosix(source, entry.path), to);
-    if (entry.path !== DB_FILE) runFiles++;
+    if (learned) learnedFiles++;
+    else if (entry.path !== DB_FILE) runFiles++;
   }
 
   const workspacesReset = await resetWorkspaces(into, entries);
@@ -615,7 +637,16 @@ export async function restoreBackup(input: {
   } finally {
     db.close();
   }
-  return { manifest, into, runFiles, workspacesReset, projects, leasesEnded, runnersEnded };
+  return {
+    manifest,
+    into,
+    runFiles,
+    learnedFiles,
+    workspacesReset,
+    projects,
+    leasesEnded,
+    runnersEnded,
+  };
 }
 
 /**

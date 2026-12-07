@@ -3,17 +3,21 @@ import type {
   AgentRunner,
   AgentRunResult,
   AgentToolServer,
+  BrainEntryIndex,
   BrainReader,
   BrainRoots,
   CommandRunner,
   CostLedger,
   EngineCatalog,
   FactoryConfig,
+  FailureStore,
   LeakOptions,
+  LearnedBrainStore,
   MergeGateStatus,
   Notifier,
   Project,
   ProjectHost,
+  ProjectLocks,
   ProjectRegistry,
   RequesterChannel,
   RunLog,
@@ -75,6 +79,17 @@ export type OrchestratorDeps = {
   ledger?: CostLedger;
   /** Keeps a task out of the runner's queue until a time (the daily cap defers to midnight). */
   queue?: Pick<TaskQueue, "defer">;
+  /**
+   * Failure records indexed across tasks (milestone 5 design 4.2). Without it the run folder is
+   * still written; an index error becomes one notice and never fails a step.
+   */
+  failures?: FailureStore;
+  /** Proposed brain entries indexed across tasks (milestone 5). Optional, like `failures`. */
+  brainIndex?: BrainEntryIndex;
+  /** One brain change per product at a time (milestone 5 design 7.4). */
+  locks: ProjectLocks;
+  /** Factory-scope entries the factory learned, outside the tracked brain (milestone 5 design 7.6). */
+  learned?: LearnedBrainStore;
 };
 
 /** The capturer used when none is given: every capture is skipped as not configured. */
