@@ -1,0 +1,86 @@
+import type { WireSchemaKey } from "@apptoria/machines";
+
+/**
+ * One valid structured answer per `WIRE_SCHEMAS` key, for the engine tests: the mock Messages
+ * API returns it through StructuredOutput and the test parses it with the zod schema. A key
+ * without a sample is a type error here and a failing test.
+ */
+export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
+  normalizer: {
+    title: "Add a health check",
+    kind: "feature",
+    description: "Add an endpoint that returns status ok.",
+    language: "en",
+  },
+  supervisorAnalyze: {
+    summary: "A health endpoint that reports the service is up.",
+    points: [
+      {
+        id: "P1",
+        topic: "integrations",
+        statement: "The service exposes a health endpoint.",
+        resolution: "GET /health returns status ok.",
+        source: { kind: "user", quote: "add a health endpoint" },
+        impact: "low",
+        areas: ["api"],
+      },
+    ],
+    questions: [],
+    proposeClosing: false,
+  },
+  supervisorPlan: {
+    goal: "The service reports that it is up.",
+    stack: { name: "Node.js", reason: "The existing codebase uses it." },
+    scope: ["Health endpoint"],
+    outOfScope: ["Monitoring dashboards"],
+    acceptanceCriteria: [
+      { id: "AC1", text: "GET /health returns status ok.", checkedBy: "test", pointIds: ["P1"] },
+    ],
+    increments: [{ id: "I1", title: "Health endpoint", criteria: ["AC1"], usable: true }],
+    affectedFiles: ["src/server.js"],
+    sensitiveAreas: [],
+    contradictsBrain: [],
+    language: "en",
+  },
+  supervisorScope: {
+    rulings: [
+      {
+        findingId: "CODE-2",
+        ruling: "out_of_scope",
+        reason: "Caching is new work.",
+        backlog: { title: "Cache health results", description: "Cache the health response." },
+      },
+    ],
+  },
+  builder: {
+    status: "completed",
+    summary: "Added the health endpoint with a test.",
+    testsAdded: ["test/health.test.js"],
+    criteriaCovered: [{ criterionId: "AC1", tests: ["test/health.test.js"] }],
+    scopeQuestions: [],
+    findingsAddressed: [{ findingId: "SEC-1", how: "Parameterized the query." }],
+  },
+  reviewer: {
+    summary: "One injection risk.",
+    findings: [
+      {
+        id: "SEC-1",
+        severity: "critical",
+        title: "SQL built by string concatenation",
+        detail: "The name is concatenated into the query.",
+        file: "src/users.js",
+        line: 4,
+        suggestedFix: "Use a parameterized query.",
+        category: "injection",
+        scopeChange: false,
+      },
+    ],
+  },
+  approver: {
+    decision: "changes_requested",
+    changes: [{ findingId: "SEC-1", instruction: "Parameterize the query in src/users.js:4." }],
+    waived: [],
+    reasoning: "A critical finding is open.",
+  },
+  riskClassifier: { level: "medium", reasons: ["Touches a database query."] },
+};

@@ -252,7 +252,7 @@ describe("file tools", () => {
     ["G1", "NotebookEdit", { notebook_path: "a.ipynb", new_source: "" }],
     ["G1", "WebFetch", { url: "https://example.com" }],
     ["G1", "Task", { prompt: "x" }],
-    ["G1", "mcp__github__create_issue", {}],
+    ["MCP1", "mcp__github__create_issue", {}],
     ["G4", "Write", { file_path: "src/a.ts" }],
     ["G4", "Edit", { file_path: "src/a.ts", old_string: "a" }],
     ["G4", "Read", { path: "src/a.ts" }],

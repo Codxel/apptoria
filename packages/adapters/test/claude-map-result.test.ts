@@ -189,6 +189,53 @@ describe("mapSdkMessages", () => {
     expect(r).toMatchObject({ outcome: "error", errors: ["no result message"], costUsd: 0 });
   });
 
+  it("turns permission_denials into engine_permission denials", () => {
+    const r = mapSdkMessages(
+      [
+        result({
+          permission_denials: [
+            { tool_name: "StructuredOutput", tool_use_id: "t1", tool_input: {} },
+            { tool_name: "StructuredOutput", tool_use_id: "t2", tool_input: {} },
+          ],
+        }),
+      ],
+      base,
+    );
+    expect(r.outcome).toBe("invalid_output");
+    expect(r.cause).toBe("tool_refused");
+    expect(r.deniedToolCalls.map((d) => [d.tool, d.ruleId])).toEqual([
+      ["StructuredOutput", "engine_permission"],
+      ["StructuredOutput", "engine_permission"],
+    ]);
+  });
+
+  it("does not add an engine denial for a tool the hook already denied", () => {
+    const hook: DeniedToolCall = { tool: "Bash", ruleId: "G7", reason: "git push" };
+    const r = mapSdkMessages(
+      [
+        result({
+          structured_output: { ok: 1 },
+          permission_denials: [{ tool_name: "Bash", tool_use_id: "t1", tool_input: {} }],
+        }),
+      ],
+      { ...base, deniedToolCalls: [hook] },
+    );
+    expect(r.outcome).toBe("success");
+    expect(r.deniedToolCalls).toEqual([hook]);
+    expect(r.cause).toBeUndefined();
+  });
+
+  it("sets a cause on every failed outcome and none on success", () => {
+    expect(mapSdkMessages([result({ structured_output: { ok: 1 } })], base).cause).toBeUndefined();
+    expect(mapSdkMessages([result({})], base).cause).toBe("model_output");
+    expect(mapSdkMessages([init], base).cause).toBe("unknown");
+    const overloaded = mapSdkMessages(
+      [result({ subtype: "error_during_execution", errors: ["API Error: 529 Overloaded"] })],
+      base,
+    );
+    expect(overloaded.cause).toBe("transient");
+  });
+
   it("sums tokens over every model", () => {
     expect(tokensFromModelUsage({ a: usage(1, 2, 3, 4, 0), b: usage(10, 20, 30, 40, 0) })).toEqual({
       input: 11,
@@ -229,6 +276,31 @@ describe("makePreToolUseHook", () => {
     expect(denials).toEqual([]);
     expect(seen).toEqual([
       { tool: "Bash", input: { command: "git push" }, cwd: "/work", agentId: "a1" },
+    ]);
+  });
+
+  it("forwards the tool server provenance of an MCP call to the guard", async () => {
+    const seen: unknown[] = [];
+    const hook = makePreToolUseHook((call) => {
+      seen.push(call);
+      return { decision: "allow" };
+    }, []);
+    await hook(
+      input({
+        tool_name: "mcp__brain__brain_search",
+        tool_input: { query: "security" },
+        mcp_server: { name: "brain", source: "sdk", built_in: true },
+      }),
+      "toolu_1",
+      options,
+    );
+    expect(seen).toEqual([
+      {
+        tool: "mcp__brain__brain_search",
+        input: { query: "security" },
+        cwd: "/work",
+        mcpServer: { name: "brain", source: "sdk" },
+      },
     ]);
   });
 

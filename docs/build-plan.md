@@ -57,16 +57,19 @@ Every milestone closes with a mandatory review: does what we built force a redes
 ### Milestone 2. Reviewers and approver (3 to 4 days)
 
 - Four parallel reviewers with clean context and validated `review.json` output.
-- Playwright screenshots for the UI reviewer (if the repo has a UI).
-- Approver with a loop of up to 3 rounds back to the builder.
-- Brain MCP server (`brain_search`, `brain_read`) used by every machine.
+- Playwright screenshots for the UI reviewer (if the repo has a UI), through the optional `playwright-core` driver and the browsers already on the machine; no browser is downloaded.
+- Approver with a loop of up to 3 rounds back to the builder; out-of-scope findings go to the backlog through the Supervisor's `scope` mode. After approval the task parks at `risk` until milestone 4.
+- Brain MCP server (`brain_search`, `brain_read`) used by every machine that reads the brain.
+- Provider-neutral engine settings per machine (decision 0016), failure causes, and no retries for failures a retry cannot fix (decision 0018).
+- Commands moved here from milestone 3 at the Operator's request, so a task can be driven without a terminal: `factory answer`, `factory plan`, `factory status T-NNNN`, and `factory doctor`, plus `factory resume --instructions-file` and `--force`.
+- Design: [docs/design/milestone-2.md](design/milestone-2.md). Smoke: [examples/planted-flaw](../examples/planted-flaw/README.md).
 
 **Done when:** a task with a deliberately planted security flaw is rejected by the reviewer and fixed by the builder.
 
 ### Milestone 3. Background runner and parallel tasks (3 to 4 days)
 
-- A local background process that picks up queued tasks and runs up to 3 in parallel, each in its own worktree.
-- `factory status`, `factory answer`, `factory review`, `factory approve`, `factory reject`, `factory cost`.
+- A local background process that picks up queued tasks and runs up to 3 in parallel, each in its own worktree. Only states with a handler count as active (a task parked at `risk` does not).
+- `factory review`, `factory approve`, `factory reject` (with milestone 4), `factory cost`. `factory status` and `factory answer` arrived in milestones 0 and 2.
 - Tasks survive a restart: state in SQLite, resumable from the last completed step.
 - `factory backup` (daily and on demand) and `factory publish <project>` (optional push to GitHub).
 
@@ -83,6 +86,7 @@ Every milestone closes with a mandatory review: does what we built force a redes
 ### Milestone 5. Learning and templates (2 to 3 days)
 
 - Brain writer after every merge.
+- Learning from failures across tasks: failure records (cause, refused tools, rule) that the brain writer turns into guidance later tasks and agents read, so they do not repeat the same failure in the same context. Failures that are factory defects are fixed in code instead.
 - Brain stack profiles and templates for a new project (`factory new <project> --stack <profile>`), starting with the default web stack; other stacks are added as products need them.
 - `IntakeChannel` interface ready for GitHub issues and Sentry (implemented in phase 2, when products reach production).
 

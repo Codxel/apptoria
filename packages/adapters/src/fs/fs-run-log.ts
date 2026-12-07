@@ -118,6 +118,26 @@ export class FsRunLog implements RunLog {
     await this.write(ref, path, Buffer.from(text, "utf8"), audience);
   }
 
+  async writeBytes(
+    ref: TaskRef,
+    path: string,
+    bytes: Uint8Array,
+    audience: Audience,
+  ): Promise<void> {
+    await this.write(ref, path, Buffer.from(bytes), audience);
+  }
+
+  /**
+   * The absolute folder `<runDir>/<prefix>`, created if missing, so an agent can be given it as
+   * a read root. An empty prefix is the run folder itself.
+   */
+  async localDir(ref: TaskRef, prefix: string): Promise<string | undefined> {
+    const normalized = prefix.replaceAll("\\", "/").replace(/\/+$/, "");
+    const abs = normalized.length === 0 ? this.runDir(ref) : this.resolvePath(ref, normalized).abs;
+    await mkdir(abs, { recursive: true });
+    return abs;
+  }
+
   async readText(ref: TaskRef, path: string): Promise<string | undefined> {
     const { abs } = this.resolvePath(ref, path);
     try {

@@ -12,13 +12,20 @@ export {
   spent,
   writeCost,
 } from "./budget.js";
-export type { OrchestratorDeps } from "./context.js";
+export { NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
 export { HANDLERS, TaskLockedError } from "./driver.js";
+export { approvedNote, RULE_APPROVE_REASONING } from "./handlers/approving.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
 export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
 export type { CreateTaskInput } from "./handlers/intake.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
+export {
+  DEFAULT_PARALLEL_REVIEWS,
+  DEFAULT_UI_READY_TIMEOUT_MS,
+  MAX_SCREENSHOTS,
+} from "./handlers/reviewing.js";
+export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
 export { reviewingNote } from "./handlers/verifying.js";
 export { createOrchestrator, type Orchestrator } from "./orchestrator.js";
 export { leakNote, writeClientArtifact } from "./publish.js";
@@ -27,6 +34,27 @@ export { renderPlanClient } from "./render/plan-client.js";
 export { renderPlanInternal, sourceReference } from "./render/plan-internal.js";
 export { renderQuestionnaireText, toClientQuestionnaire } from "./render/questionnaire.js";
 export { renderSpecMarkdown } from "./render/spec-md.js";
+export { type Allowance, splitAllowance } from "./review/allowance.js";
+export {
+  buildReviewBundle,
+  bundleCi,
+  type HostDiff,
+  isLockfile,
+  MAX_FILE_DIFF,
+  MAX_INLINE_DIFF,
+  MAX_TEST_TAIL,
+  shapeDiff,
+  splitPatch,
+  withheldReason,
+} from "./review/bundle.js";
+export {
+  carriedReview,
+  NO_UI_REASON,
+  planReviewers,
+  type ReviewerPlan,
+  skippedReview,
+} from "./review/rerun.js";
+export { detectUi, isUiPath, UI_EXTENSIONS } from "./review/ui-detect.js";
 export {
   initialRunState,
   RUN_STATE_PATH,

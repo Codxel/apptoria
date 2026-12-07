@@ -2,6 +2,7 @@ import type { BrainLayer } from "./analysis.js";
 import type { Audience } from "./audience.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
+import type { ScreenshotSkipCode } from "./review-bundle.js";
 import type { Task, TaskRecord, TaskState } from "./task.js";
 
 /** Data needed to create a task. The store assigns the ID. */
@@ -77,6 +78,20 @@ export interface ProjectHost {
   changedFiles(ws: Workspace, fromSha: string): Promise<string[]>;
   readFileAt(project: Project, ref: string, path: string): Promise<string | undefined>;
   branchSha(project: Project, branch: string): Promise<string | undefined>;
+  /** The patch and changed files from `fromSha` to HEAD of the workspace. */
+  diff(
+    ws: Workspace,
+    fromSha: string,
+  ): Promise<{
+    patch: string;
+    files: {
+      path: string;
+      status: "added" | "modified" | "deleted" | "renamed";
+      additions: number;
+      deletions: number;
+      binary: boolean;
+    }[];
+  }>;
   removeWorkspace(
     project: Project,
     ws: Workspace,
@@ -90,11 +105,17 @@ export type TaskRef = { tenantId: string; taskId: string };
 export interface RunLog {
   writeJson(ref: TaskRef, path: string, value: unknown, audience: Audience): Promise<void>;
   writeText(ref: TaskRef, path: string, text: string, audience: Audience): Promise<void>;
+  writeBytes(ref: TaskRef, path: string, bytes: Uint8Array, audience: Audience): Promise<void>;
   readJson(ref: TaskRef, path: string): Promise<unknown | undefined>;
   readText(ref: TaskRef, path: string): Promise<string | undefined>;
   appendLine(ref: TaskRef, path: string, line: string): Promise<void>;
   /** Relative paths under the prefix, with forward slashes. */
   list(ref: TaskRef, prefix: string): Promise<string[]>;
+  /**
+   * Absolute local folder for agents that read artifacts as files. Undefined when the log is not
+   * on local disk.
+   */
+  localDir(ref: TaskRef, prefix: string): Promise<string | undefined>;
   /** Undefined if another live process holds the lock. */
   acquireLock(ref: TaskRef): Promise<{ release(): Promise<void> } | undefined>;
 }
@@ -115,10 +136,21 @@ export type BrainSnapshot = {
   others: { layer: BrainLayer; path: string }[];
 };
 export type BrainRoots = { factoryBrainDir: string; projectRoot: string };
+/** One Markdown entry of either brain layer, for the brain tools. */
+export type BrainEntry = {
+  layer: BrainLayer;
+  path: string;
+  title: string;
+  status?: string;
+  tags: string[];
+  text: string;
+};
 
 export interface BrainReader {
   snapshot(roots: BrainRoots): Promise<BrainSnapshot>;
   exists(roots: BrainRoots, layer: BrainLayer, path: string): Promise<boolean>;
+  /** Every Markdown entry of both layers. */
+  entries(roots: BrainRoots): Promise<BrainEntry[]>;
 }
 
 export type CommandResult = {
@@ -159,6 +191,26 @@ export interface RequesterChannel {
     planInternalMd: string;
     approval: { required: boolean; reasons: ApprovalReason[] };
   }): Promise<PlanReply>;
+}
+
+export type ScreenshotCapture =
+  | {
+      status: "captured";
+      shots: { page: string; viewport: "desktop" | "mobile"; url: string; png: Uint8Array }[];
+      problems: string[];
+    }
+  | { status: "skipped"; code: ScreenshotSkipCode; reason: string };
+
+/** Screenshots of the product UI for the ui and ux reviewers. Never throws for environment problems. */
+export interface ScreenshotCapturer {
+  capture(input: {
+    cwd: string;
+    start: string;
+    baseUrl: string;
+    pages: { name: string; path: string }[];
+    readyTimeoutMs: number;
+    signal?: AbortSignal;
+  }): Promise<ScreenshotCapture>;
 }
 
 export interface Notifier {

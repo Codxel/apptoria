@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   BrainDecision,
+  BrainEntry,
   BrainLayer,
   BrainReader,
   BrainRoots,
@@ -149,6 +150,41 @@ export class FileBrainReader implements BrainReader {
     await this.readLayer(this.layerDir(roots, "factory"), "factory", snapshot);
     await this.readLayer(this.layerDir(roots, "project"), "project", snapshot);
     return snapshot;
+  }
+
+  /**
+   * Every Markdown entry of both layers, factory first, each sorted by path. A decision record
+   * takes its title, status, and tags from its header; any other entry takes its title from the
+   * first `# ` heading, else the file name.
+   */
+  async entries(roots: BrainRoots): Promise<BrainEntry[]> {
+    const out: BrainEntry[] = [];
+    for (const layer of ["factory", "project"] as const) {
+      const dir = this.layerDir(roots, layer);
+      for (const rel of await listMarkdown(dir)) {
+        const text = await readIfExists(join(dir, ...rel.split("/")));
+        if (text === undefined) continue;
+        const path = `brain/${rel}`;
+        const decision = /^decisions\/[^/]+\.md$/.test(rel)
+          ? parseDecision(text, layer, path)
+          : undefined;
+        if (decision) {
+          out.push({
+            layer,
+            path,
+            title: decision.title ? `${decision.id}. ${decision.title}` : decision.id,
+            ...(decision.status ? { status: decision.status } : {}),
+            tags: decision.tags,
+            text,
+          });
+          continue;
+        }
+        const heading = /^#\s+(.+)$/m.exec(text.replace(/\r\n?/g, "\n"));
+        const title = heading ? (heading[1] as string).trim() : (rel.split("/").pop() as string);
+        out.push({ layer, path, title, tags: [], text });
+      }
+    }
+    return out;
   }
 
   async exists(roots: BrainRoots, layer: BrainLayer, path: string): Promise<boolean> {

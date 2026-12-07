@@ -1,5 +1,13 @@
-export { renderBrainContext } from "./brain-context.js";
-export { builderCall, PROMPT_VERSION as BUILDER_PROMPT_VERSION } from "./builder/prompt.js";
+export { approverCall, PROMPT_VERSION as APPROVER_PROMPT_VERSION } from "./approver/prompt.js";
+export { type ApproverOutput, ApproverOutputSchema } from "./approver/schema.js";
+export { inScopeFindings, validateVerdict } from "./approver/validate.js";
+export { type BrainContextOptions, renderBrainContext } from "./brain-context.js";
+export {
+  type BuilderUnit,
+  builderCall,
+  type FixItem,
+  PROMPT_VERSION as BUILDER_PROMPT_VERSION,
+} from "./builder/prompt.js";
 export { type BuilderOutput, BuilderOutputSchema } from "./builder/schema.js";
 export {
   normalizerCall,
@@ -8,7 +16,21 @@ export {
 export { type NormalizerOutput, NormalizerOutputSchema } from "./normalizer/schema.js";
 export { promptVersion } from "./prompt-version.js";
 export {
+  PROMPT_VERSION as REVIEWER_PROMPT_VERSION,
+  REVIEWER_PROFILES,
+  type ReviewerScreenshots,
+  reviewerCall,
+} from "./reviewers/prompt.js";
+export {
+  REVIEWER_MACHINES,
+  type ReviewerOutput,
+  ReviewerOutputSchema,
+} from "./reviewers/schema.js";
+export { validateReview } from "./reviewers/validate.js";
+export { type RiskClassifierOutput, RiskClassifierOutputSchema } from "./risk/schema.js";
+export {
   formatZodIssues,
+  MAX_RUNS_PER_STEP,
   type MachineCall,
   type MachineContext,
   type MachineResult,
@@ -24,6 +46,8 @@ export {
   FACTORY_STANDARDS,
   PLAN_PROMPT_VERSION,
   planCall,
+  SUPERVISOR_BRAIN_TOOLS,
+  SUPERVISOR_ROLE,
 } from "./supervisor/prompt.js";
 export {
   type AnalysisRound,
@@ -31,4 +55,11 @@ export {
   SupervisorAnalyzeWireSchema,
   SupervisorPlanOutputSchema,
 } from "./supervisor/schema.js";
-export { validateAnalysis, validatePlan } from "./supervisor/validate.js";
+export {
+  type FlaggedFinding,
+  SCOPE_PROMPT_VERSION,
+  scopeCall,
+} from "./supervisor/scope-prompt.js";
+export { type ScopeRulingOutput, ScopeRulingOutputSchema } from "./supervisor/scope-schema.js";
+export { validateAnalysis, validatePlan, validateScopeRuling } from "./supervisor/validate.js";
+export { WIRE_SCHEMAS, type WireSchemaKey } from "./wire-schemas.js";

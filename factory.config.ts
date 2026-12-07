@@ -2,27 +2,30 @@ import { defineFactoryConfig } from "@apptoria/core";
 
 /**
  * Models, budgets, and limits per machine. Model choices follow section 4.1 of
- * docs/architecture.md and decisions 0002 and 0012. Change a model here, never in a machine.
+ * docs/architecture.md and decisions 0002, 0012, and 0016. Change a model here, never in a machine.
  */
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
 const HAIKU = "claude-haiku-5-5";
 const FABLE = "claude-fable-5-2";
 
+/** Every machine names a provider and a model (decision 0016). Anthropic is the only engine today. */
+const claude = (model: string) => ({ provider: "anthropic", model });
+
 export default defineFactoryConfig({
   machines: {
-    normalizer: { model: HAIKU, effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
+    normalizer: { ...claude(HAIKU), effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
     // Product Supervisor: Fable 5.2 with a refusal fallback to Opus 5.5 (decision 0012).
-    supervisor: { model: FABLE, fallbackModel: OPUS, effort: "high", maxBudgetUsd: 3 },
-    builder: { model: OPUS, effort: "xhigh", maxBudgetUsd: 5 },
-    previewNote: { model: SONNET, effort: "low", maxBudgetUsd: 0.25 },
-    securityReviewer: { model: OPUS, effort: "high", maxBudgetUsd: 1 },
-    uxReviewer: { model: SONNET, effort: "medium", maxBudgetUsd: 0.5 },
-    uiReviewer: { model: OPUS, effort: "medium", maxBudgetUsd: 1 },
-    codeReviewer: { model: SONNET, effort: "medium", maxBudgetUsd: 0.5 },
-    approver: { model: OPUS, effort: "high", maxBudgetUsd: 0.5 },
-    riskClassifier: { model: OPUS, effort: "medium", maxBudgetUsd: 0.25 },
-    brainWriter: { model: SONNET, effort: "medium", maxBudgetUsd: 0.5 },
+    supervisor: { ...claude(FABLE), fallback: claude(OPUS), effort: "high", maxBudgetUsd: 3 },
+    builder: { ...claude(OPUS), effort: "xhigh", maxBudgetUsd: 5 },
+    previewNote: { ...claude(SONNET), effort: "low", maxBudgetUsd: 0.25 },
+    securityReviewer: { ...claude(OPUS), effort: "high", maxBudgetUsd: 1, maxTurns: 40 },
+    uxReviewer: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5, maxTurns: 40 },
+    uiReviewer: { ...claude(OPUS), effort: "medium", maxBudgetUsd: 1, maxTurns: 40 },
+    codeReviewer: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5, maxTurns: 40 },
+    approver: { ...claude(OPUS), effort: "high", maxBudgetUsd: 0.5, maxTurns: 8 },
+    riskClassifier: { ...claude(OPUS), effort: "medium", maxBudgetUsd: 0.25 },
+    brainWriter: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5 },
   },
   limits: {
     taskBudgetUsd: 10,

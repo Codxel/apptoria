@@ -39,6 +39,8 @@ const EDGES: [TaskState, TaskState][] = [
   ["blocked", "building"],
   // Milestone 1 additions (design 5.1).
   ["blocked", "analyzing"],
+  // Milestone 2 addition (design 8.3): retry a failed review or approval step.
+  ["blocked", "reviewing"],
 ];
 
 function buildTable(): Record<TaskState, readonly TaskState[]> {

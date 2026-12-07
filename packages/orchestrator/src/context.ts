@@ -2,9 +2,11 @@ import { existsSync } from "node:fs";
 import type {
   AgentRunner,
   AgentRunResult,
+  AgentToolServer,
   BrainReader,
   BrainRoots,
   CommandRunner,
+  EngineCatalog,
   FactoryConfig,
   LeakOptions,
   Notifier,
@@ -14,6 +16,7 @@ import type {
   RequesterChannel,
   RunLog,
   RuntimeEnv,
+  ScreenshotCapturer,
   StepMeta,
   Task,
   TaskRef,
@@ -21,10 +24,10 @@ import type {
   TaskStore,
   Workspace,
 } from "@apptoria/core";
-import { taskBranchName } from "@apptoria/core";
+import { mcpToolName, taskBranchName } from "@apptoria/core";
 import { type MachineCall, type MachineResult, runMachine } from "@apptoria/machines";
 import { checkLimits, computeCost, writeCost } from "./budget.js";
-import { requireRunState, updateRunState, writeRunState } from "./run-state.js";
+import { requireRunState, updateRunState, without, writeRunState } from "./run-state.js";
 import { appendEvent, type EventInput, move } from "./transitions.js";
 
 /** Everything the orchestrator talks to. Ports only: adapters are chosen by the caller. */
@@ -34,7 +37,8 @@ export type OrchestratorDeps = {
   host: ProjectHost;
   runLog: RunLog;
   brain: BrainReader;
-  agents: AgentRunner;
+  /** Engine catalog: routes each request by its provider and describes every engine. */
+  agents: EngineCatalog;
   commands: CommandRunner;
   channel: RequesterChannel;
   notifier: Notifier;
@@ -44,14 +48,32 @@ export type OrchestratorDeps = {
   now?: () => Date;
   /** Local file check for the workspace (node_modules). Defaults to `fs.existsSync`. */
   pathExists?: (path: string) => boolean;
+  /**
+   * Builds the brain tool server for one workspace (`createBrainToolServer` from
+   * `@apptoria/brain-mcp`, wired by the caller). Without it, agents get no brain tools and read
+   * the brain as files only.
+   */
+  brainTools?: (input: { reader: BrainReader; roots: BrainRoots }) => AgentToolServer;
+  /** UI screenshots for the ui and ux reviewers. Defaults to one that always skips. */
+  screenshots?: ScreenshotCapturer;
 };
 
-export type Resolved = Omit<OrchestratorDeps, "now" | "pathExists"> & {
+/** The capturer used when none is given: every capture is skipped as not configured. */
+export const NOT_CONFIGURED_CAPTURER: ScreenshotCapturer = {
+  capture: async () => ({
+    status: "skipped",
+    code: "not_configured",
+    reason: "no screenshot capturer is configured",
+  }),
+};
+
+export type Resolved = Omit<OrchestratorDeps, "now" | "pathExists" | "screenshots"> & {
   now: () => Date;
   pathExists: (path: string) => boolean;
+  screenshots: ScreenshotCapturer;
   factoryBrainDir: string;
-  /** Model ids from the config: forbidden in client artifacts. */
-  modelIds: string[];
+  /** Model ids, fallback model ids, and provider names from the config: forbidden in client artifacts. */
+  internalTerms: string[];
 };
 
 export function resolveDeps(deps: OrchestratorDeps): Resolved {
@@ -59,17 +81,22 @@ export function resolveDeps(deps: OrchestratorDeps): Resolved {
   if (!factoryBrainDir) {
     throw new Error("env.factoryBrainDir is not set; the orchestrator needs the factory brain");
   }
-  const modelIds = new Set<string>();
+  const internalTerms = new Set<string>();
   for (const machine of Object.values(deps.config.machines)) {
-    modelIds.add(machine.model);
-    if (machine.fallbackModel) modelIds.add(machine.fallbackModel);
+    internalTerms.add(machine.model);
+    internalTerms.add(machine.provider);
+    if (machine.fallback) {
+      internalTerms.add(machine.fallback.model);
+      internalTerms.add(machine.fallback.provider);
+    }
   }
   return {
     ...deps,
     now: deps.now ?? (() => new Date()),
     pathExists: deps.pathExists ?? existsSync,
+    screenshots: deps.screenshots ?? NOT_CONFIGURED_CAPTURER,
     factoryBrainDir,
-    modelIds: [...modelIds],
+    internalTerms: [...internalTerms],
   };
 }
 
@@ -81,7 +108,7 @@ export function refOf(task: Pick<Task, "tenantId" | "id">): TaskRef {
 }
 
 export function leakOptions(ctx: Ctx): LeakOptions {
-  return { extraTerms: ctx.d.modelIds, requesterText: ctx.task.description };
+  return { extraTerms: ctx.d.internalTerms, requesterText: ctx.task.description };
 }
 
 export async function event(ctx: Ctx, input: EventInput): Promise<void> {
@@ -126,6 +153,23 @@ export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
 }
 
 /**
+ * The brain tool server for this workspace and the full names of its tools, for the agent run
+ * and the guard's `mcpTools` (milestone 2 design 6.2). Empty when no server is wired.
+ */
+export function brainTools(
+  ctx: Ctx,
+  ws: Workspace,
+): { toolServers: AgentToolServer[]; mcpTools: string[] } {
+  const make = ctx.d.brainTools;
+  if (!make) return { toolServers: [], mcpTools: [] };
+  const server = make({ reader: ctx.d.brain, roots: brainRoots(ctx, ws) });
+  return {
+    toolServers: [server],
+    mcpTools: server.tools.map((t) => mcpToolName(server.name, t.name)),
+  };
+}
+
+/**
  * Budget and active-duration gate before an agent step. Blocks the task and returns false when a
  * limit is reached; otherwise returns the money left for the task.
  */
@@ -148,6 +192,10 @@ type Denial = AgentRunResult["deniedToolCalls"][number];
  * Runs one agent step through `runMachine` and records `step_started`, `hook_denied`, and the
  * transcript. Metas are not written here: the caller writes its artifacts first, then calls
  * `finishStep` (resume ordering rule).
+ *
+ * When `lastFailure` in `run.json` names this step and machine, the step runs in probe mode (one
+ * engine run, no retry), so a plain resume after a failure costs at most one run. A successful
+ * run of that step clears `lastFailure` (milestone 2 design 5.4).
  */
 export async function runStep<T>(
   ctx: Ctx,
@@ -169,11 +217,15 @@ export async function runStep<T>(
     const single = line.replace(/\r?\n/g, " ");
     chain = chain.then(() => ctx.d.runLog.appendLine(ctx.ref, transcript, single));
   };
+  const before = await requireRunState(ctx.d.runLog, ctx.ref);
+  const last = before.lastFailure;
+  const probe = last !== undefined && last.step === call.step && last.machine === call.machine;
   await event(ctx, {
     type: "step_started",
     step: call.step,
     machine: call.machine,
     ...(call.mode ? { note: call.mode } : {}),
+    ...(probe ? { data: { probe: true } } : {}),
   });
   const result = await runMachine(
     {
@@ -183,10 +235,14 @@ export async function runStep<T>(
       remainingBudgetUsd: opts.remainingUsd,
       now: ctx.d.now,
       onMessage,
+      ...(probe ? { probe: true } : {}),
     },
     call,
   );
   await chain;
+  if (probe && result.ok) {
+    await updateRunState(ctx.d.runLog, ctx.ref, (s) => without(s, "lastFailure"));
+  }
   for (const denial of denials) {
     await event(ctx, {
       type: "hook_denied",

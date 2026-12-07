@@ -1,4 +1,10 @@
-import { type Answer, type TaskRecord, TERMINAL_STATES } from "@apptoria/core";
+import {
+  type Answer,
+  checkEngineAssignments,
+  EngineConfigError,
+  type TaskRecord,
+  TERMINAL_STATES,
+} from "@apptoria/core";
 import { moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
 import { drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
@@ -6,11 +12,12 @@ import { nextCycleAttempt } from "./handlers/cursor.js";
 import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
 import { readApproval } from "./handlers/load.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
+import { readVerdict } from "./handlers/reviewing.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
 
 export type Orchestrator = {
   createTask(input: CreateTaskInput): Promise<TaskRecord>;
-  /** Drives the task until it parks (waiting on a human), is blocked, reaches `reviewing`, or ends. */
+  /** Drives the task until it parks (waiting on a human), is blocked, or reaches a state with no handler. */
   run(tenantId: string, taskId: string): Promise<TaskRecord>;
   /** `awaiting_answers -> analyzing`. Does not continue the run; call `run` for that. */
   submitAnswers(
@@ -20,13 +27,20 @@ export type Orchestrator = {
     unanswered: string[],
   ): Promise<void>;
   decidePlan(tenantId: string, taskId: string, decision: PlanDecision): Promise<void>;
-  /** `blocked -> building` (approved plan, blocked while building) or `blocked -> analyzing`. */
+  /**
+   * `blocked -> building` (approved plan, blocked while building, or a fix round after the review
+   * round limit), `blocked -> reviewing` (other blocks while reviewing or approving), or
+   * `blocked -> analyzing`.
+   */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
   cancel(tenantId: string, taskId: string, by: string): Promise<void>;
 };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
+  // Refuse a machine on an engine that cannot run it, before any task moves (decision 0016).
+  const problems = checkEngineAssignments(deps.config, deps.agents);
+  if (problems.length > 0) throw new EngineConfigError(problems);
   const d = resolveDeps(deps);
   const ref = (tenantId: string, taskId: string) => refOf({ tenantId, id: taskId });
 
@@ -62,6 +76,30 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             attempt: nextCycleAttempt(state.attempt, d.config.limits.maxCiAttempts),
           });
           await moveTask(ctx, "blocked", "building", "unblocked by the Operator");
+          return;
+        }
+        if (state.blockedFrom === "reviewing" || state.blockedFrom === "approving") {
+          const round = state.reviewRound ?? 1;
+          const verdict = await readVerdict(ctx, round);
+          if (verdict?.decision === "changes_requested") {
+            // The round limit (design 8.5): fix the last verdict. Rounds keep numbering, which
+            // starts a fresh cycle of maxApprovalRounds.
+            await writeRunState(d.runLog, ctx.ref, {
+              ...without(base, "lastCiFailure"),
+              ...(text !== undefined ? { operatorInstructions: text } : {}),
+              fixRound: round,
+              attempt: 1,
+            });
+            await moveTask(ctx, "blocked", "building", "unblocked by the Operator");
+            return;
+          }
+          // A failed reviewer, approver, or budget (design 8.5): retry the review round, which
+          // reuses every valid artifact. Instructions go to the next builder run only.
+          await writeRunState(d.runLog, ctx.ref, {
+            ...base,
+            ...(text !== undefined ? { operatorInstructions: text } : {}),
+          });
+          await moveTask(ctx, "blocked", "reviewing", "unblocked by the Operator");
           return;
         }
         await writeRunState(d.runLog, ctx.ref, {

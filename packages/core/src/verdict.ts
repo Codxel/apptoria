@@ -1,12 +1,24 @@
 import { z } from "zod";
 
-/** `verdict.json`, written by the approver after consolidating the four reviews. */
+/** What the approver returns (wire schema): plain strict objects, no refinements, no defaults. */
+export const ApproverOutputSchema = z.strictObject({
+  decision: z.enum(["approve", "changes_requested"]),
+  changes: z.array(z.strictObject({ findingId: z.string(), instruction: z.string().min(1) })),
+  waived: z.array(z.strictObject({ findingId: z.string(), reason: z.string().min(1) })),
+  reasoning: z.string().min(1),
+});
+export type ApproverOutput = z.infer<typeof ApproverOutputSchema>;
+
+/** `05-approve/verdict-N.json`, written after consolidating the four reviews. */
 export const VerdictSchema = z
   .object({
     schemaVersion: z.literal(1),
     taskId: z.string(),
-    round: z.number().int().min(1).max(3),
+    /** The round limit is config (`limits.maxApprovalRounds`), not schema. */
+    round: z.number().int().min(1),
+    headSha: z.string(),
     decision: z.enum(["approve", "changes_requested"]),
+    decidedBy: z.enum(["approver", "rule"]),
     /** Prioritized changes for the builder, highest priority first. */
     changes: z.array(
       z.object({
@@ -14,6 +26,9 @@ export const VerdictSchema = z
         instruction: z.string().min(1),
       }),
     ),
+    waived: z.array(z.object({ findingId: z.string(), reason: z.string() })).default([]),
+    /** Ids of findings the scope ruling moved to the backlog. */
+    outOfScope: z.array(z.string()).default([]),
     reasoning: z.string(),
   })
   .refine((v) => v.decision === "approve" || v.changes.length > 0, {

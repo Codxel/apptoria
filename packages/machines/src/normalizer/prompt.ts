@@ -2,6 +2,7 @@ import type { ToolGuard } from "@apptoria/core";
 import { RULES_BLOCK_NO_BRAIN } from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
+import { WIRE_SCHEMAS } from "../wire-schemas.js";
 import { type NormalizerOutput, NormalizerOutputSchema } from "./schema.js";
 
 const SYSTEM = [
@@ -36,7 +37,7 @@ export function normalizerCall(input: {
     cwd: input.cwd,
     tools: [],
     guard: input.guard,
-    wireSchema: NormalizerOutputSchema,
+    wireSchema: WIRE_SCHEMAS.normalizer,
     schema: NormalizerOutputSchema,
   };
 }

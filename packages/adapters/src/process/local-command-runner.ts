@@ -57,13 +57,20 @@ export function scrubbedEnv(
   return env;
 }
 
-function killTree(pid: number): void {
+/**
+ * Kills a process and every descendant: `taskkill /pid <pid> /T /F` on Windows, a process group
+ * kill on POSIX (the child must have been spawned `detached`, so it leads its own group).
+ * Resolves once the kill was issued (on Windows, once `taskkill` exits). Never rejects.
+ */
+export function killTree(pid: number): Promise<void> {
   if (process.platform === "win32") {
-    execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
-    return;
+    return new Promise((resolvePromise) => {
+      execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () =>
+        resolvePromise(),
+      );
+    });
   }
   try {
-    // The child leads its own process group (detached), so this reaches every descendant.
     process.kill(-pid, "SIGKILL");
   } catch {
     try {
@@ -72,6 +79,7 @@ function killTree(pid: number): void {
       // Already gone.
     }
   }
+  return Promise.resolve();
 }
 
 /**
@@ -136,7 +144,7 @@ export class LocalCommandRunner implements CommandRunner {
       let grace: NodeJS.Timeout | undefined;
       const timer = setTimeout(() => {
         timedOut = true;
-        if (child.pid !== undefined) killTree(child.pid);
+        if (child.pid !== undefined) void killTree(child.pid);
         // If a descendant escaped the tree and holds the pipes open, do not wait forever.
         grace = setTimeout(() => finish(null), 5000);
         grace.unref();

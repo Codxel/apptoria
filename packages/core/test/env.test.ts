@@ -18,9 +18,10 @@ describe("loadRuntimeEnv", () => {
       tenantId: "local",
       operator: "operator",
       worktreesDir: join(data, "worktrees"),
-      agentRunner: "claude",
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
+      fakeFallthrough: false,
+      browsersDir: join(data, "browsers"),
     });
   });
 
@@ -50,10 +51,26 @@ describe("loadRuntimeEnv", () => {
       operator: "ops",
       configPath: config,
       worktreesDir: join(data, "worktrees"),
-      agentRunner: "claude",
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
+      fakeFallthrough: false,
+      browsersDir: join(data, "browsers"),
     });
+  });
+
+  it("reads the fall-through flag and the browser channel; browsers stay under home", () => {
+    const env = loadRuntimeEnv(
+      { APPTORIA_FAKE_FALLTHROUGH: "1", APPTORIA_BROWSER_CHANNEL: " msedge " },
+      "/h",
+      ROOT,
+    );
+    expect(env.fakeFallthrough).toBe(true);
+    expect(env.browserChannel).toBe("msedge");
+    expect(env.browsersDir).toBe(join(env.home, "browsers"));
+    expect(loadRuntimeEnv({ APPTORIA_FAKE_FALLTHROUGH: "yes" }, "/h", ROOT).fakeFallthrough).toBe(
+      false,
+    );
+    expect(loadRuntimeEnv({}, "/h", ROOT).browserChannel).toBeUndefined();
   });
 
   it("expands a Windows-style home prefix", () => {
@@ -77,7 +94,15 @@ describe("loadRuntimeEnv", () => {
     expect(env.agentRunner).toBe("fake");
     expect(env.fakeScriptPath).toBe(join(homeDir, "s.json"));
     expect(env.factoryBrainDir).toBe(join(homeDir, "b"));
-    expect(() => loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "gpt" }, homeDir, ROOT)).toThrow();
+  });
+
+  it("keeps the engine override as typed and leaves it unset by default", () => {
+    // Which names are valid is decided by the CLI composition (it knows the registered engines).
+    expect(loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "claude" }, "/h", ROOT).agentRunner).toBe(
+      "claude",
+    );
+    expect(loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: " " }, "/h", ROOT).agentRunner).toBeUndefined();
+    expect(loadRuntimeEnv({}, "/h", ROOT).agentRunner).toBeUndefined();
   });
 
   it("ignores blank values", () => {

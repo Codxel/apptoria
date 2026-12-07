@@ -12,6 +12,9 @@
       "path": "packages/core"
     },
     {
+      "path": "packages/brain-mcp"
+    },
+    {
       "path": "packages/hooks"
     },
     {

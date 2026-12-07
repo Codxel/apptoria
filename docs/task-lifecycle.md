@@ -56,6 +56,7 @@ stateDiagram-v2
     building --> blocked: budget exhausted or round limit
     approving --> blocked: 3 rounds without approval
     blocked --> building: Operator gives instructions
+    blocked --> reviewing: retry a failed review or approval step
     blocked --> analyzing: Operator gives instructions (no approved plan yet)
     blocked --> cancelled
     done --> [*]
@@ -68,8 +69,14 @@ Notes:
 
 - `awaiting_answers` takes no capacity and spends no budget. Cycle details in [intake-questionnaire.md](intake-questionnaire.md).
 - `previewing` doesn't block the build: preview feedback goes to `analyzing` as "keep refining" without stopping the next increment, unless it changes scope. Details in [previews.md](previews.md).
-- Any active state may go to `blocked` (budget, duration limit, a step that fails twice, the leak filter, a security tripwire), and any state that is not terminal may go to `cancelled`. `blocked` returns to `building` when an approved plan exists and the task was blocked while building or verifying; otherwise it returns to `analyzing` with the Operator's instructions.
-- Milestone 1 ends at `reviewing`: after the last green increment the task parks there with the note `Verified. Ready for review (reviewers arrive in milestone 2). Branch <branch>`. Milestone 2 picks it up from `reviewing` unchanged.
+- Any active state may go to `blocked` (budget, duration limit, a step that fails, the leak filter, a security tripwire), and any state that is not terminal may go to `cancelled`. A failed step gets a cause; a cause a retry cannot fix (for example a tool the engine refused or an invalid schema) is not retried, and after the same one twice `factory resume` needs `--force` (decision 0018).
+- Leaving `blocked` (`factory resume`, instructions optional), in this order:
+  - Blocked while building or verifying, with an approved plan: back to `building` (also for a fix round).
+  - Blocked while reviewing or approving after the round limit (`limits.maxApprovalRounds` rounds with changes requested): back to `building` for another fix round with the Operator's instructions; rounds keep their numbers (4, 5, 6) and start a fresh cycle of the limit.
+  - Blocked while reviewing or approving for another reason (a failed reviewer or approver, the budget): back to `reviewing`. Every valid artifact is reused and only what is missing runs again. Reviewers and the approver never see the Operator's instructions; the next builder run does.
+  - Otherwise: back to `analyzing` with the Operator's instructions.
+- Review: the four reviewers (security, UX, UI, code) read the change with a clean context, in parallel, and never see the builder's transcript or report. UX and UI are skipped by rule when the change has no UI, and carried forward from the previous round when a fix touched no UI file and none of their findings was in the fix list. With no in-scope finding of medium severity or above, the verdict is `approve` by rule and the approver is not called; the approver can never approve over an open critical or high finding. Findings flagged as changing the scope go to the Supervisor (`scope` mode); out-of-scope ones become lines in `backlog.jsonl` and `factory status T-NNNN` counts them.
+- Milestone 2 ends at `risk`: after approval the task parks there with the note `Approved in round N. Ready for risk classification and merge (milestone 4). Branch <branch>`. `risk` has no handler until milestone 4, so the run stops there. A milestone 1 task parked at `reviewing` runs review round 1 on `factory resume`.
 
 ## When the plan needs human approval
 
@@ -130,8 +137,8 @@ runs/T-0042/
   01-spec/        input.json  output.md   meta.json
   02-build/       input.json  build-report.json  transcript.jsonl  meta.json
   03-verify/      ci-report.json
-  04-review/      security.json  ux.json  ui.json  code.json  screenshots/
-  05-approve/     verdict.json   (one per round: verdict-1.json, verdict-2.json)
+  04-review/      round-N/{security,ux,ui,code}/review.json  screenshots/
+  05-approve/     verdict-N.json (one per round: verdict-1.json, verdict-2.json)
   06-risk/        risk.json
   previews/       P1/{preview.json, what-to-test.md, feedback.json}
   events.jsonl    one event per state transition
@@ -158,5 +165,29 @@ runs/T-0042/
 - `manifest.jsonl` records the `audience` (`internal` or `client`) of every file, Markdown included. Only `questionnaire.json` and `plan.md` are client files, and they are written only through the leak filter.
 - Lifecycle state stays in SQLite; `run.json` is the resume cursor for `factory resume`.
 - Task worktrees live in `<APPTORIA_HOME>/worktrees/`, outside every product repo.
+
+Additions in milestone 2, all `internal`:
+
+```
+runs/T-0042/
+  02-build/R1-a1/            fix unit for verdict round 1 (same files as an increment attempt)
+  03-verify/R1-a1/
+  04-review/round-N/
+    input.json               review bundle: diff summary, CI reports, UI detection, previous findings
+    diff.patch
+    screenshots/             capture.json  home-desktop.png  home-mobile.png ...
+    security/  ux/  ui/  code/    each: input.json  review.json  meta.json  [meta.attempt-K.json]  transcript.jsonl
+  05-approve/
+    round-N/scope/           input.json  meta.json  transcript.jsonl   (only when findings were flagged)
+    round-N/scope-ruling.json
+    round-N/                 input.json  meta.json  transcript.jsonl   (approver; absent for a rule verdict)
+    verdict-N.json
+  backlog.jsonl              out-of-scope findings, one per line
+```
+
+- Fix units are named `R<round>` after the verdict they answer and go through the same build and verify loop as increments.
+- `run.json` gains `reviewRound`, `fixRound`, and `lastFailure` (the last failed step, its cause, and how many times it failed in a row).
+- `meta.json` gains the provider, the failure cause, and the refused tool calls.
+- `factory status T-NNNN` shows the review round, each review's finding counts by severity, the last verdict, the backlog count, the refused tool calls per step, and the last failure.
 
 In phase 1 the folder stays on the Operator's machine and is included in `factory backup`; `factory cost T-NNNN` prints the cost summary. In phase 2 the events go to Postgres for the dashboard.

@@ -7,6 +7,7 @@ import {
   type AnalysisPoint,
   defineFactoryConfig,
   type FactoryConfig,
+  type Finding,
   type InternalQuestion,
   type InternalQuestionnaire,
   loadRuntimeEnv,
@@ -15,8 +16,10 @@ import {
   type Project,
   type QuestionnaireReply,
   type RequesterChannel,
+  type ReviewerKind,
   type RunLog,
   type RuntimeEnv,
+  type ScreenshotCapturer,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   type Task,
@@ -32,27 +35,29 @@ import {
   SqliteProjectRegistry,
   SqliteTaskStore,
 } from "../../adapters/src/index.js";
+import { createBrainToolServer } from "../../brain-mcp/src/index.js";
 import { createOrchestrator, type Orchestrator } from "../src/index.js";
 
 export const OPUS = "claude-opus-5-5";
 export const FABLE = "claude-fable-5-2";
 const SONNET = "claude-sonnet-5-5";
 const HAIKU = "claude-haiku-5-5";
+const claude = (model: string) => ({ provider: "anthropic", model });
 
 export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): FactoryConfig {
   return defineFactoryConfig({
     machines: {
-      normalizer: { model: HAIKU, effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
-      supervisor: { model: FABLE, fallbackModel: OPUS, effort: "high", maxBudgetUsd: 3 },
-      builder: { model: OPUS, effort: "xhigh", maxBudgetUsd: 5 },
-      previewNote: { model: SONNET, maxBudgetUsd: 0.25 },
-      securityReviewer: { model: OPUS, maxBudgetUsd: 1 },
-      uxReviewer: { model: SONNET, maxBudgetUsd: 0.5 },
-      uiReviewer: { model: OPUS, maxBudgetUsd: 1 },
-      codeReviewer: { model: SONNET, maxBudgetUsd: 0.5 },
-      approver: { model: OPUS, maxBudgetUsd: 0.5 },
-      riskClassifier: { model: OPUS, maxBudgetUsd: 0.25 },
-      brainWriter: { model: SONNET, maxBudgetUsd: 0.5 },
+      normalizer: { ...claude(HAIKU), effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
+      supervisor: { ...claude(FABLE), fallback: claude(OPUS), effort: "high", maxBudgetUsd: 3 },
+      builder: { ...claude(OPUS), effort: "xhigh", maxBudgetUsd: 5 },
+      previewNote: { ...claude(SONNET), maxBudgetUsd: 0.25 },
+      securityReviewer: { ...claude(OPUS), maxBudgetUsd: 1 },
+      uxReviewer: { ...claude(SONNET), maxBudgetUsd: 0.5 },
+      uiReviewer: { ...claude(OPUS), maxBudgetUsd: 1 },
+      codeReviewer: { ...claude(SONNET), maxBudgetUsd: 0.5 },
+      approver: { ...claude(OPUS), maxBudgetUsd: 0.5 },
+      riskClassifier: { ...claude(OPUS), maxBudgetUsd: 0.25 },
+      brainWriter: { ...claude(SONNET), maxBudgetUsd: 0.5 },
     },
     limits: {
       taskBudgetUsd: 10,
@@ -190,6 +195,7 @@ export type Harness = {
     handlers?: FakeHandlers;
     channel?: ScriptedChannel;
     wrapRunLog?: (runLog: RunLog) => RunLog;
+    screenshots?: ScreenshotCapturer;
   }): Harness;
   close(): Promise<void>;
   /** Closes the databases and removes the temp folder. */
@@ -203,6 +209,9 @@ export async function makeHarness(options: {
   config?: FactoryConfig;
   defaultCostUsd?: number;
   wrapRunLog?: (runLog: RunLog) => RunLog;
+  screenshots?: ScreenshotCapturer;
+  /** Wire the brain tool server (default true). */
+  brainTools?: boolean;
 }): Promise<Harness> {
   const base = tempDir("apptoria-orch-");
   const home = join(base, "home");
@@ -220,6 +229,7 @@ export async function makeHarness(options: {
     handlers: FakeHandlers,
     channel: ScriptedChannel,
     wrapRunLog?: (runLog: RunLog) => RunLog,
+    screenshots?: ScreenshotCapturer,
   ): Harness => {
     const store = new SqliteTaskStore({ path: env.dbPath });
     const projects = new SqliteProjectRegistry({ path: env.dbPath });
@@ -242,6 +252,8 @@ export async function makeHarness(options: {
       notifier,
       config,
       env,
+      ...(options.brainTools !== false ? { brainTools: createBrainToolServer } : {}),
+      ...(screenshots ? { screenshots } : {}),
     });
     const project: Project = {
       tenantId: env.tenantId,
@@ -265,7 +277,12 @@ export async function makeHarness(options: {
       orchestrator,
       project,
       reopen: (o = {}) =>
-        build(o.handlers ?? handlers, o.channel ?? new ScriptedChannel(), o.wrapRunLog),
+        build(
+          o.handlers ?? handlers,
+          o.channel ?? new ScriptedChannel(),
+          o.wrapRunLog,
+          o.screenshots ?? screenshots,
+        ),
       close: async () => {
         await store.close();
         await projects.close();
@@ -281,6 +298,7 @@ export async function makeHarness(options: {
     options.handlers,
     options.channel ?? new ScriptedChannel(),
     options.wrapRunLog,
+    options.screenshots,
   );
   harness.project = await harness.projects.upsert({
     tenantId: env.tenantId,
@@ -433,9 +451,46 @@ export const fixFile = (n: number) => ({
   [`test/broken${n}.test.mjs`]: `import test from "node:test";\nimport assert from "node:assert";\ntest("fixed ${n}", () => assert.strictEqual(2, 2));\n`,
 });
 
+const PREFIX: Record<ReviewerKind, string> = { security: "SEC", ux: "UX", ui: "UI", code: "CODE" };
+
+/** A finding of a reviewer kind, `SEC-1` and so on. */
+export function finding(
+  kind: ReviewerKind,
+  n: number,
+  severity: Finding["severity"],
+  extra: Partial<Finding> = {},
+): Finding {
+  return {
+    id: `${PREFIX[kind]}-${n}`,
+    severity,
+    title: `${kind} finding ${n}`,
+    detail: `Detail of ${kind} finding ${n}.`,
+    file: "src/part1.mjs",
+    line: 1,
+    scopeChange: false,
+    ...extra,
+  };
+}
+
+/** A reviewer reply with the given findings. */
+export function reviewerReply(findings: Finding[] = [], summary = "Reviewed the change.") {
+  return { structuredOutput: { summary, findings } };
+}
+
+/** Handlers for the four reviewers that find nothing. */
+export function cleanReviewers(): FakeHandlers {
+  return {
+    securityReviewer: () => reviewerReply(),
+    uxReviewer: () => reviewerReply(),
+    uiReviewer: () => reviewerReply(),
+    codeReviewer: () => reviewerReply(),
+  };
+}
+
 /** Handlers for a plain one-increment run with no questions and no approval. */
 export function simpleHandlers(builder: FakeHandler | FakeHandler[]): FakeHandlers {
   return {
+    ...cleanReviewers(),
     normalizer: () => normalized(),
     "supervisor:analyze": () => ({
       structuredOutput: analysis([
@@ -449,4 +504,51 @@ export function simpleHandlers(builder: FakeHandler | FakeHandler[]): FakeHandle
 
 export async function readJson(h: Harness, taskId: string, path: string): Promise<unknown> {
   return h.runLog.readJson(ref(h, taskId), path);
+}
+
+/** The SQL helper of the planted flaw: a query built by string concatenation. */
+export const PLANTED_FLAW_FILES = {
+  "src/users.js": `export function findUserQuery(name) {\n  return "SELECT * FROM users WHERE name = '" + name + "'";\n}\n`,
+  "test/users.test.mjs": `import test from "node:test";\nimport assert from "node:assert";\nimport { findUserQuery } from "../src/users.js";\ntest("finds a user by name", () => assert.ok(findUserQuery("ana").includes("ana")));\n`,
+};
+
+/** The fix of the planted flaw: a parameterized query and a regression test. */
+export const FIXED_FLAW_FILES = {
+  "src/users.js": `export function findUserQuery(name) {\n  return { text: "SELECT * FROM users WHERE name = $1", values: [name] };\n}\n`,
+  "test/users.test.mjs": `import test from "node:test";\nimport assert from "node:assert";\nimport { findUserQuery } from "../src/users.js";\ntest("finds a user by name", () => assert.deepStrictEqual(findUserQuery("ana").values, ["ana"]));\ntest("keeps input out of the SQL text", () => assert.ok(!findUserQuery("x' OR '1'='1").text.includes("OR")));\n`,
+};
+
+/** Builder call 1 of the Done scenario: commits the planted flaw with a passing test. */
+export function plantedFlawBuilder(output: unknown = builderOutput): FakeHandler {
+  return buildStep(PLANTED_FLAW_FILES, { output });
+}
+
+/**
+ * A fix-round builder. With files, commits them; without, rewrites `fix-log.txt` and commits it
+ * each call, so every fix round has a commit.
+ */
+export function fixBuilder(files?: Record<string, string>): FakeHandler {
+  return async (req, callIndex) => {
+    const content = files ?? { "fix-log.txt": `fix ${callIndex + 1}\n` };
+    return buildStep(content, {
+      commit: `fix(${req.taskId}): address review findings`,
+      output: {
+        ...builderOutput,
+        summary: "Fixed the review findings.",
+        findingsAddressed: [{ findingId: "SEC-1", how: "Parameterized the query." }],
+      },
+    })(req, callIndex);
+  };
+}
+
+/** An approver reply that requests the given changes. */
+export function changesRequested(changes: { findingId: string; instruction: string }[]) {
+  return {
+    structuredOutput: {
+      decision: "changes_requested",
+      changes,
+      waived: [],
+      reasoning: "Blocking findings are open.",
+    },
+  };
 }

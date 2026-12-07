@@ -14,6 +14,7 @@ export {
   programName,
 } from "./bash-rules.js";
 export { evaluateToolCall, guardFor } from "./evaluate.js";
+export { evaluateMcpCall, parseMcpToolName } from "./mcp-rules.js";
 export {
   canonicalRoot,
   isInside,
@@ -22,9 +23,11 @@ export {
   resolvePath,
 } from "./paths.js";
 export {
+  approverPolicy,
   builderPolicy,
   noToolsPolicy,
   type PolicyKind,
+  reviewerPolicy,
   supervisorPolicy,
   type ToolPolicy,
 } from "./policies.js";

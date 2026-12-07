@@ -92,22 +92,22 @@ flowchart TD
 
 There are three kinds of step, as in the video: **code** (deterministic), **agent** (reasons), and **human** (approves). The table summarizes each machine and its contract.
 
-| # | Machine | Kind | Model | Input | Output (validated) | Success criterion |
-|---|---|---|---|---|---|---|
-| 1 | Normalizer | Code + agent | Haiku 5.5 | CLI text (phase 1); issue or Sentry event (phase 2+) | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
-| 2 | Product Supervisor | Agent | Fable 5.2 | `Task` + brain + standards + repo code (read-only) + previous answers and feedback | **Analyze mode:** `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json`. **Plan mode:** `spec.md` with the chosen stack, goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table, which the Client never sees | No point without a source; only asks what changes what gets built; every criterion is checkable by a test or a screenshot; does not contradict the brain. See [intake-questionnaire.md](intake-questionnaire.md) and section 4.2 |
-| 2b | Requester answers | Human | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
-| 3 | Builder | Agent | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
-| 4 | Verification | Code | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
-| 4b | Preview publisher (optional) | Code + agent | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Local URL (phase 1) or protected URL (phase 2+), `what-to-test.md` | Sample data, no real data, served from the task worktree and never from `main`. See [previews.md](previews.md) |
-| 5a | Security reviewer | Agent | Opus 5.5 (optionally another family) | Diff + spec + brain (security section) | `review.json` with findings (severity, file, line, suggested fix) | No open critical or high findings |
-| 5b | UX reviewer | Agent | Sonnet 5.5 | Spec + described flow + screenshots + client persona from the brain | `review.json` | Flow is understandable for the persona, minimal steps, copy in the right language |
-| 5c | UI reviewer | Agent | Opus 5.5 (vision) | Playwright screenshots on mobile and desktop + visual guide from the brain | `review.json` | Visual consistency, basic accessibility, nothing broken on screen |
-| 5d | Code reviewer | Agent | Sonnet 5.5 | Diff + brain conventions | `review.json` | Follows architecture and conventions, no obvious duplication |
-| 6 | Approver | Agent | Opus 5.5 | The four `review.json` + `ci-report.json` + spec | `verdict.json`: `approve` or `changes_requested` with a prioritized list | Decides based on the findings, not on its own opinion of the code |
-| 7 | Risk classifier | Code + agent | Rules + Opus 5.5 | Diff, touched paths, spec | `risk.json`: `low`, `medium`, or `high` with reasons | Final level is the maximum of rules and model; the model can never lower what the rules raise |
-| 8 | Merge | Code / human | None | Task branch + `risk.json` | Merge into the project's local `main` (phase 1) or a PR (phase 2+) | Green checks; Operator approval if risk is not low |
-| 9 | Brain writer | Agent | Sonnet 5.5 | Spec, merged diff, review history | A brain change on its own branch, merged through the same gate (or a direct entry for a low-risk note) | Records only new decisions; never rewrites history |
+| # | Machine | Kind | Provider | Model | Input | Output (validated) | Success criterion |
+|---|---|---|---|---|---|---|---|
+| 1 | Normalizer | Code + agent | anthropic | Haiku 5.5 | CLI text (phase 1); issue or Sentry event (phase 2+) | `Task` (id, kind, repo, priority, clean description, attachments) | Valid schema; duplicate tasks detected and merged |
+| 2 | Product Supervisor | Agent | anthropic | Fable 5.2 | `Task` + brain + standards + repo code (read-only) + previous answers and feedback | **Analyze mode:** `analysis.json` (each point with its source: user, brain with path, standard, or question) and `questionnaire.json`. **Plan mode:** `spec.md` with the chosen stack, goal, scope, out of scope, verifiable acceptance criteria, usable increments, and affected files; `plan.internal.md` adds the sources table, which the Client never sees | No point without a source; only asks what changes what gets built; every criterion is checkable by a test or a screenshot; does not contradict the brain. See [intake-questionnaire.md](intake-questionnaire.md) and section 4.2 |
+| 2b | Requester answers | Human | None | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
+| 3 | Builder | Agent | anthropic | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
+| 4 | Verification | Code | None | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
+| 4b | Preview publisher (optional) | Code + agent | anthropic | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Local URL (phase 1) or protected URL (phase 2+), `what-to-test.md` | Sample data, no real data, served from the task worktree and never from `main`. See [previews.md](previews.md) |
+| 5a | Security reviewer | Agent | anthropic | Opus 5.5 (optionally another family) | Diff + spec + brain (security section) | `review.json` with findings (severity, file, line, suggested fix) | No open critical or high findings |
+| 5b | UX reviewer | Agent | anthropic | Sonnet 5.5 | Spec + described flow + screenshots + client persona from the brain | `review.json` | Flow is understandable for the persona, minimal steps, copy in the right language |
+| 5c | UI reviewer | Agent | anthropic | Opus 5.5 (vision) | Playwright screenshots on mobile and desktop + visual guide from the brain | `review.json` | Visual consistency, basic accessibility, nothing broken on screen |
+| 5d | Code reviewer | Agent | anthropic | Sonnet 5.5 | Diff + brain conventions | `review.json` | Follows architecture and conventions, no obvious duplication |
+| 6 | Approver | Agent | anthropic | Opus 5.5 | The four `review.json` + `ci-report.json` + spec | `verdict.json`: `approve` or `changes_requested` with a prioritized list | Decides based on the findings, not on its own opinion of the code |
+| 7 | Risk classifier | Code + agent | anthropic | Rules + Opus 5.5 | Diff, touched paths, spec | `risk.json`: `low`, `medium`, or `high` with reasons | Final level is the maximum of rules and model; the model can never lower what the rules raise |
+| 8 | Merge | Code / human | None | None | Task branch + `risk.json` | Merge into the project's local `main` (phase 1) or a PR (phase 2+) | Green checks; Operator approval if risk is not low |
+| 9 | Brain writer | Agent | anthropic | Sonnet 5.5 | Spec, merged diff, review history | A brain change on its own branch, merged through the same gate (or a direct entry for a low-risk note) | Records only new decisions; never rewrites history |
 
 ### 4.1 Why these models
 
@@ -117,9 +117,9 @@ Reference prices as of December 5, 2026, per million input / output tokens: Opus
 - **Opus 5.5** is the default wherever a mistake is expensive: builder, approver, risk classifier, security, and UI (for its vision). It is cheaper than Opus 5 and has a 1M context window.
 - **Sonnet 5.5** for reviews that follow written rules (code, UX) and for the brain writer. It costs half as much and is a different model from the builder, which reduces the "reviewing yourself" bias the video mentions.
 - **Haiku 5.5** to normalize and classify intake: nearly free, and the task is simple.
-- **Another model family** (for example, an OpenAI or Google model) as a second security reviewer. The video recommends it to avoid family bias. It is designed as an optional adapter (`ReviewerProvider`) so we don't depend on it from day one. Decided: not used in phase 1 (section 9).
+- **Another model family** (for example, an OpenAI or Google model) as a second security reviewer. The video recommends it to avoid family bias. It was first designed as an optional reviewer adapter; decision 0016 replaced that with engines selected per machine in the config, so any machine can move to another family. Decided: not used in phase 1 (section 9).
 
-Each machine's model lives in `factory.config.ts`, not in the machine's code, so it can change without touching anything else.
+Each machine's provider and model live in `factory.config.ts`, not in the machine's code, so they can change without touching anything else. Decision 0016 makes the factory provider-independent: every machine names a `provider` (today `anthropic` for all, the only registered engine) and an optional fallback on any provider; each engine declares its capabilities, and the factory refuses to start when a machine is assigned to an engine that cannot run it. A second family is added by registering another engine, not by changing a machine.
 
 ### 4.2 The Product Supervisor
 
@@ -230,7 +230,7 @@ Rule for every design decision: **design for all 3 phases, build only what the c
 
 | Mechanism | In phase 1 | What it enables later |
 |---|---|---|
-| Interfaces (ports) for every external dependency: `TaskQueue`, `TaskStore`, `Runner`, `Notifier`, `PreviewHost`, `ProjectHost`, `ReviewerProvider`, `IntakeChannel` | Local implementations: SQLite, local processes, terminal, localhost previews, local git repos, CLI | Switch to Postgres, workers, GitHub repos and PRs, hosted previews, a portal, or Managed Agents by implementing the same interface, without touching the machines |
+| Interfaces (ports) for every external dependency: `TaskQueue`, `TaskStore`, `Runner`, `Notifier`, `PreviewHost`, `ProjectHost`, `AgentEngine` (one per provider, decision 0016), `IntakeChannel` | Local implementations: SQLite, local processes, terminal, localhost previews, local git repos, CLI | Switch to Postgres, workers, GitHub repos and PRs, hosted previews, a portal, or Managed Agents by implementing the same interface, without touching the machines |
 | `tenantId` and `projectId` on `Task` and every record | A single value | Multi-tenant without migrating data |
 | `audience` field (`internal` / `client`) on every artifact | Everything is internal | The Operator forwards to the Client (phase 2) and the User sees their own (phase 3) without manual filtering |
 | Roles instead of people: Operator, Client, User | One Operator | Multiple Operators, Clients through an intermediary, direct Users |
@@ -241,7 +241,7 @@ Before closing each milestone of the build plan, we ask: **does what we built fo
 
 ## 9. Open decisions for the Operator
 
-1. ~~**Other model families.**~~ Decided on December 5, 2026: Claude models only in phase 1. The `ReviewerProvider` adapter stays ready to add another family later (see `brain/decisions/0006`).
+1. ~~**Other model families.**~~ Decided on December 5, 2026: Claude models only in phase 1. Another family can be added later as an engine selected per machine in the config (see `brain/decisions/0006` and `0016`).
 2. ~~**Phase 1 execution.**~~ Decided on December 6, 2026: the factory runs locally and products are local projects pushed to GitHub at will (see `brain/decisions/0013`).
 3. **Hosting for Client apps.** Deferred to phase 2+. The current proposal is Vercel + Supabase.
 4. **Notification channel** (Telegram, WhatsApp, Slack, or email). Deferred to phase 2+; phase 1 uses the terminal.

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ALLOWED_TRANSITIONS, canTransition } from "../src/index.js";
 
 describe("ALLOWED_TRANSITIONS", () => {
-  it("contains the lifecycle diagram edges used in milestone 1", () => {
+  it("contains the lifecycle diagram edges used in milestones 1 and 2", () => {
     const edges: [string, string][] = [
       ["queued", "analyzing"],
       ["analyzing", "awaiting_answers"],
@@ -19,6 +19,7 @@ describe("ALLOWED_TRANSITIONS", () => {
       ["verifying", "reviewing"],
       ["blocked", "building"],
       ["blocked", "analyzing"],
+      ["blocked", "reviewing"],
     ];
     for (const [from, to] of edges) {
       expect(canTransition(from as never, to as never), `${from} -> ${to}`).toBe(true);
@@ -41,6 +42,6 @@ describe("ALLOWED_TRANSITIONS", () => {
     expect(canTransition("analyzing", "building")).toBe(false);
     expect(canTransition("awaiting_answers", "plan_ready")).toBe(false);
     expect(canTransition("verifying", "merged")).toBe(false);
-    expect(canTransition("blocked", "reviewing")).toBe(false);
+    expect(canTransition("blocked", "approving")).toBe(false);
   });
 });

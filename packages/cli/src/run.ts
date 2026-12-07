@@ -2,21 +2,46 @@ import { parseArgs } from "node:util";
 import { FsRunLog, SqliteTaskStore } from "@apptoria/adapters";
 import {
   CostSummarySchema,
+  checkEngineAssignments,
   loadRuntimeEnv,
   MACHINES,
+  type Review,
+  ReviewerKindSchema,
+  ReviewSchema,
+  RunEventSchema,
+  type RunLog,
   RunStateSchema,
   type TaskRecord,
+  type TaskRef,
+  type Verdict,
+  VerdictSchema,
 } from "@apptoria/core";
+import { RUN_PATHS, readMetas } from "@apptoria/orchestrator";
+import { answerCommand } from "./answer-command.js";
+import { describeEngines } from "./compose.js";
+import { doctorCommand } from "./doctor.js";
+import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
+import { commandPrefix, nextStepHints } from "./hints.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
-import { renderStatus, type StatusDetails } from "./status.js";
-import { cancelCommand, resumeCommand, taskCommand, UsageError } from "./task-command.js";
+import { planCommand } from "./plan-command.js";
+import { mergeDenied, renderStatus, renderTaskDetail, type StatusDetails } from "./status.js";
+import {
+  cancelCommand,
+  parse,
+  requireTaskId,
+  resumeCommand,
+  taskCommand,
+  UsageError,
+} from "./task-command.js";
 
+export { apiKeyLine, apiKeyLines, providersInUse } from "./engine-report.js";
 export type { Io } from "./io.js";
 
 const VERSION = "0.1.0";
 
-const HELP = `Usage: factory <command> [options]
+const HELP = `Usage: corepack pnpm factory <command> [options]
+(from the factory folder; pnpm factory with pnpm on the path, or factory when linked)
 
 Commands:
   task "<text>" --repo <path>   Create a task for a product repo and run it
@@ -26,15 +51,28 @@ Commands:
       --budget <usd>                            Spend cap for the task (default from the config)
       --no-input                                Never prompt: park at questions or plan review
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
-      --instructions "<text>"                   Required for a blocked task
+      --instructions "<text>"                   Extra instructions for a blocked task (optional)
+      --instructions-file <path>                The same, read from a text file
+      --force                                   Retry after the same non-retryable failure twice
       --no-input                                Never prompt
+  answer T-NNNN                 Answer the questions of a parked task without prompting
+      --template <file.json>                    Write an answers file with the suggestions selected
+      --answers <file.json>                     Submit the edited file, then continue the run
+      --no-run                                  Only record the answers
+  plan T-NNNN                   Review the plan of a parked task without prompting
+      --show                                    Print the plan and why it needs approval
+      --approve                                 Approve it, then continue the run
+      --refine "<comments>"                     Send it back to analysis with comments
+      --refine-file <path>                      The same, comments read from a text file
   cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
-  status                        Show every task and its state
-  config                        Show the models, budgets, and limits in use
+  status [T-NNNN]               Show every task and its state, or the details of one task
+  config                        Show the provider and model per machine, budgets, and limits
+  doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
 
-Exit codes for task and resume: 0 parked or ready for review, 2 blocked, 3 cancelled.
-Other commands: 0 success. Any command: 1 usage or internal error.
+Exit codes for task, resume, answer, and plan: 0 parked or ready for review, 2 blocked,
+3 cancelled. doctor: 0 ready for a real run, 1 not ready. Other commands: 0 success.
+Any command: 1 usage or internal error.
 
 Environment:
   APPTORIA_HOME          Factory data folder (default .apptoria in this install)
@@ -44,24 +82,17 @@ Environment:
   APPTORIA_OPERATOR      Recorded as requestedBy (default operator)
   APPTORIA_CONFIG        Path to a compiled factory config module
   APPTORIA_BRAIN_DIR     Factory brain folder (default the brain/ folder of this install)
-  APPTORIA_AGENT_RUNNER  claude (default) or fake for a key-free dry run
+  APPTORIA_AGENT_RUNNER  Unset: each machine uses the provider in the config. anthropic forces
+                         every machine onto that engine (claude is an alias); fake runs a
+                         key-free dry run
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
-  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (environment or .env in this folder)`;
+  APPTORIA_FAKE_FALLTHROUGH  1: scripted steps first, the real engine after (see
+                         examples/planted-flaw)
+  APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
+                         (default: Chrome, then Edge, then a Chromium under <home>/browsers)
 
-/** Says whether the key is set and where it came from, never its value. */
-export function apiKeyLine(runner: "claude" | "fake", io: Io): string {
-  if (runner === "fake") return "API key: not needed (fake runner)";
-  if (!io.env.ANTHROPIC_API_KEY?.trim()) {
-    return "API key: ANTHROPIC_API_KEY missing (add it to .env in the factory folder)";
-  }
-  const source = io.envFromFile?.has("ANTHROPIC_API_KEY") ? ".env file" : "environment";
-  const key = io.env.ANTHROPIC_API_KEY.trim();
-  // Shape check only: Console keys start with sk-ant-. The value itself is never printed.
-  if (!key.startsWith("sk-ant-")) {
-    return `API key: ANTHROPIC_API_KEY found (${source}) but it does not look like a Claude Console key (expected it to start with sk-ant-); check for a typo, quotes, or a key from another service`;
-  }
-  return `API key: ANTHROPIC_API_KEY found (${source})`;
-}
+One key variable per provider in use (environment or .env in this folder):
+  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)`;
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });
@@ -83,6 +114,77 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
   return details;
 }
 
+/** Review round extras for the detail view: reviews of the round, the latest verdict, backlog lines. */
+async function reviewDetails(
+  runLog: RunLog,
+  ref: TaskRef,
+  round: number | undefined,
+): Promise<{ reviews: Review[]; verdict?: Verdict; backlogCount: number }> {
+  const read = (path: string) => runLog.readJson(ref, path).catch(() => undefined);
+  const reviews: Review[] = [];
+  let verdict: Verdict | undefined;
+  if (round !== undefined) {
+    for (const kind of ReviewerKindSchema.options) {
+      const parsed = ReviewSchema.safeParse(await read(RUN_PATHS.review(round, kind)));
+      if (parsed.success) reviews.push(parsed.data);
+    }
+    for (let n = round; n >= 1 && verdict === undefined; n--) {
+      const parsed = VerdictSchema.safeParse(await read(RUN_PATHS.verdict(n)));
+      if (parsed.success) verdict = parsed.data;
+    }
+  }
+  const backlog = (await runLog.readText(ref, RUN_PATHS.backlog).catch(() => undefined)) ?? "";
+  const backlogCount = backlog.split("\n").filter((l) => l.trim()).length;
+  return { reviews, ...(verdict ? { verdict } : {}), backlogCount };
+}
+
+/** `factory status T-NNNN`: the detail view of one task. Spends nothing, needs no config. */
+async function statusOfTask(id: string, io: Io): Promise<number> {
+  const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
+  const store = new SqliteTaskStore({ path: env.dbPath });
+  try {
+    const record = await store.get(env.tenantId, id);
+    if (!record) throw new UsageError(`Task ${id} not found`);
+    const runLog = new FsRunLog({ runsDir: env.runsDir });
+    const ref = { tenantId: record.task.tenantId, taskId: id };
+    const run = RunStateSchema.safeParse(
+      await runLog.readJson(ref, "run.json").catch(() => undefined),
+    );
+    const cost = CostSummarySchema.safeParse(
+      await runLog.readJson(ref, "cost.json").catch(() => undefined),
+    );
+    const metas = await readMetas(runLog, ref).catch(() => []);
+    const eventsText = (await runLog.readText(ref, "events.jsonl").catch(() => undefined)) ?? "";
+    const events = eventsText
+      .split("\n")
+      .filter((l) => l.trim())
+      .flatMap((l) => {
+        try {
+          const parsed = RunEventSchema.safeParse(JSON.parse(l));
+          return parsed.success ? [parsed.data] : [];
+        } catch {
+          return [];
+        }
+      });
+    const review = await reviewDetails(runLog, ref, run.success ? run.data.reviewRound : undefined);
+    io.out(
+      renderTaskDetail(
+        {
+          record,
+          ...(run.success ? { run: run.data } : {}),
+          ...(cost.success ? { cost: cost.data } : {}),
+          denied: mergeDenied(metas, events),
+          ...review,
+        },
+        nextStepHints(record, commandPrefix(io.env)),
+      ),
+    );
+    return 0;
+  } finally {
+    await store.close();
+  }
+}
+
 async function dispatch(command: string, rest: string[], io: Io): Promise<number> {
   switch (command) {
     case "help":
@@ -95,27 +197,46 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
     case "cancel":
       return cancelCommand(rest, io);
     case "status": {
+      const { positionals } = parse(rest, {});
+      if (positionals.length > 0) {
+        return statusOfTask(requireTaskId(positionals, "factory status [T-NNNN]"), io);
+      }
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const store = new SqliteTaskStore({ path: env.dbPath });
       try {
         const records = await store.list(env.tenantId);
         io.out(`Factory data: ${env.home}  (tenant ${env.tenantId})`);
-        io.out(apiKeyLine(env.agentRunner, io));
-        io.out(renderStatus(records, await statusDetails(env.runsDir, records)));
+        const catalog = describeEngines(env, io);
+        const report = await engineReport(env, catalog);
+        const providers = report.config ? providersInUse(report.config) : catalog.providers();
+        for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
+        for (const line of report.lines) io.out(line);
+        io.out(
+          renderStatus(records, await statusDetails(env.runsDir, records), commandPrefix(io.env)),
+        );
       } finally {
         await store.close();
       }
       return 0;
     }
+    case "answer":
+      return answerCommand(rest, io);
+    case "plan":
+      return planCommand(rest, io);
+    case "doctor":
+      return doctorCommand(rest, io);
     case "config": {
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const config = await loadFactoryConfig(env.configPath);
       for (const machine of MACHINES) {
         const m = config.machines[machine];
-        const fallback = m.fallbackModel ? ` (fallback ${m.fallbackModel})` : "";
-        io.out(`${machine.padEnd(18)} ${m.model}${fallback}  max $${m.maxBudgetUsd}`);
+        const fallback = m.fallback ? ` (fallback ${m.fallback.provider}/${m.fallback.model})` : "";
+        io.out(`${machine.padEnd(18)} ${m.provider}/${m.model}${fallback}  max $${m.maxBudgetUsd}`);
       }
       io.out(`limits: ${JSON.stringify(config.limits)}`);
+      for (const problem of checkEngineAssignments(config, describeEngines(env, io))) {
+        io.out(`Engine problem: ${problem}`);
+      }
       return 0;
     }
     default:

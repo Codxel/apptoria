@@ -1,9 +1,10 @@
-import { StepMetaSchema } from "@apptoria/core";
+import { ENGINE_PERMISSION_RULE, StepMetaSchema } from "@apptoria/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import factoryConfig from "../../../factory.config.js";
 import {
   BuilderOutputSchema,
+  MAX_RUNS_PER_STEP,
   type MachineCall,
   NormalizerOutputSchema,
   RETRY_HEADING,
@@ -53,6 +54,7 @@ describe("runMachine", () => {
       tenantId: "local",
       projectId: "shop",
       taskId: "T-0001",
+      provider: "anthropic",
       model: "claude-fable-5-2",
       fallbackModel: "claude-opus-5-5",
       effort: "high",
@@ -64,6 +66,20 @@ describe("runMachine", () => {
     });
     expect(req?.maxTurns).toBeUndefined();
     expect(req?.outputSchema).toMatchObject({ type: "object" });
+  });
+
+  it("passes tool servers through to the engine, on retries too", async () => {
+    const toolServers = [{ name: "brain", tools: [] }];
+    const runner = new ScriptedRunner([
+      { structuredOutput: { value: "" } },
+      { structuredOutput: { value: "x" } },
+    ]);
+    const result = await runMachine(ctx(runner), call({ toolServers }));
+    expect(result.ok).toBe(true);
+    expect(runner.requests.map((r) => r.toolServers)).toEqual([toolServers, toolServers]);
+    const plain = new ScriptedRunner([{ structuredOutput: { value: "x" } }]);
+    await runMachine(ctx(plain), call());
+    expect("toolServers" in (plain.requests[0] ?? {})).toBe(false);
   });
 
   it("caps the budget at what is left of the task and passes maxTurns", async () => {
@@ -92,6 +108,7 @@ describe("runMachine", () => {
       mode: "analyze",
       round: 1,
       attempt: 1,
+      provider: "anthropic",
       model: "claude-fable-5-2",
       modelsUsed: ["claude-fable-5-2"],
       promptVersion: "abcdef123456",
@@ -167,6 +184,35 @@ describe("runMachine", () => {
       attempt: 2,
       model: "claude-opus-5-5",
       fallback: { from: "claude-fable-5-2", to: "claude-opus-5-5", reason: "refusal" },
+    });
+  });
+
+  it("reruns a refusal on a fallback of another provider without fallbackModel", async () => {
+    const config = {
+      ...factoryConfig,
+      machines: {
+        ...factoryConfig.machines,
+        supervisor: {
+          ...factoryConfig.machines.supervisor,
+          fallback: { provider: "other-ai", model: "other-large" },
+        },
+      },
+    };
+    const runner = new ScriptedRunner([
+      { outcome: "refusal", errors: ["refused"] },
+      { structuredOutput: { value: "ok" } },
+    ]);
+    const result = await runMachine({ ...ctx(runner), config }, call());
+    expect(result.ok).toBe(true);
+    expect(runner.requests[0]).toMatchObject({ provider: "anthropic", model: "claude-fable-5-2" });
+    expect(runner.requests[0]?.fallbackModel).toBeUndefined();
+    expect(runner.requests[1]).toMatchObject({ provider: "other-ai", model: "other-large" });
+    expect(runner.requests[1]?.fallbackModel).toBeUndefined();
+    expect(result.metas.map((m) => m.provider)).toEqual(["anthropic", "other-ai"]);
+    expect(result.metas[1]?.fallback).toEqual({
+      from: "claude-fable-5-2",
+      to: "other-large",
+      reason: "refusal",
     });
   });
 
@@ -246,6 +292,145 @@ describe("runMachine", () => {
     const result = await runMachine(ctx(runner, 1), call());
     expect(result).toMatchObject({ ok: false, reason: "budget_exceeded" });
     expect(result.metas).toHaveLength(1);
+  });
+});
+
+describe("runMachine retry rule (milestone 2 design 5.3)", () => {
+  const refused = {
+    tool: "StructuredOutput",
+    ruleId: ENGINE_PERMISSION_RULE,
+    reason: "the engine's permission mode refused this tool",
+  };
+
+  it("retries model_output once with the errors as feedback", async () => {
+    const runner = new ScriptedRunner([
+      { outcome: "invalid_output", cause: "model_output", errors: ["bad shape"] },
+      { structuredOutput: { value: "ok" } },
+    ]);
+    const result = await runMachine(ctx(runner), call());
+    expect(result.ok).toBe(true);
+    expect(runner.requests[1]?.prompt).toContain("- bad shape");
+    expect(result.metas[0]?.cause).toBe("model_output");
+    expect(result.metas[1]?.cause).toBeUndefined();
+  });
+
+  it("gives failed validation the cause model_output", async () => {
+    const runner = new ScriptedRunner([
+      { structuredOutput: { value: "" } },
+      { structuredOutput: { value: "" } },
+    ]);
+    const result = await runMachine(ctx(runner), call());
+    expect(result).toMatchObject({ ok: false, reason: "invalid_output", cause: "model_output" });
+    expect(runner.requests).toHaveLength(2);
+  });
+
+  it.each([
+    ["tool_refused", "invalid_output"],
+    ["engine_config", "error"],
+    ["auth", "error"],
+    ["billing", "error"],
+    ["tool_refused", "refusal"],
+  ] as const)(
+    "stops on %s (%s) after one run, with no retry and no fallback",
+    async (cause, outcome) => {
+      const runner = new ScriptedRunner([
+        {
+          outcome,
+          cause,
+          errors: ["x"],
+          ...(cause === "tool_refused" ? { deniedToolCalls: [refused] } : {}),
+        },
+        { structuredOutput: { value: "ok" } },
+      ]);
+      const result = await runMachine(ctx(runner), call());
+      expect(result).toMatchObject({ ok: false, cause });
+      expect(runner.requests).toHaveLength(1);
+      expect(result.metas).toHaveLength(1);
+      expect(result.metas[0]?.cause).toBe(cause);
+    },
+  );
+
+  it("records the denied tools in the meta", async () => {
+    const runner = new ScriptedRunner([
+      {
+        outcome: "invalid_output",
+        cause: "tool_refused",
+        deniedToolCalls: [refused, { tool: "Read", ruleId: "G3", reason: "outside" }],
+      },
+    ]);
+    const result = await runMachine(ctx(runner), call());
+    const meta = StepMetaSchema.parse(result.metas[0]);
+    expect(meta.denied).toEqual([
+      { tool: "StructuredOutput", ruleId: ENGINE_PERMISSION_RULE },
+      { tool: "Read", ruleId: "G3" },
+    ]);
+    expect(meta.deniedToolCalls).toBe(2);
+  });
+
+  it.each(["transient", "unknown"] as const)(
+    "retries an error with cause %s once",
+    async (cause) => {
+      const runner = new ScriptedRunner([
+        { outcome: "error", cause },
+        { outcome: "error", cause },
+      ]);
+      const result = await runMachine(ctx(runner), call());
+      expect(result).toMatchObject({ ok: false, reason: "error", cause });
+      expect(runner.requests).toHaveLength(2);
+    },
+  );
+
+  it("treats a runner that throws as unknown and retries once", async () => {
+    const runner = new ScriptedRunner([]);
+    const result = await runMachine(ctx(runner), call());
+    expect(result).toMatchObject({ ok: false, reason: "error", cause: "unknown" });
+    expect(runner.requests).toHaveLength(2);
+  });
+
+  it("reruns a refusal on the fallback when the cause allows it", async () => {
+    const runner = new ScriptedRunner([
+      { outcome: "refusal", cause: "unknown" },
+      { structuredOutput: { value: "ok" } },
+    ]);
+    const result = await runMachine(ctx(runner), call());
+    expect(result.ok).toBe(true);
+    expect(runner.requests).toHaveLength(2);
+  });
+
+  it.each(["budget_exceeded", "max_turns"] as const)("stops on %s", async (outcome) => {
+    const runner = new ScriptedRunner([{ outcome, cause: "unknown" }]);
+    const result = await runMachine(ctx(runner), call());
+    expect(result).toMatchObject({ ok: false, reason: outcome });
+    expect(runner.requests).toHaveLength(1);
+  });
+
+  it(`runs the engine at most ${MAX_RUNS_PER_STEP} times per step`, async () => {
+    expect(MAX_RUNS_PER_STEP).toBe(3);
+    const runner = new ScriptedRunner([
+      { outcome: "refusal", cause: "unknown" },
+      { outcome: "error", cause: "transient" },
+      { outcome: "invalid_output", cause: "model_output" },
+      { structuredOutput: { value: "ok" } },
+    ]);
+    const result = await runMachine(ctx(runner), call());
+    expect(result).toMatchObject({ ok: false, reason: "invalid_output" });
+    expect(runner.requests).toHaveLength(3);
+    expect(result.metas).toHaveLength(3);
+  });
+
+  it("runs exactly once in probe mode", async () => {
+    for (const first of [
+      { outcome: "error", cause: "transient" },
+      { outcome: "invalid_output", cause: "model_output" },
+      { outcome: "refusal", cause: "unknown" },
+    ] as const) {
+      const runner = new ScriptedRunner([first, { structuredOutput: { value: "ok" } }]);
+      const result = await runMachine({ ...ctx(runner), probe: true }, call());
+      expect(result).toMatchObject({ ok: false, cause: first.cause });
+      expect(runner.requests).toHaveLength(1);
+    }
+    const ok = new ScriptedRunner([{ structuredOutput: { value: "ok" } }]);
+    expect((await runMachine({ ...ctx(ok), probe: true }, call())).ok).toBe(true);
   });
 });
 

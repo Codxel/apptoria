@@ -3,8 +3,20 @@
  * dynamic import, so tests and CI never load it. Everything else here is type-only.
  */
 import { mkdir } from "node:fs/promises";
-import type { HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentRunner, AgentRunRequest, AgentRunResult } from "@apptoria/core";
+import type {
+  createSdkMcpServer,
+  HookCallback,
+  Options,
+  tool,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  type AgentEngine,
+  type AgentRunRequest,
+  type AgentRunResult,
+  type AgentToolServer,
+  mcpToolName,
+} from "@apptoria/core";
+import { CLAUDE_ENGINE } from "./descriptor.js";
 import {
   ClaudeResultMapper,
   type DeniedToolCall,
@@ -81,6 +93,54 @@ export function buildAgentEnv(input: {
   return env;
 }
 
+/** The two SDK functions that build in-process tool servers; injected so tests never load the SDK. */
+export type McpFactories = { createSdkMcpServer: typeof createSdkMcpServer; tool: typeof tool };
+
+/** Full names of every tool of the request's tool servers. */
+export function toolServerNames(servers: readonly AgentToolServer[] | undefined): string[] {
+  return (servers ?? []).flatMap((s) => s.tools.map((t) => mcpToolName(s.name, t.name)));
+}
+
+/** Maps provider-neutral tool servers to in-process SDK MCP servers (design 6.1). */
+export function buildMcpServers(
+  servers: readonly AgentToolServer[],
+  mcp: McpFactories,
+): NonNullable<Options["mcpServers"]> {
+  const out: NonNullable<Options["mcpServers"]> = {};
+  for (const server of servers) {
+    out[server.name] = mcp.createSdkMcpServer({
+      name: server.name,
+      version: APPTORIA_CLIENT_VERSION,
+      ...(server.instructions !== undefined ? { instructions: server.instructions } : {}),
+      alwaysLoad: true,
+      tools: server.tools.map((def) =>
+        mcp.tool(
+          def.name,
+          def.description,
+          def.inputShape,
+          async (args) => {
+            try {
+              const result = await def.handler(args);
+              return {
+                content: [{ type: "text" as const, text: result.text }],
+                ...(result.isError ? { isError: true } : {}),
+              };
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              return {
+                content: [{ type: "text" as const, text: `The tool failed: ${message}` }],
+                isError: true,
+              };
+            }
+          },
+          { annotations: { readOnlyHint: def.readOnly } },
+        ),
+      ),
+    });
+  }
+  return out;
+}
+
 /**
  * Maps a request to SDK `Options` (design section 4.3). Every field name below was checked
  * against `sdk.d.ts` of `@anthropic-ai/claude-agent-sdk@0.3.337`; all exist as written in the
@@ -88,8 +148,20 @@ export function buildAgentEnv(input: {
  */
 export function buildQueryOptions(
   request: AgentRunRequest,
-  deps: { env: Record<string, string>; hook: HookCallback; abortController: AbortController },
+  deps: {
+    env: Record<string, string>;
+    hook: HookCallback;
+    abortController: AbortController;
+    /** Required when the request has tool servers. */
+    mcp?: McpFactories;
+    /** Test only: tool names left out of `allowedTools`, to prove the engine refuses them. */
+    withholdApproval?: readonly string[];
+  },
 ): Options {
+  const servers = request.toolServers ?? [];
+  if (servers.length > 0 && deps.mcp === undefined) {
+    throw new Error("buildQueryOptions needs the SDK tool server factories for tool servers");
+  }
   const systemPrompt: Options["systemPrompt"] =
     request.systemPrompt.kind === "custom"
       ? request.systemPrompt.text
@@ -105,8 +177,14 @@ export function buildQueryOptions(
       ? { additionalDirectories: request.additionalDirectories }
       : {}),
     tools: [...request.tools],
-    // The structured answer tool must be pre-approved too, or dontAsk mode refuses it.
-    allowedTools: [...request.tools, STRUCTURED_OUTPUT_TOOL],
+    // The structured answer tool and every tool server tool must be pre-approved too, or
+    // dontAsk mode refuses them. The PreToolUse hook still decides each call.
+    allowedTools: [...request.tools, STRUCTURED_OUTPUT_TOOL, ...toolServerNames(servers)].filter(
+      (name) => !deps.withholdApproval?.includes(name),
+    ),
+    ...(servers.length > 0 && deps.mcp !== undefined
+      ? { mcpServers: buildMcpServers(servers, deps.mcp) }
+      : {}),
     permissionMode: "dontAsk",
     permissionPrompts: "none",
     // No matcher, so the hook sees every tool. A throwing hook blocks the call.
@@ -149,15 +227,22 @@ export type ClaudeAgentRunnerOptions = {
    * the environment, so a stray `ANTHROPIC_BASE_URL` cannot send the key elsewhere.
    */
   apiBaseUrl?: string;
+  /**
+   * Test only, set only in code: tool names left out of the pre-approved list, so a test can
+   * prove that the engine's permission mode refuses them and the refusal is classified.
+   */
+  withholdApproval?: readonly string[];
 };
 
-/** `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
-export class ClaudeAgentRunner implements AgentRunner {
+/** The `anthropic` engine: `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
+export class ClaudeAgentRunner implements AgentEngine {
+  readonly descriptor = CLAUDE_ENGINE;
   private readonly env: Record<string, string | undefined> | undefined;
   private readonly version: string;
   private readonly configDir: string | undefined;
   private readonly tempDir: string | undefined;
   private readonly apiBaseUrl: string | undefined;
+  private readonly withholdApproval: readonly string[] | undefined;
 
   constructor(options: ClaudeAgentRunnerOptions = {}) {
     this.env = options.env;
@@ -165,13 +250,19 @@ export class ClaudeAgentRunner implements AgentRunner {
     this.configDir = options.configDir;
     this.tempDir = options.tempDir;
     this.apiBaseUrl = options.apiBaseUrl;
+    this.withholdApproval = options.withholdApproval;
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     const base = this.env ?? process.env;
     // Read at call time; passed only through Options.env, never logged or written.
     const apiKey = base.ANTHROPIC_API_KEY?.trim();
-    if (!apiKey) throw new Error(MISSING_API_KEY_MESSAGE);
+    if (!apiKey) {
+      // A result, not a throw, so the failure carries its cause (auth) and is not retried.
+      const missing = new ClaudeResultMapper({ requestedModel: request.model });
+      missing.fail(MISSING_API_KEY_MESSAGE);
+      return missing.finish({ deniedToolCalls: [] });
+    }
 
     for (const dir of [this.configDir, this.tempDir]) {
       if (dir !== undefined) await mkdir(dir, { recursive: true });
@@ -196,6 +287,8 @@ export class ClaudeAgentRunner implements AgentRunner {
       env: agentEnv,
       hook: makePreToolUseHook(request.guard, denials),
       abortController,
+      mcp: { createSdkMcpServer: sdk.createSdkMcpServer, tool: sdk.tool },
+      ...(this.withholdApproval !== undefined ? { withholdApproval: this.withholdApproval } : {}),
     });
     const mapper = new ClaudeResultMapper({
       requestedModel: request.model,

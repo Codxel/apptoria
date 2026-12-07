@@ -1,0 +1,17 @@
+{
+  "name": "@apptoria/brain-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@apptoria/core": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

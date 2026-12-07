@@ -2,12 +2,16 @@ export {
   AGENT_ENV_ALLOWLIST,
   APPTORIA_CLIENT_VERSION,
   buildAgentEnv,
+  buildMcpServers,
   buildQueryOptions,
   ClaudeAgentRunner,
   type ClaudeAgentRunnerOptions,
   engineSchema,
+  type McpFactories,
   MISSING_API_KEY_MESSAGE,
+  toolServerNames,
 } from "./claude/claude-agent-runner.js";
+export { CLAUDE_ENGINE } from "./claude/descriptor.js";
 export {
   ClaudeResultMapper,
   type DeniedToolCall,
@@ -16,15 +20,19 @@ export {
   mapSdkMessages,
   tokensFromModelUsage,
 } from "./claude/map-result.js";
+export { EngineRegistry, type EngineRegistryOptions } from "./engines/registry.js";
 export {
+  FAKE_ENGINE,
   FakeAgentRunner,
   type FakeAgentRunnerOptions,
   type FakeHandler,
   type FakeHandlers,
   type FakeResult,
   type FakeToolCall,
+  fakeMcpCall,
   fakeToolCalls,
 } from "./fake/fake-agent-runner.js";
+export { FallthroughRunner, type ScriptedSteps } from "./fake/fallthrough-runner.js";
 export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";
 export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
 export {
@@ -41,10 +49,35 @@ export {
 } from "./git/local-git-project-host.js";
 export {
   COMMAND_ENV_ALLOWLIST,
+  killTree,
   LocalCommandRunner,
   MAX_OUTPUT_BYTES,
   scrubbedEnv,
 } from "./process/local-command-runner.js";
+export {
+  type DevServer,
+  type DevServerStart,
+  startDevServer,
+} from "./screenshots/dev-server.js";
+export { NoScreenshotCapturer } from "./screenshots/none.js";
+export {
+  type BrowserCandidate,
+  type BrowserLookup,
+  browserInstallHint,
+  type DriverBrowser,
+  type DriverContext,
+  type DriverPage,
+  type DriverRoute,
+  findBrowsers,
+  isLoopbackUrl,
+  loadPlaywrightCore,
+  MAX_SHOT_HEIGHT,
+  noBrowserReason,
+  PlaywrightScreenshotCapturer,
+  type PlaywrightScreenshotCapturerOptions,
+  type ScreenshotDriver,
+  VIEWPORTS,
+} from "./screenshots/playwright-capturer.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
 export { TerminalNotifier } from "./terminal/terminal-notifier.js";

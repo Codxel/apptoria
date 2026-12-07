@@ -2,15 +2,21 @@ import {
   type BuilderOutput,
   BuildReportSchema,
   CiReportSchema,
-  type Spec,
+  NON_RETRYABLE,
   type Workspace,
 } from "@apptoria/core";
 import { builderPolicy, guardFor, type ToolPolicy } from "@apptoria/hooks";
-import { builderCall } from "@apptoria/machines";
+import {
+  type BuilderUnit,
+  builderCall,
+  type FixItem,
+  type MachineResult,
+} from "@apptoria/machines";
 import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
+  brainTools,
   type Ctx,
   ensureWorkspace,
   event,
@@ -20,12 +26,15 @@ import {
   runStep,
   summarize,
 } from "../context.js";
+import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { requireRunState } from "../run-state.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
+import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
+import { type BuildUnit, currentUnit } from "./unit.js";
 
 /** Git identity of the builder's commits (design 5.2 building step 3). */
 export const BUILDER_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
@@ -39,16 +48,6 @@ export const BUILDER_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
 export const MAX_DENIED_TOOL_CALLS = 10;
 export const TRIPWIRE_NOTE = "Security: the default branch moved during the build";
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
-
-export function currentIncrement(spec: Spec, index: number) {
-  const increment = spec.increments[index];
-  if (!increment) {
-    throw new Error(
-      `Increment index ${index} is out of range (${spec.increments.length} increments)`,
-    );
-  }
-  return increment;
-}
 
 async function ciFailureFor(ctx: Ctx, path: string | undefined) {
   if (!path) return undefined;
@@ -94,23 +93,78 @@ async function maybeInstall(ctx: Ctx, ws: Workspace, plan: VerifyPlan): Promise<
   }
 }
 
-function failedOutput(reason: string, errors: string[]): BuilderOutput {
+/**
+ * The builder's view of a unit. For a fix unit, the changes of `verdict-<round>.json` joined with
+ * their findings in verdict order (design 8.4 building). Returns a block note when the verdict
+ * cannot be read or cites a finding that is not in the round's reviews.
+ */
+async function builderUnit(
+  ctx: Ctx,
+  unit: BuildUnit,
+): Promise<{ ok: true; unit: BuilderUnit } | { ok: false; note: string }> {
+  if (unit.kind === "increment") {
+    return { ok: true, unit: { kind: "increment", index: unit.index } };
+  }
+  const verdict = await readVerdict(ctx, unit.round);
+  if (verdict?.decision !== "changes_requested") {
+    return {
+      ok: false,
+      note: `${unit.id}: no verdict with requested changes for review round ${unit.round}`,
+    };
+  }
+  const reviews = Object.values(await readReviews(ctx, unit.round));
+  const byId = new Map(
+    reviews.flatMap((r) => r.findings.map((f) => [f.id, { ...f, reviewer: r.reviewer }] as const)),
+  );
+  const changes: FixItem[] = [];
+  const unknown: string[] = [];
+  for (const change of verdict.changes) {
+    const f = change.findingId !== undefined ? byId.get(change.findingId) : undefined;
+    if (!f) {
+      unknown.push(change.findingId ?? change.instruction);
+      continue;
+    }
+    changes.push({
+      findingId: f.id,
+      reviewer: f.reviewer,
+      severity: f.severity,
+      title: f.title,
+      detail: f.detail,
+      ...(f.file !== undefined ? { file: f.file } : {}),
+      ...(f.line !== undefined ? { line: f.line } : {}),
+      ...(f.suggestedFix !== undefined ? { suggestedFix: f.suggestedFix } : {}),
+      instruction: change.instruction,
+    });
+  }
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      note: `${unit.id}: the verdict of round ${unit.round} cites findings that are not in its reviews: ${summarize(unknown)}`,
+    };
+  }
+  return { ok: true, unit: { kind: "fix", round: unit.round, changes } };
+}
+
+function failedOutput(
+  result: Extract<MachineResult<unknown>, { ok: false }>,
+  denials: Parameters<typeof stepFailureNote>[2],
+): BuilderOutput {
   return {
     status: "failed",
-    summary: `The builder step failed (${reason}): ${summarize(errors, 400)}`,
+    summary: stepFailureNote("The builder step failed", result, denials),
     testsAdded: [],
     criteriaCovered: [],
     scopeQuestions: [],
   };
 }
 
-/** building (design 5.2): one builder run per increment attempt, then the tripwire. */
+/** building (design 5.2, milestone 2 8.4): one builder run per unit attempt, then the tripwire. */
 export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const { runLog } = ctx.d;
   const state = await requireRunState(runLog, ctx.ref);
   const spec = await readSpec(ctx);
-  const increment = currentIncrement(spec, state.incrementIndex);
-  const folder = paths.build(increment.id, state.attempt);
+  const unit = currentUnit(spec, state);
+  const folder = paths.build(unit.id, state.attempt);
 
   const existing = BuildReportSchema.safeParse(
     await runLog.readJson(ctx.ref, `${folder}/build-report.json`),
@@ -121,10 +175,15 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       await block(ctx, "building", clarificationNote(existing.data));
       return "park";
     }
-    await moveTask(ctx, "building", "verifying", `${increment.id} attempt ${state.attempt} built`);
+    await moveTask(ctx, "building", "verifying", `${unit.id} attempt ${state.attempt} built`);
     return "continue";
   }
 
+  const builder = await builderUnit(ctx, unit);
+  if (!builder.ok) {
+    await block(ctx, "building", builder.note);
+    return "park";
+  }
   const allowed = await gate(ctx, "building");
   if (!allowed.ok) return "park";
   const { project, ws } = await ensureWorkspace(ctx);
@@ -137,14 +196,21 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   for (const problem of plan.problems)
     await event(ctx, { type: "notice", step: "build", note: problem });
 
+  const brain = brainTools(ctx, ws);
   let policy: ToolPolicy;
   try {
-    policy = builderPolicy({ worktree: ws.path, extraAllow: plan.extraAllow });
+    policy = builderPolicy({
+      worktree: ws.path,
+      extraAllow: plan.extraAllow,
+      mcpTools: brain.mcpTools,
+    });
   } catch (error) {
     await block(ctx, "building", `brain/factory.json: ${(error as Error).message}`);
     return "park";
   }
-  if (state.incrementIndex === 0 && state.attempt === 1) await maybeInstall(ctx, ws, plan);
+  if (unit.kind === "increment" && unit.index === 0 && state.attempt === 1) {
+    await maybeInstall(ctx, ws, plan);
+  }
 
   const mainBefore = await ctx.d.host.branchSha(project, ws.baseRef);
   const before = await ctx.d.host.head(ws);
@@ -155,8 +221,9 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     {
       schemaVersion: 1,
       taskId: ctx.task.id,
-      incrementId: increment.id,
+      incrementId: unit.id,
       attempt: state.attempt,
+      ...(unit.kind === "fix" ? { fixRound: unit.round, verdict: paths.verdict(unit.round) } : {}),
       branch: ws.branch,
       headShaBefore: before.sha,
       defaultBranch: ws.baseRef,
@@ -177,7 +244,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const call = builderCall({
     task: ctx.task,
     spec,
-    incrementIndex: state.incrementIndex,
+    unit: builder.unit,
     attempt: state.attempt,
     ...(ciFailure ? { ciFailure } : {}),
     ...(state.operatorInstructions !== undefined
@@ -192,9 +259,13 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     cwd: ws.path,
     guard: guardFor(policy),
     tools: [...policy.tools],
+    ...(brain.toolServers.length > 0 ? { toolServers: brain.toolServers } : {}),
     env: { ...BUILDER_GIT_ENV },
   });
-  const { result } = await runStep(ctx, call, { folder, remainingUsd: allowed.remainingUsd });
+  const { result, denials } = await runStep(ctx, call, {
+    folder,
+    remainingUsd: allowed.remainingUsd,
+  });
 
   // Tripwire: an independent check that nothing moved the default branch.
   const mainAfter = await ctx.d.host.branchSha(project, ws.baseRef);
@@ -217,8 +288,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   }
 
   const report = await composeReport(ctx, ws, {
-    output: result.ok ? result.output : failedOutput(result.reason, result.errors),
-    incrementId: increment.id,
+    output: result.ok ? result.output : failedOutput(result, denials),
+    incrementId: unit.id,
     attempt: state.attempt,
     headShaBefore: before.sha,
   });
@@ -238,11 +309,23 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await block(ctx, "building", budgetNote(await computeCost(runLog, ctx.ref, ctx.task)));
     return "park";
   }
+  if (!result.ok && NON_RETRYABLE.has(result.cause)) {
+    // Verifying and another builder attempt cannot fix this cause (design 5.3): stop now.
+    const note = await recordStepFailure(
+      ctx,
+      `${unit.id} attempt ${state.attempt}: the builder step failed`,
+      call,
+      result,
+      denials,
+    );
+    await block(ctx, "building", note);
+    return "park";
+  }
   if (report.status === "needs_clarification") {
     await block(ctx, "building", clarificationNote(report));
     return "park";
   }
-  await moveTask(ctx, "building", "verifying", `${increment.id} attempt ${state.attempt} built`);
+  await moveTask(ctx, "building", "verifying", `${unit.id} attempt ${state.attempt} built`);
   return "continue";
 }
 

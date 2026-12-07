@@ -6,14 +6,18 @@ import {
   type FactoryConfig,
   type Language,
   loadRuntimeEnv,
+  NON_RETRYABLE,
+  RunStateSchema,
   type RuntimeEnv,
   TASK_ID_PATTERN,
   type TaskKind,
   type TaskRecord,
 } from "@apptoria/core";
 import { type Composed, compose } from "./compose.js";
+import { commandPrefix, nextStepHints } from "./hints.js";
 import type { Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
+import { readTextFile } from "./read-text-file.js";
 
 /** Usage or input problem: exit code 1 with a message, no stack trace. */
 export class UsageError extends Error {
@@ -26,7 +30,6 @@ export class UsageError extends Error {
 export const EXIT = { ok: 0, error: 1, blocked: 2, cancelled: 3 } as const;
 
 const KINDS = ["feature", "bugfix", "chore", "new_project"] as const;
-const PARKED = new Set(["awaiting_answers", "plan_review"]);
 
 /** Exit code for the state a command left the task in (design section 2). */
 export function exitCodeFor(record: TaskRecord): number {
@@ -38,13 +41,7 @@ export function exitCodeFor(record: TaskRecord): number {
 export function report(record: TaskRecord, io: Io): number {
   const { task, state, note } = record;
   io.out(`${task.id} is ${state}${note ? `: ${note}` : ""}`);
-  if (PARKED.has(state)) {
-    io.out(`Run: factory resume ${task.id}`);
-  } else if (state === "blocked") {
-    io.out(
-      `Run: factory resume ${task.id} to retry, optionally with --instructions "<what to change>"  (or factory cancel ${task.id})`,
-    );
-  }
+  for (const line of nextStepHints(record, commandPrefix(io.env))) io.out(line);
   return exitCodeFor(record);
 }
 
@@ -65,7 +62,7 @@ function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-function parse<T extends ParseArgsOptionsConfig>(argv: string[], options: T) {
+export function parse<T extends ParseArgsOptionsConfig>(argv: string[], options: T) {
   try {
     return parseArgs({ args: argv, allowPositionals: true, strict: true, options });
   } catch (error) {
@@ -73,7 +70,7 @@ function parse<T extends ParseArgsOptionsConfig>(argv: string[], options: T) {
   }
 }
 
-async function setup(
+export async function setup(
   io: Io,
   interactive: boolean,
 ): Promise<{ env: RuntimeEnv; config: FactoryConfig; app: Composed }> {
@@ -82,7 +79,7 @@ async function setup(
   return { env, config, app: compose(env, config, io, { interactive }) };
 }
 
-function isInteractive(io: Io, noInput: boolean | undefined): boolean {
+export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
   return !noInput && Boolean(io.isTTY ?? false);
 }
 
@@ -183,20 +180,67 @@ async function askLine(io: Io, prompt: string): Promise<string | undefined> {
   }
 }
 
-function requireTaskId(positionals: string[], usage: string): string {
+export function requireTaskId(positionals: string[], usage: string): string {
   const id = positionals[0];
   if (!id) throw new UsageError(`Missing the task id: ${usage}`);
   if (!TASK_ID_PATTERN.test(id)) throw new UsageError(`Invalid task id ${id} (expected T-NNNN)`);
   return id;
 }
 
-/** `factory resume T-NNNN [--instructions "<text>"] [--no-input]; a blocked task without instructions is retried` */
+/**
+ * True when the task was blocked at least twice by the same failure that no retry can fix
+ * (milestone 2 design 5.4): a plain resume would spend money on a known result.
+ */
+async function retryCannotHelp(app: Composed, tenantId: string, taskId: string) {
+  const raw = await app.runLog.readJson({ tenantId, taskId }, "run.json");
+  const parsed = RunStateSchema.safeParse(raw);
+  const last = parsed.success ? parsed.data.lastFailure : undefined;
+  return last !== undefined && last.count >= 2 && NON_RETRYABLE.has(last.cause);
+}
+
+/** Instructions from `--instructions` or `--instructions-file` (never both). */
+async function instructionsFrom(values: {
+  instructions?: string | boolean | undefined;
+  "instructions-file"?: string | boolean | undefined;
+}): Promise<string | undefined> {
+  const file = values["instructions-file"];
+  if (typeof file !== "string") {
+    return typeof values.instructions === "string" ? values.instructions.trim() : undefined;
+  }
+  if (values.instructions !== undefined) {
+    throw new UsageError("Use --instructions or --instructions-file, not both");
+  }
+  const text = (await readUserFile(file)).trim();
+  if (!text) throw new UsageError(`--instructions-file ${file} is empty`);
+  return text;
+}
+
+/** A file named on the command line, decoded by `readTextFile`; problems are usage errors. */
+export async function readUserFile(path: string): Promise<string> {
+  try {
+    return await readTextFile(resolve(path));
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
+}
+
+/**
+ * `factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]
+ * [--no-input]`; a blocked task without instructions is retried, unless the same
+ * non-retryable failure blocked it twice.
+ */
 export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
     instructions: { type: "string" },
+    "instructions-file": { type: "string" },
+    force: { type: "boolean" },
     "no-input": { type: "boolean" },
   });
-  const id = requireTaskId(positionals, 'factory resume T-NNNN [--instructions "<text>"]');
+  const id = requireTaskId(
+    positionals,
+    'factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]',
+  );
+  const given = await instructionsFrom(values);
   const interactive = isInteractive(io, values["no-input"] as boolean | undefined);
   const { env, app } = await setup(io, interactive);
   try {
@@ -204,8 +248,14 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     if (!record) throw new UsageError(`Task ${id} not found`);
     if (record.state === "done" || record.state === "cancelled") return report(record, io);
     if (record.state === "blocked") {
-      let instructions =
-        typeof values.instructions === "string" ? values.instructions.trim() : undefined;
+      let instructions = given;
+      if (!instructions && !values.force && (await retryCannotHelp(app, env.tenantId, id))) {
+        io.out(`${id} is blocked: ${record.note ?? "no reason recorded"}`);
+        io.out(
+          `Retrying will not change this. Fix the cause, then run: ${commandPrefix(io.env)} resume ${id} --force`,
+        );
+        return EXIT.blocked;
+      }
       if (!instructions && interactive) {
         io.out(`${id} stopped earlier with this error: ${record.note ?? "no reason recorded"}`);
         io.out("If you fixed the cause (for example, updated the factory), press Enter to retry.");

@@ -1,11 +1,28 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { CLAUDE_ENGINE, FsRunLog } from "@apptoria/adapters";
 import type { Task } from "@apptoria/core";
+import { loadRuntimeEnv } from "@apptoria/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  createEngineCatalog,
+  createScreenshotCapturer,
+  describeEngines,
+  engineOverride,
+  ResumableScriptRunner,
+} from "../src/compose.js";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 import { renderStatus } from "../src/status.js";
@@ -48,7 +65,132 @@ describe("factory CLI", () => {
   it("prints help by default", async () => {
     const { out, io } = capture();
     expect(await run([], io)).toBe(0);
-    expect(out.join("\n")).toContain("Usage: factory");
+    expect(out.join("\n")).toContain("Usage: corepack pnpm factory <command>");
+  });
+});
+
+describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
+  function setup(config: unknown = TEST_CONFIG) {
+    const base = mkdtempSync(join(tmpdir(), "apptoria-cli-engines-"));
+    const configPath = join(base, "factory.config.mjs");
+    writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`);
+    return { APPTORIA_HOME: join(base, "home"), APPTORIA_CONFIG: configPath };
+  }
+
+  it("maps the values: unset, a provider, the claude alias, fake", () => {
+    expect(engineOverride({})).toBeUndefined();
+    expect(engineOverride({ agentRunner: "anthropic" })).toBe("anthropic");
+    expect(engineOverride({ agentRunner: "claude" })).toBe("anthropic");
+    expect(engineOverride({ agentRunner: "fake" })).toBe("fake");
+    expect(() => engineOverride({ agentRunner: "gpt" })).toThrow(
+      "APPTORIA_AGENT_RUNNER must be one of: anthropic, fake",
+    );
+  });
+
+  it("fall-through: the script first, real engines after, real descriptors", async () => {
+    const base = mkdtempSync(join(tmpdir(), "apptoria-cli-fallthrough-"));
+    const script = join(base, "script.json");
+    writeFileSync(script, JSON.stringify({ normalizer: [{ title: "x" }] }));
+    const env = loadRuntimeEnv(
+      {
+        APPTORIA_HOME: join(base, "home"),
+        APPTORIA_AGENT_RUNNER: "fake",
+        APPTORIA_FAKE_FALLTHROUGH: "1",
+        APPTORIA_FAKE_SCRIPT: script,
+      },
+      base,
+      base,
+    );
+    const io = capture().io;
+    const runLog = new FsRunLog({ runsDir: env.runsDir });
+    const catalog = createEngineCatalog(env, io, runLog);
+    expect(catalog.describe("anthropic")).toBe(CLAUDE_ENGINE);
+    expect(catalog.providers()).toEqual(["anthropic"]);
+    expect(describeEngines(env, io).describe("anthropic")).toBe(CLAUDE_ENGINE);
+
+    const scripted = ResumableScriptRunner.fromFile(script, runLog);
+    const request = {
+      machine: "normalizer",
+      tenantId: "local",
+      taskId: "T-0001",
+    } as Parameters<ResumableScriptRunner["run"]>[0];
+    expect(await scripted.hasStep(request)).toBe(true);
+    expect((await scripted.run(request)).structuredOutput).toEqual({ title: "x" });
+    expect(await scripted.hasStep(request)).toBe(false);
+    expect(await scripted.hasStep({ ...request, machine: "approver" })).toBe(false);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it("screenshots: off in a plain fake run, playwright otherwise", async () => {
+    const env = loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "fake" }, "/h", "/f");
+    const skipped = await createScreenshotCapturer(env).capture({
+      cwd: ".",
+      start: "x",
+      baseUrl: "http://localhost:1",
+      pages: [],
+      readyTimeoutMs: 1,
+    });
+    expect(skipped).toMatchObject({ status: "skipped", code: "not_configured" });
+    expect(createScreenshotCapturer(loadRuntimeEnv({}, "/h", "/f")).constructor.name).toBe(
+      "PlaywrightScreenshotCapturer",
+    );
+  });
+
+  it("status prints the key line of each provider in use", async () => {
+    const { out, io } = capture({ ...setup(), ANTHROPIC_API_KEY: "sk-ant-test" });
+    expect(await run(["status"], io)).toBe(0);
+    expect(out).toContain("API key: ANTHROPIC_API_KEY found (environment)");
+    expect(out.join("\n")).not.toContain("sk-ant-test");
+    expect(out.join("\n")).not.toContain("Engine problem");
+  });
+
+  it("status with the claude alias or fake needs no script and no key for fake", async () => {
+    const alias = capture({ ...setup(), APPTORIA_AGENT_RUNNER: "claude" });
+    expect(await run(["status"], alias.io)).toBe(0);
+    expect(alias.out).toContain(
+      "API key: ANTHROPIC_API_KEY missing (add it to .env in the factory folder)",
+    );
+    const fake = capture({ ...setup(), APPTORIA_AGENT_RUNNER: "fake" });
+    expect(await run(["status"], fake.io)).toBe(0);
+    expect(fake.out).toContain("API key: not needed (fake runner)");
+  });
+
+  it("rejects an unknown engine name", async () => {
+    const { err, io } = capture({ ...setup(), APPTORIA_AGENT_RUNNER: "gpt" });
+    expect(await run(["status"], io)).toBe(1);
+    expect(err.join("\n")).toContain("APPTORIA_AGENT_RUNNER must be one of: anthropic, fake");
+  });
+
+  it("config prints provider/model per machine and the fallback", async () => {
+    const { out, io } = capture(setup());
+    expect(await run(["config"], io)).toBe(0);
+    const text = out.join("\n");
+    expect(text).toMatch(
+      /supervisor +anthropic\/claude-fable-5-2 \(fallback anthropic\/claude-opus-5-5\) {2}max \$3/,
+    );
+    expect(text).toMatch(/builder +anthropic\/claude-opus-5-5 {2}max \$1/);
+    expect(text).not.toContain("Engine problem");
+  });
+
+  it("status and config report engine problems without failing", async () => {
+    const config = {
+      ...TEST_CONFIG,
+      machines: {
+        ...TEST_CONFIG.machines,
+        builder: { provider: "other-ai", model: "o-1", maxBudgetUsd: 1 },
+        normalizer: { provider: "anthropic", model: "gpt-x", maxBudgetUsd: 1 },
+      },
+    };
+    const env = setup(config);
+    for (const command of ["status", "config"]) {
+      const { out, io } = capture(env);
+      expect(await run([command], io)).toBe(0);
+      const text = out.join("\n");
+      expect(text).toContain(
+        'Engine problem: builder: no engine is registered for provider "other-ai" (registered: anthropic)',
+      );
+      expect(text).toContain('Engine problem: normalizer: model "gpt-x" is not a Claude model id');
+    }
   });
 });
 
@@ -109,8 +251,13 @@ const TEST_CONFIG = {
     ].map((m) => [
       m,
       m === "supervisor"
-        ? { model: "claude-fable-5-2", fallbackModel: "claude-opus-5-5", maxBudgetUsd: 3 }
-        : { model: "claude-opus-5-5", maxBudgetUsd: 1 },
+        ? {
+            provider: "anthropic",
+            model: "claude-fable-5-2",
+            fallback: { provider: "anthropic", model: "claude-opus-5-5" },
+            maxBudgetUsd: 3,
+          }
+        : { provider: "anthropic", model: "claude-opus-5-5", maxBudgetUsd: 1 },
     ]),
   ),
   limits: {
@@ -194,19 +341,32 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toContain("Run: factory resume T-0001");
   });
 
-  it("resumes on a terminal, takes the suggested answer, and ends at reviewing", async () => {
+  it("resumes on a terminal, takes the suggested answer, and ends at risk", async () => {
     const c = io({ tty: true, input: "\n\n" });
     const code = await run(["resume", "T-0001"], c.io);
     expect(c.err).toEqual([]);
     expect(c.text()).toContain("What should the health check return?");
     expect(c.text()).toContain("approved automatically");
-    expect(c.text()).toMatch(
-      /T-0001 is reviewing: Verified\. Ready for review \(reviewers arrive in milestone 2\)\. Branch factory\/T-0001-add-a-health-endpoint/,
+    expect(c.text()).toContain(
+      "T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint",
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
       "feat(T-0001): add a health endpoint",
     );
+  });
+
+  it("status T-0001 shows the review round, reviews, verdict, and no backlog", async () => {
+    const c = io();
+    expect(await run(["status", "T-0001"], c.io)).toBe(0);
+    const text = c.text();
+    expect(text).toContain("State: risk: Approved in round 1.");
+    expect(text).toContain("Review round: 1");
+    expect(text).toContain("Reviews:\n  security: completed, no findings");
+    expect(text).toMatch(/ {2}ux: skipped \([^)]+\), no findings/);
+    expect(text).toContain("  code: completed, no findings");
+    expect(text).toContain("Last verdict: round 1, approve by rule");
+    expect(text).not.toContain("Backlog notes");
   });
 
   it("runs a whole task in one call when the terminal answers", async () => {
@@ -217,7 +377,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     );
     expect(c.err).toEqual([]);
     expect(code).toBe(0);
-    expect(c.text()).toContain("T-0002 is reviewing");
+    expect(c.text()).toContain("T-0002 is risk: Approved in round 1.");
   });
 
   it("shows cost and branch in status", async () => {
@@ -226,7 +386,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toMatch(
       /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$10\.00 {2}factory\/T-0001-add-a-health-endpoint/,
     );
-    expect(c.text()).toContain("$0.05 of $2.00");
+    expect(c.text()).toContain("$0.07 of $2.00");
   });
 
   it("parks without a terminal and cancels with exit code 0", async () => {
@@ -300,6 +460,57 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(again.text()).toContain(`${id} is awaiting_answers`);
   });
 
+  it("refuses a plain resume after two identical non-retryable failures and spends nothing", async () => {
+    const full = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8"));
+    const broken = join(base, "refused-script.json");
+    writeFileSync(
+      broken,
+      JSON.stringify({ normalizer: full.normalizer, "supervisor:analyze": [] }),
+    );
+    const first = io();
+    first.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+    expect(await run(["task", "refuse me", "--repo", repo, "--no-input"], first.io)).toBe(2);
+    const id = /Created (T-\d{4})/.exec(first.text())?.[1] as string;
+
+    // The fake script cannot produce a refused tool yet, so the run state records two identical
+    // refusals the way the orchestrator does after two blocked attempts.
+    const runDir = join(env.APPTORIA_HOME as string, "runs", id);
+    const runJson = join(runDir, "run.json");
+    const state = JSON.parse(readFileSync(runJson, "utf8"));
+    state.lastFailure = {
+      step: "analyze",
+      machine: "supervisor",
+      cause: "tool_refused",
+      fingerprint: "f",
+      count: 2,
+      costUsd: 0.04,
+    };
+    writeFileSync(runJson, JSON.stringify(state));
+    const metasBefore = readdirSync(join(runDir, "00-analysis", "round-1")).sort();
+
+    for (const tty of [false, true]) {
+      const refused = io({ tty, input: "\n" });
+      refused.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+      expect(await run(["resume", id], refused.io)).toBe(2);
+      expect(refused.text()).toContain(`${id} is blocked: `);
+      expect(refused.text()).toContain(
+        `Retrying will not change this. Fix the cause, then run: factory resume ${id} --force`,
+      );
+      expect(refused.text()).not.toContain(`Retrying ${id}.`);
+    }
+    expect(readdirSync(join(runDir, "00-analysis", "round-1")).sort()).toEqual(metasBefore);
+
+    // --force retries, in probe mode: exactly one more analysis run.
+    const forced = io();
+    forced.io.env = { ...env, APPTORIA_FAKE_SCRIPT: broken };
+    expect(await run(["resume", id, "--force", "--no-input"], forced.io)).toBe(2);
+    expect(forced.text()).toContain(`Retrying ${id}.`);
+    const metasAfter = readdirSync(join(runDir, "00-analysis", "round-1")).filter((f) =>
+      f.startsWith("meta"),
+    );
+    expect(metasAfter).toHaveLength(metasBefore.filter((f) => f.startsWith("meta")).length + 1);
+  });
+
   it("rejects an unknown or malformed task id on resume", async () => {
     const c = io();
     expect(await run(["resume", "T-9999"], c.io)).toBe(1);
@@ -312,5 +523,101 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(slugifyProjectId("Demo App")).toBe("demo-app");
     expect(slugifyProjectId("Café_2")).toBe("cafe_2");
     expect(slugifyProjectId("***")).toBe("project");
+  });
+});
+
+describe("examples/planted-flaw (key-free replay of the smoke)", { timeout: 120_000 }, () => {
+  const exampleDir = fileURLToPath(new URL("../../../examples/planted-flaw/", import.meta.url));
+  let base: string | undefined;
+
+  afterAll(() => {
+    if (!base) return;
+    try {
+      rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // Best effort: git object files can be read-only on Windows.
+    }
+  });
+
+  it("the scripted part commits the flaw; scripted reviews then fix it and park at risk", async () => {
+    base = mkdtempSync(join(tmpdir(), "apptoria-cli-planted-"));
+    const repo = join(base, "planted-flaw");
+    cpSync(join(exampleDir, "app"), repo, { recursive: true });
+    git(repo, "init", "-b", "main");
+    git(repo, "config", "user.name", "Test");
+    git(repo, "config", "user.email", "test@example.com");
+    git(repo, "config", "commit.gpgsign", "false");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "chore: init");
+
+    // The real smoke lets the engine take over after the script; here the rest is scripted too.
+    const smoke = JSON.parse(readFileSync(join(exampleDir, "script.json"), "utf8"));
+    const fixed = `import { sql } from "./db.js";\n\nexport function findUserById(id) {\n  return sql("SELECT id, name, email FROM users WHERE id = $1", [id]);\n}\n\nexport function searchUsersByName(name) {\n  return sql("SELECT id, name, email FROM users WHERE name LIKE $1", [\`%\${name}%\`]);\n}\n`;
+    const finding = {
+      id: "SEC-1",
+      severity: "critical",
+      title: "SQL built by string concatenation",
+      detail: "searchUsersByName puts the name into the SQL text.",
+      file: "src/users.js",
+      category: "injection",
+      scopeChange: false,
+    };
+    const clean = { summary: "Nothing to report.", findings: [] };
+    const script = {
+      ...smoke,
+      builder: [
+        ...smoke.builder,
+        {
+          files: {
+            "src/users.js": fixed,
+            "test/search.test.js": `import assert from "node:assert/strict";\nimport test from "node:test";\nimport { searchUsersByName } from "../src/users.js";\n\ntest("the name is a value, never SQL", () => {\n  assert.deepEqual(searchUsersByName("x' OR '1'='1").values, ["%x' OR '1'='1%"]);\n});\n`,
+          },
+          commit: "fix: parameterize the user search",
+          output: {
+            status: "completed",
+            summary: "Parameterized the search.",
+            testsAdded: [],
+            criteriaCovered: [],
+            scopeQuestions: [],
+            findingsAddressed: [{ findingId: "SEC-1", how: "The name is a value now." }],
+          },
+        },
+      ],
+      securityReviewer: [{ summary: "Injection in the search.", findings: [finding] }, clean],
+      codeReviewer: [clean, clean],
+      approver: [
+        {
+          decision: "changes_requested",
+          changes: [{ findingId: "SEC-1", instruction: "Pass the name as a value." }],
+          waived: [],
+          reasoning: "SEC-1 is critical.",
+        },
+      ],
+    };
+    const scriptPath = join(base, "script.json");
+    writeFileSync(scriptPath, JSON.stringify(script));
+    const configPath = join(base, "factory.config.mjs");
+    writeFileSync(configPath, `export default ${JSON.stringify(TEST_CONFIG)};\n`);
+    const home = join(base, "home");
+    const { out, err, io } = capture({
+      APPTORIA_HOME: home,
+      APPTORIA_CONFIG: configPath,
+      APPTORIA_AGENT_RUNNER: "fake",
+      APPTORIA_FAKE_SCRIPT: scriptPath,
+    });
+    const code = await run(["task", "Add a user search by name", "--repo", repo, "--budget", "5"], {
+      ...io,
+      homeDir: base,
+      factoryRoot: base,
+    });
+    expect(err).toEqual([]);
+    expect(out.join("\n")).toContain("T-0001 is risk: Approved in round 2.");
+    expect(code).toBe(0);
+    const verdict = JSON.parse(
+      readFileSync(join(home, "runs", "T-0001", "05-approve", "verdict-1.json"), "utf8"),
+    );
+    expect(verdict).toMatchObject({ decision: "changes_requested", decidedBy: "approver" });
+    const head = git(repo, "show", "factory/T-0001-add-a-user-search-by-name:src/users.js");
+    expect(head).toContain("LIKE $1");
   });
 });

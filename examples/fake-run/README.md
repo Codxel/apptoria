@@ -8,7 +8,7 @@ What the script does for the task "add a health endpoint":
 2. Analysis round 1 asks one question: what the health check returns (press Enter to take the suggested answer).
 3. Analysis round 2 has no questions, so the plan is written. It needs no approval, so it is approved automatically.
 4. The fake builder writes `src/health.mjs` and `test/health.test.mjs` and commits them on the task branch.
-5. Verification runs the tests and the task stops at `reviewing` with the branch name.
+5. Verification runs the tests and review round 1 starts. The security and code reviewers find nothing; the UI and UX reviews are skipped by rule because the change has no UI. With no finding of medium severity or above, the verdict is `approve` by rule (no approver call), and the task stops at `risk` (risk classification and merge arrive in milestone 4).
 
 ## 1. Create the demo repo
 
@@ -29,7 +29,7 @@ In cmd, use `mkdir .apptoria\dry-run\projects\demo-app` (no `-p`) and backslashe
 
 ## 2. Run the task
 
-Build once (`pnpm install` and `pnpm build`), then from the `apptoria` folder set the variables and run the task.
+Build once (`corepack pnpm install` and `corepack pnpm build`), then from the `apptoria` folder set the variables and run the task.
 
 PowerShell:
 
@@ -37,26 +37,37 @@ PowerShell:
 $env:APPTORIA_HOME = ".apptoria\dry-run"
 $env:APPTORIA_AGENT_RUNNER = "fake"
 $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
-pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
-pnpm factory status
+corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
+corepack pnpm factory status
 ```
 
 bash or zsh:
 
 ```sh
 export APPTORIA_HOME=.apptoria/dry-run APPTORIA_AGENT_RUNNER=fake APPTORIA_FAKE_SCRIPT=examples/fake-run/script.json
-pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
-pnpm factory status
+corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app
+corepack pnpm factory status
 ```
 
-Expected end: `T-0001 is reviewing: Verified. Ready for review (reviewers arrive in milestone 2). Branch factory/T-0001-add-a-health-endpoint`.
+Expected end: `T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint`.
 
-To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `pnpm factory resume T-0001` asks the question and finishes the run. Each run of the script is one task; run it again and it creates `T-0002` in the same way.
+To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `corepack pnpm factory resume T-0001` asks the question and finishes the run. Without a terminal, answer through a file instead (PowerShell, with the variables above still set):
+
+```powershell
+corepack pnpm factory task "add a health endpoint" --repo .apptoria/dry-run/projects/demo-app --no-input
+corepack pnpm factory answer T-0001 --template .apptoria\dry-run\answers.json
+corepack pnpm factory answer T-0001 --answers .apptoria\dry-run\answers.json
+corepack pnpm factory status T-0001
+```
+
+The template has the suggested option selected, so it can be sent back as it is. `status T-0001` shows the review round, each review (security and code completed with no findings, UX and UI skipped because the change has no UI), and the verdict `approve by rule`. Each run of the script is one task; run it again and it creates `T-0002` in the same way.
+
+Any other git repo works as the target too, for example a test app in `..\testing-ground\demo-app` next to the factory folder; the factory writes nothing there except the task branch. When you are done with the variables: `Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT`.
 
 ## 3. Look at what happened
 
 - `git -C .apptoria/dry-run/projects/demo-app log main..factory/T-0001-add-a-health-endpoint` shows the builder's commit; `main` is unchanged.
 - The worktree is under `$APPTORIA_HOME/worktrees/`, never inside the demo repo.
-- `$APPTORIA_HOME/runs/T-0001/` has the audit log: `00-analysis/plan.internal.md` (with the sources table, including the factory brain entry it cites), `00-analysis/plan.md` (the client version), `cost.json`, `events.jsonl`, and a `meta.json` per step. Costs are fake ($0.01 per step).
+- `$APPTORIA_HOME/runs/T-0001/` has the audit log: `00-analysis/plan.internal.md` (with the sources table, including the factory brain entry it cites), `00-analysis/plan.md` (the client version), `02-build/` and `03-verify/` (the build and test reports), `04-review/round-1/` (the review input bundle, the diff, and one `review.json` per reviewer), `05-approve/verdict-1.json`, `cost.json`, `events.jsonl`, and a `meta.json` per step. Costs are fake ($0.01 per step).
 
-Delete `.apptoria/dry-run` when you are done; it holds the demo repo too. The script cites `brain/conventions.md` in the factory brain, so leave `APPTORIA_BRAIN_DIR` unset.
+Delete `.apptoria/dry-run` when you are done; it holds the demo repo too. If you used a demo repo outside that folder, a dry-run branch can stay checked out in a leftover worktree after you delete the data folder; run `git -C <demo repo> worktree prune` (or `git -C <demo repo> worktree remove --force <worktree path>`) before deleting the branch. The script cites `brain/conventions.md` in the factory brain, so leave `APPTORIA_BRAIN_DIR` unset.

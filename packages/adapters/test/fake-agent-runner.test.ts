@@ -1,8 +1,11 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createBrainToolServer } from "@apptoria/brain-mcp";
 import type { AgentRunRequest, ToolGuard } from "@apptoria/core";
+import { guardFor, supervisorPolicy } from "@apptoria/hooks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FakeAgentRunner, fakeToolCalls } from "../src/fake/fake-agent-runner.js";
+import { FakeAgentRunner, fakeMcpCall, fakeToolCalls } from "../src/fake/fake-agent-runner.js";
+import { FileBrainReader } from "../src/fs/file-brain-reader.js";
 import { makeRepo, sh, tempBase } from "./git-helpers.js";
 
 function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
@@ -11,6 +14,7 @@ function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
     tenantId: "local",
     projectId: "demo",
     taskId: "T-0001",
+    provider: "anthropic",
     model: "claude-haiku-4-5",
     maxBudgetUsd: 1,
     systemPrompt: { kind: "custom", text: "x" },
@@ -104,6 +108,67 @@ describe("FakeAgentRunner", () => {
       { tool: "Bash", ruleId: "B1", reason: "no push" },
       { tool: "Bash", ruleId: "guard_error", reason: "evaluator crashed" },
     ]);
+  });
+});
+
+describe("fakeMcpCall", () => {
+  const brain = { dir: "" };
+  beforeEach(() => {
+    brain.dir = tempBase("apptoria-fake-mcp-");
+    mkdirSync(join(brain.dir, "factory"), { recursive: true });
+    mkdirSync(join(brain.dir, "product", "brain"), { recursive: true });
+    writeFileSync(join(brain.dir, "factory", "security.md"), "# Security\n\nNever log secrets.\n");
+    writeFileSync(join(brain.dir, "product", "brain", "product.md"), "# Shop\n");
+  });
+  afterEach(() => {
+    rmSync(brain.dir, { recursive: true, force: true });
+  });
+
+  function brainRequest(mcpTools: string[]): AgentRunRequest {
+    const server = createBrainToolServer({
+      reader: new FileBrainReader(),
+      roots: {
+        factoryBrainDir: join(brain.dir, "factory"),
+        projectRoot: join(brain.dir, "product"),
+      },
+    });
+    return request({
+      toolServers: [server],
+      guard: guardFor(supervisorPolicy({ readRoots: [brain.dir], mcpTools })),
+    });
+  }
+
+  it("goes through the guard and returns real search results", async () => {
+    const req = brainRequest(["mcp__brain__brain_search", "mcp__brain__brain_read"]);
+    const out = await fakeMcpCall(req, "brain_search", { query: "security" });
+    expect(out.denied).toBeUndefined();
+    const parsed = JSON.parse(out.result?.text ?? "{}") as { results: { path: string }[] };
+    expect(parsed.results[0]?.path).toBe("brain/security.md");
+    const read = await fakeMcpCall(req, "brain_read", { path: "brain/product.md" });
+    expect(read.result?.text).toContain("# Shop");
+  });
+
+  it("returns the guard denial, records it, and does not call the handler", async () => {
+    const runner = new FakeAgentRunner({
+      handlers: {
+        normalizer: async (req) => {
+          const out = await fakeMcpCall(req, "brain_search", { query: "security" });
+          expect(out.denied?.ruleId).toBe("MCP1");
+          expect(out.result).toBeUndefined();
+          return { structuredOutput: {} };
+        },
+      },
+    });
+    const result = await runner.run(brainRequest([]));
+    expect(result.deniedToolCalls.map((d) => d.ruleId)).toEqual(["MCP1"]);
+  });
+
+  it("validates the input shape and rejects an unknown tool", async () => {
+    const req = brainRequest(["mcp__brain__brain_search"]);
+    const bad = await fakeMcpCall(req, "brain_search", { query: "x", limit: 50 });
+    expect(bad.denied).toBeUndefined();
+    expect(bad.result?.isError).toBe(true);
+    await expect(fakeMcpCall(req, "brain_write", {})).rejects.toThrow("brain_write");
   });
 });
 

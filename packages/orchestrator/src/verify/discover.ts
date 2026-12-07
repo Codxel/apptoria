@@ -25,6 +25,8 @@ export type VerifyPlan = {
   extraAllow: string[];
   /** Problems found while reading the configuration (recorded as notices). */
   problems: string[];
+  /** The `ui` block of `brain/factory.json` at the base commit, for screenshots. */
+  ui?: ProjectVerifyConfig["ui"];
 };
 
 export const NO_TEST_COMMAND = 'No test command found. Add a "test" script or brain/factory.json';
@@ -151,6 +153,7 @@ export async function discoverVerification(input: {
     extraAllow: brainConfig?.commands?.allow ?? [],
     problems,
     ...(pm ? { packageManager: pm } : {}),
+    ...(brainConfig?.ui !== undefined ? { ui: brainConfig.ui } : {}),
   };
 
   const fromScript = (name: string): { command: string; source: CommandSource } | undefined => {

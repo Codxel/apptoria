@@ -160,7 +160,7 @@ describe("renderers", () => {
       spec: fullSpec,
       language: "en",
     });
-    const deps = { runLog, modelIds: [FABLE, OPUS], now: () => new Date() };
+    const deps = { runLog, internalTerms: [FABLE, OPUS, "anthropic"], now: () => new Date() };
     const ref = { tenantId: "local", taskId: "T-0001" };
     await expect(
       writeClientArtifact(deps, task("en"), "00-analysis/plan.md", md),
@@ -175,7 +175,7 @@ describe("renderers", () => {
     const dir = mkdtempSync(join(tmpdir(), "apptoria-render-"));
     dirs.push(dir);
     const runLog = new FsRunLog({ runsDir: dir });
-    const deps = { runLog, modelIds: [FABLE, OPUS], now: () => new Date() };
+    const deps = { runLog, internalTerms: [FABLE, OPUS, "anthropic"], now: () => new Date() };
     const asker = { ...task("en"), description: "Integrate Claude into the support chat" };
     await writeClientArtifact(deps, asker, "00-analysis/plan.md", "We will integrate Claude.");
     await expect(

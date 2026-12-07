@@ -9,9 +9,20 @@ import type {
   SDKMessage,
   SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentOutcome, AgentRunResult, Fallback, Tokens, ToolGuard } from "@apptoria/core";
+import {
+  type AgentOutcome,
+  type AgentRunResult,
+  ENGINE_PERMISSION_RULE,
+  type Fallback,
+  type Tokens,
+  type ToolGuard,
+} from "@apptoria/core";
+import { classifyFailure } from "./classify-failure.js";
+import { STRUCTURED_OUTPUT_TOOL } from "./descriptor.js";
 
 export type DeniedToolCall = AgentRunResult["deniedToolCalls"][number];
+
+export { STRUCTURED_OUTPUT_TOOL };
 
 /**
  * PreToolUse hook callback around the factory's guard. Allow returns `{}` (no permission
@@ -19,13 +30,6 @@ export type DeniedToolCall = AgentRunResult["deniedToolCalls"][number];
  * shape and records the call in `denials`. A guard error is rethrown, so the hook matcher's
  * `onFailure: "block"` blocks the tool call (fail closed).
  */
-/**
- * The tool Claude Code adds when `outputFormat` is set: the model calls it to hand back the
- * structured answer. It has no side effects (no files, commands, or network), so the guard does
- * not see it; denying it leaves every step without output.
- */
-export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
-
 export function makePreToolUseHook(guard: ToolGuard, denials: DeniedToolCall[]): HookCallback {
   return async (input): Promise<HookJSONOutput> => {
     if (input.hook_event_name !== "PreToolUse") return {};
@@ -35,6 +39,9 @@ export function makePreToolUseHook(guard: ToolGuard, denials: DeniedToolCall[]):
       input: input.tool_input,
       cwd: input.cwd,
       ...(input.agent_id !== undefined ? { agentId: input.agent_id } : {}),
+      ...(input.mcp_server !== undefined
+        ? { mcpServer: { name: input.mcp_server.name, source: input.mcp_server.source } }
+        : {}),
     });
     if (decision.decision === "allow") return {};
     denials.push({ tool: input.tool_name, ruleId: decision.ruleId, reason: decision.reason });
@@ -58,6 +65,31 @@ export function tokensFromModelUsage(modelUsage: Record<string, ModelUsage>): To
     tokens.cacheCreation += usage.cacheCreationInputTokens ?? 0;
   }
   return tokens;
+}
+
+/** Reason recorded for a tool call the engine's permission mode refused (design 5.1). */
+export const ENGINE_PERMISSION_REASON =
+  "the engine's permission mode refused this tool; the factory did not pre-approve it";
+
+/**
+ * Hook denials plus the engine's own `permission_denials`. An engine denial of a tool the hook
+ * already denied is the same refusal seen twice, so it is not added again.
+ */
+export function mergeDenials(
+  hookDenials: DeniedToolCall[],
+  permissionDenials: readonly { tool_name: string }[] | undefined,
+): DeniedToolCall[] {
+  const hookTools = new Set(hookDenials.map((d) => d.tool));
+  const merged = [...hookDenials];
+  for (const denial of permissionDenials ?? []) {
+    if (hookTools.has(denial.tool_name)) continue;
+    merged.push({
+      tool: denial.tool_name,
+      ruleId: ENGINE_PERMISSION_RULE,
+      reason: ENGINE_PERMISSION_REASON,
+    });
+  }
+  return merged;
 }
 
 export type MapperInput = { requestedModel: string; fallbackModel?: string };
@@ -101,6 +133,11 @@ export class ClaudeResultMapper {
   }
 
   finish(input: { deniedToolCalls: DeniedToolCall[]; elapsedMs?: number }): AgentRunResult {
+    const result = this.map(input);
+    return result.outcome === "success" ? result : { ...result, cause: classifyFailure(result) };
+  }
+
+  private map(input: { deniedToolCalls: DeniedToolCall[]; elapsedMs?: number }): AgentRunResult {
     const r = this.result;
     if (!r) {
       return {
@@ -117,6 +154,7 @@ export class ClaudeResultMapper {
       };
     }
 
+    const denials = mergeDenials(input.deniedToolCalls, r.permission_denials);
     const errors: string[] = [];
     let outcome: AgentOutcome;
     let structuredOutput: unknown;
@@ -131,8 +169,8 @@ export class ClaudeResultMapper {
       } else if (r.structured_output === undefined) {
         outcome = "invalid_output";
         errors.push("the result has no structured output");
-        for (const d of input.deniedToolCalls) {
-          errors.push(`the factory refused the tool call ${d.tool} (${d.ruleId}: ${d.reason})`);
+        for (const d of denials) {
+          errors.push(`the tool call ${d.tool} was refused (${d.ruleId}: ${d.reason})`);
         }
       } else {
         outcome = "success";
@@ -181,7 +219,7 @@ export class ClaudeResultMapper {
       ...(fallback ? { fallback } : {}),
       durationMs: r.duration_ms ?? input.elapsedMs ?? 0,
       numTurns: r.num_turns ?? 0,
-      deniedToolCalls: input.deniedToolCalls,
+      deniedToolCalls: denials,
       errors,
     };
   }
