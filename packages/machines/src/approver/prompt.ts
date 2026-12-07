@@ -60,6 +60,8 @@ export function approverCall(input: {
   spec: Spec;
   round: number;
   maxRounds: number;
+  /** The round the current approval cycle started after (an Operator change request). */
+  cycleBase?: number;
   reviews: Review[];
   ruling?: ScopeRuling;
   bundle: Pick<ReviewBundle, "ci">;
@@ -111,7 +113,7 @@ export function approverCall(input: {
     fill(USER.intro, {
       taskId: input.task.id,
       round: String(input.round),
-      cycleRound: String(((input.round - 1) % max) + 1),
+      cycleRound: String(((input.round - (input.cycleBase ?? 0) - 1) % max) + 1),
       max: String(max),
     }),
     jsonBlock("spec", {

@@ -370,7 +370,7 @@ export class LocalGitProjectHost implements ProjectHost {
   async removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean },
+    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
   ): Promise<void> {
     const cwd = project.location;
     const entry = existsSync(ws.path) ? await this.findWorktree(cwd, ws.path) : undefined;
@@ -378,11 +378,24 @@ export class LocalGitProjectHost implements ProjectHost {
       await this.git(["worktree", "remove", "--force", entry.path], { cwd });
     }
     await this.git(["worktree", "prune"], { cwd });
-    if (!options.deleteBranchIfEmpty) return;
+    if (!options.deleteBranchIfEmpty && !options.deleteBranchIfMerged) return;
     const defaultBranch = await this.defaultBranch(cwd);
     if (ws.branch === defaultBranch) return;
     const tip = await this.branchSha(project, ws.branch);
     if (!tip) return;
+    if (options.deleteBranchIfMerged) {
+      // `git branch -d` checks against the main tree's HEAD, which may not be the default
+      // branch; the same rule is checked against the default branch itself.
+      const merged = await this.git(
+        ["merge-base", "--is-ancestor", tip, `refs/heads/${defaultBranch}`],
+        { cwd, allowFailure: true },
+      );
+      if (merged.exitCode === 0) {
+        await this.git(["branch", "-D", ws.branch], { cwd });
+        return;
+      }
+    }
+    if (!options.deleteBranchIfEmpty) return;
     checkRef(ws.baseSha);
     const count = await this.gitOut(
       ["rev-list", "--count", `${ws.baseSha}..refs/heads/${ws.branch}`],

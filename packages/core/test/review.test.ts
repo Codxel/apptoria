@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RunStateSchema, StepMetaSchema } from "../src/audit.js";
 import { BuilderOutputSchema } from "../src/build.js";
+import { OperatorDecisionSchema } from "../src/decision.js";
 import { ProjectVerifyConfigSchema } from "../src/project.js";
 import {
   blockingFindings,
@@ -158,6 +159,16 @@ describe("Verdict", () => {
     expect(
       VerdictSchema.safeParse({ ...verdict, decision: "approve", decidedBy: "model" }).success,
     ).toBe(false);
+  });
+
+  it("accepts an Operator change request with no finding ids", () => {
+    const parsed = VerdictSchema.parse({
+      ...verdict,
+      round: 2,
+      decidedBy: "operator",
+      changes: [{ instruction: "Return the uptime too." }],
+    });
+    expect(parsed.changes[0]?.findingId).toBeUndefined();
   });
 
   it("accepts the approver wire output and rejects unknown keys", () => {
@@ -420,5 +431,47 @@ describe("Additive fields", () => {
     expect(ProjectVerifyConfigSchema.safeParse({ ui: { readyTimeoutMs: 500 } }).success).toBe(
       false,
     );
+  });
+});
+
+describe("OperatorDecision (milestone 3 design 3.4)", () => {
+  const decision = {
+    schemaVersion: 1,
+    taskId: "T-0001",
+    decision: "approved",
+    decidedBy: "operator",
+    role: "operator",
+    decidedAt: "2026-12-07T05:10:56.873Z",
+    headSha: "abc",
+    risk: null,
+  };
+
+  it("accepts an approval with and without the merge, and a change request with comments", () => {
+    expect(OperatorDecisionSchema.parse(decision)).toEqual(decision);
+    expect(
+      OperatorDecisionSchema.safeParse({
+        ...decision,
+        merge: { baseBranch: "main", mergeSha: "def", strategy: "merge_commit" },
+      }).success,
+    ).toBe(true);
+    expect(
+      OperatorDecisionSchema.safeParse({
+        ...decision,
+        decision: "changes_requested",
+        comments: "Return the uptime too.",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects another role, a risk value before milestone 4, another strategy, and unknown keys", () => {
+    expect(OperatorDecisionSchema.safeParse({ ...decision, role: "user" }).success).toBe(false);
+    expect(OperatorDecisionSchema.safeParse({ ...decision, risk: "low" }).success).toBe(false);
+    expect(
+      OperatorDecisionSchema.safeParse({
+        ...decision,
+        merge: { baseBranch: "main", mergeSha: "def", strategy: "squash" },
+      }).success,
+    ).toBe(false);
+    expect(OperatorDecisionSchema.safeParse({ ...decision, extra: 1 }).success).toBe(false);
   });
 });

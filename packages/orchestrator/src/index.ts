@@ -21,9 +21,21 @@ export {
 } from "./budget.js";
 export { NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
 export { type DriveOptions, HANDLERS, TaskLockedError } from "./driver.js";
-export { approvedNote, RULE_APPROVE_REASONING } from "./handlers/approving.js";
+export {
+  approvedNote,
+  isLastRoundOfCycle,
+  RULE_APPROVE_REASONING,
+} from "./handlers/approving.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
+export { LEARNING_NOTE } from "./handlers/closing.js";
 export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
+export {
+  type ApproveRefusal,
+  type ApproveResult,
+  commentParagraphs,
+  DECISION_STATES,
+  type OperatorDecisionInput,
+} from "./handlers/decision.js";
 export type { CreateTaskInput } from "./handlers/intake.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
@@ -61,6 +73,14 @@ export {
   type ReviewerPlan,
   skippedReview,
 } from "./review/rerun.js";
+export {
+  type ReviewRound,
+  type ReviewRoundEntry,
+  type ReviewSummary,
+  type ReviewSummaryDeps,
+  reviewSummary,
+  SEVERITY_ORDER,
+} from "./review/summary.js";
 export { detectUi, isUiPath, UI_EXTENSIONS } from "./review/ui-detect.js";
 export {
   initialRunState,

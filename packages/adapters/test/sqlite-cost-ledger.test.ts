@@ -147,7 +147,7 @@ describe("SqliteCostLedger (Q6)", () => {
 });
 
 describe("SqliteTaskStore.patchTask", () => {
-  it("changes the budget in the payload and refuses an unknown task", async () => {
+  it("changes the budget in the payload, sets the note, and refuses an unknown task", async () => {
     const store = new SqliteTaskStore({ path: ":memory:" });
     try {
       const input: NewTask = {
@@ -172,6 +172,10 @@ describe("SqliteTaskStore.patchTask", () => {
         "not found",
       );
       await expect(store.patchTask("local", task.id, { budgetUsd: -1 })).rejects.toThrow();
+      const noted = await store.patchTask("local", task.id, { note: "Approve refused (dirty): x" });
+      expect(noted).toMatchObject({ state: "queued", note: "Approve refused (dirty): x" });
+      expect(noted.task.budgetUsd).toBe(8);
+      expect(await store.events("local", task.id)).toHaveLength(1);
     } finally {
       await store.close();
     }

@@ -10,6 +10,12 @@ import { block, event, moveTask, type OrchestratorDeps, refOf, resolveDeps } fro
 import { type DriveOptions, drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
+import {
+  type ApproveResult,
+  approveNow,
+  type OperatorDecisionInput,
+  rejectNow,
+} from "./handlers/decision.js";
 import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
 import { readApproval } from "./handlers/load.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
@@ -50,6 +56,23 @@ export type Orchestrator = {
    * finished task is refused. Does not unblock; call `unblock` for that.
    */
   addBudget(tenantId: string, taskId: string, usd: number, by: string): Promise<TaskRecord>;
+  /**
+   * The Operator approves the reviewed change at `risk` (design section 7): merge into the
+   * product's local default branch and move to `merged`. Never pushes. A refusal changes only the
+   * note. Under the task lock; throws when the task is not at `risk` or `human_review`. Call
+   * `run` afterwards to reach `done`.
+   */
+  approveChange(
+    tenantId: string,
+    taskId: string,
+    input: OperatorDecisionInput,
+  ): Promise<ApproveResult>;
+  /**
+   * The Operator sends the reviewed change back to the builder with comments (design section 7):
+   * `risk -> human_review -> building` with an Operator verdict. Under the task lock. Call `run`
+   * afterwards to continue.
+   */
+  rejectChange(tenantId: string, taskId: string, input: OperatorDecisionInput): Promise<TaskRecord>;
 };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
@@ -171,5 +194,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         );
         return patched;
       }),
+
+    approveChange: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => approveNow(ctx, input)),
+
+    rejectChange: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => rejectNow(ctx, input)),
   };
 }

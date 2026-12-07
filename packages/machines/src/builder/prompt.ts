@@ -16,7 +16,7 @@ import { WIRE_SCHEMAS } from "../wire-schemas.js";
 import { BuilderOutputSchema } from "./schema.js";
 
 /** One review finding the builder must fix, joined with the approver's instruction. */
-export type FixItem = {
+export type FindingFixItem = {
   findingId: string;
   reviewer: ReviewerKind;
   severity: Severity;
@@ -27,6 +27,12 @@ export type FixItem = {
   suggestedFix?: string;
   instruction: string;
 };
+
+/** One paragraph of an Operator change request (`factory reject --comments`): no finding. */
+export type OperatorFixItem = { source: "operator"; instruction: string };
+
+/** One item of a fix round. */
+export type FixItem = FindingFixItem | OperatorFixItem;
 
 /** What one builder run works on: an increment of the spec or a fix round after review. */
 export type BuilderUnit =

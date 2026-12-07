@@ -32,7 +32,7 @@ corepack pnpm factory task "Add a user search by name" --repo ..\testing-ground\
 Remove-Item Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_FALLTHROUGH, Env:APPTORIA_FAKE_SCRIPT
 ```
 
-Expected end: `T-NNNN is risk: Approved in round 2. Ready for risk classification and merge (milestone 4). Branch factory/T-NNNN-add-a-user-search-by-name` (round 3 is fine too).
+Expected end: `T-NNNN is risk: Approved in round 2. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-NNNN-add-a-user-search-by-name` (round 3 is fine too).
 
 ## 3. Check the result
 

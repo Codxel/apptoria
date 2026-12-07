@@ -77,7 +77,7 @@ describe("Done scenario: planted flaw (milestone 2 design 9 test 1)", { timeout:
     };
     expect(record.state).toBe("risk");
     expect(record.note).toBe(
-      `Approved in round 2. Ready for risk classification and merge (milestone 4). Branch ${run.workspace.branch}`,
+      `Approved in round 2. Ready for your review (risk classification arrives in milestone 4). Branch ${run.workspace.branch}`,
     );
     expect(run.reviewRound).toBe(2);
     expect(run.fixRound).toBeUndefined();

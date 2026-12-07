@@ -134,6 +134,29 @@ describe("LocalGitProjectHost", () => {
     expect(await host.branchSha(project, "main")).toBeDefined();
   });
 
+  it("deletes a branch only once the default branch contains it (deleteBranchIfMerged)", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    commitInWorktree(ws.path, "src/a.ts", "x\n", "feat(T-0001): a");
+    await host.removeWorkspace(project, ws, {
+      deleteBranchIfEmpty: false,
+      deleteBranchIfMerged: true,
+    });
+    expect(existsSync(ws.path)).toBe(false);
+    const tip = await host.branchSha(project, branch);
+    expect(tip).toBeDefined();
+    const merged = await host.merge(project, {
+      branch,
+      expectedHeadSha: tip as string,
+      message: "Merge T-0001: a",
+    });
+    expect(merged.status).toBe("merged");
+    await host.removeWorkspace(project, ws, {
+      deleteBranchIfEmpty: false,
+      deleteBranchIfMerged: true,
+    });
+    expect(await host.branchSha(project, branch)).toBeUndefined();
+  });
+
   it("recreates a worktree for an existing branch and refuses the default branch", async () => {
     const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
     commitInWorktree(ws.path, "src/a.ts", "x\n", "feat(T-0001): a");

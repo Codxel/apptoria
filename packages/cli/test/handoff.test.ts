@@ -290,7 +290,9 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     expect(text).toContain(
       `  ${parkedId}  awaiting_answers  Run: corepack pnpm factory resume ${parkedId}  (answer in the terminal)`,
     );
-    expect(text).toMatch(/T-0002 {2}risk {2}Details: corepack pnpm factory status T-0002/);
+    expect(text).toContain(
+      "  T-0002  risk  Run: corepack pnpm factory review T-0002  (the change, its reviews, and the verdicts)",
+    );
 
     const detail = io();
     expect(await run(["status", parkedId], detail.io)).toBe(0);

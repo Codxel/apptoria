@@ -43,8 +43,15 @@ export interface TaskStore {
     note?: string,
   ): Promise<TaskRecord | undefined>;
   events(tenantId: string, id: string): Promise<TaskEvent[]>;
-  /** Changes a created task's fields; today only the budget (`resume --add-budget`). */
-  patchTask(tenantId: string, id: string, patch: { budgetUsd?: number }): Promise<TaskRecord>;
+  /**
+   * Changes a created task's fields without a transition: the budget (`resume --add-budget`) and
+   * the state note (a refused `factory approve` records why).
+   */
+  patchTask(
+    tenantId: string,
+    id: string,
+    patch: { budgetUsd?: number; note?: string },
+  ): Promise<TaskRecord>;
   close(): Promise<void>;
 }
 
@@ -197,10 +204,15 @@ export interface ProjectHost {
       binary: boolean;
     }[];
   }>;
+  /**
+   * Removes the task worktree. `deleteBranchIfEmpty` deletes the branch when it has no commits
+   * past the base; `deleteBranchIfMerged` deletes it when the default branch contains its tip
+   * (after `factory approve`, like `git branch -d`).
+   */
   removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean },
+    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
   ): Promise<void>;
   /**
    * Merges the reviewed head of a task branch into the default branch with a merge commit

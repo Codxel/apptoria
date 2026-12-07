@@ -199,7 +199,7 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
   async patchTask(
     tenantId: string,
     id: string,
-    patch: { budgetUsd?: number },
+    patch: { budgetUsd?: number; note?: string },
   ): Promise<TaskRecord> {
     return this.inTransaction(() => {
       const record = this.recordOf(tenantId, id);
@@ -211,6 +211,11 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
       this.db
         .prepare("UPDATE tasks SET payload = ? WHERE tenant_id = ? AND id = ?")
         .run(JSON.stringify(task), tenantId, id);
+      if (patch.note !== undefined) {
+        this.db
+          .prepare("UPDATE tasks SET note = ?, updated_at = ? WHERE tenant_id = ? AND id = ?")
+          .run(patch.note, this.now().toISOString(), tenantId, id);
+      }
       return this.recordOf(tenantId, id) as TaskRecord;
     });
   }

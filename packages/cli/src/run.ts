@@ -26,12 +26,14 @@ import { dailyCapUsd, RUN_PATHS, readMetas } from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
 import { describeEngines } from "./compose.js";
 import { costCommand, spentToday, todayLine } from "./cost-command.js";
+import { approveCommand, rejectCommand } from "./decision-command.js";
 import { doctorCommand } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { planCommand } from "./plan-command.js";
+import { reviewCommand } from "./review-command.js";
 import { runnerCommand } from "./runner-command.js";
 import { buildId, isRunnerDead, VERSION } from "./runner-process.js";
 import {
@@ -86,6 +88,19 @@ Commands:
       --refine "<comments>"                     Send it back to analysis with comments
       --refine-file <path>                      The same, comments read from a text file
       --foreground                              Continue here, even when a runner runs
+  review T-NNNN                 Show an approved change waiting at risk: goal, branch, changed
+                                files, review rounds, verdicts, spend, and the decision commands
+      --diff                                    Also print the full patch
+      --json                                    Machine-readable output
+  approve T-NNNN                Merge the reviewed change into the product's local default branch
+                                (a merge commit; nothing is pushed), then finish the task
+      --comments "<text>"                       A note recorded with your decision (optional)
+      --comments-file <path>                    The same, read from a text file
+  reject T-NNNN                 Send the reviewed change back to the builder; one change per
+                                paragraph of your comments, then a fresh review
+      --comments "<text>"                       What to change (this or --comments-file is required)
+      --comments-file <path>                    The same, read from a text file
+      --foreground                              Continue here, even when a runner runs
   cancel T-NNNN                 Cancel a task (a running one is stopped first); its worktree goes
                                 away, a branch with commits stays
   status [T-NNNN]               Show the runner, every task and its state, and what waits for
@@ -112,11 +127,11 @@ Commands:
   doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
 
-When a runner is running, task, resume, answer, and plan hand the run to it and return at
-once; --foreground keeps it in this terminal. A human wait is always handled here.
+When a runner is running, task, resume, answer, plan, approve, and reject hand the run to it
+and return at once; --foreground keeps it in this terminal. A human wait is always handled here.
 
-Exit codes for task, resume, answer, and plan: 0 handed to the runner, parked, or ready for
-review, 2 blocked, 3 cancelled. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
+ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
@@ -308,6 +323,12 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return answerCommand(rest, io);
     case "plan":
       return planCommand(rest, io);
+    case "review":
+      return reviewCommand(rest, io);
+    case "approve":
+      return approveCommand(rest, io);
+    case "reject":
+      return rejectCommand(rest, io);
     case "doctor":
       return doctorCommand(rest, io);
     case "cost":

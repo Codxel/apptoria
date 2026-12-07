@@ -119,6 +119,11 @@ async function builderUnit(
   const changes: FixItem[] = [];
   const unknown: string[] = [];
   for (const change of verdict.changes) {
+    if (verdict.decidedBy === "operator" && change.findingId === undefined) {
+      // An Operator change request (`factory reject`): one paragraph of the comments.
+      changes.push({ source: "operator", instruction: change.instruction });
+      continue;
+    }
     const f = change.findingId !== undefined ? byId.get(change.findingId) : undefined;
     if (!f) {
       unknown.push(change.findingId ?? change.instruction);

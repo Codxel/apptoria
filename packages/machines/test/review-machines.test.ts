@@ -12,6 +12,7 @@ import {
   approverCall,
   BUILDER_PROMPT_VERSION,
   builderCall,
+  type FindingFixItem,
   type FixItem,
   normalizerCall,
   REVIEWER_PROMPT_VERSION,
@@ -502,7 +503,7 @@ describe("supervisor scope mode", () => {
 });
 
 describe("builder fix unit", () => {
-  const changes: FixItem[] = [
+  const changes: FindingFixItem[] = [
     {
       findingId: "SEC-1",
       reviewer: "security",
@@ -674,5 +675,27 @@ describe("WIRE_SCHEMAS", () => {
     for (const [name, schema] of Object.entries(WIRE_SCHEMAS)) {
       expect(wireJsonSchema(schema).type, name).toBe("object");
     }
+  });
+});
+
+describe("builder fix unit with an Operator change request", () => {
+  it("carries each paragraph as an operator item with no finding", () => {
+    const changes: FixItem[] = [
+      { source: "operator", instruction: "Rename the search parameter to query." },
+      { source: "operator", instruction: "Return at most 50 users." },
+    ];
+    const call = builderCall({
+      task,
+      spec,
+      attempt: 1,
+      verifyCommands: { test: "npm test" },
+      cwd: "/ws",
+      guard: allowAll,
+      tools: ["Read"],
+      unit: { kind: "fix", round: 2, changes },
+    });
+    expect(call.incrementId).toBe("R2");
+    expect(call.prompt).toContain('"source": "operator"');
+    for (const c of changes) expect(call.prompt).toContain(c.instruction);
   });
 });

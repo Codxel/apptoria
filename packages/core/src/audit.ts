@@ -125,6 +125,12 @@ export const RunStateSchema = z.strictObject({
   blockedFrom: TaskStateSchema.optional(),
   /** Current review round. Undefined means 1, which covers milestone 1 tasks parked at `reviewing`. */
   reviewRound: z.number().int().min(1).optional(),
+  /**
+   * The round the current approval cycle started after (milestone 3 design 3.4): an Operator
+   * change request starts a fresh cycle. The round limit is
+   * `(round - cycleBase) % maxApprovalRounds === 0`. Undefined means 0.
+   */
+  cycleBase: z.number().int().min(0).optional(),
   /** Verdict round the current fix unit answers (`R<fixRound>`). */
   fixRound: z.number().int().min(1).optional(),
   /** The step failure that last blocked the task; cleared by a successful run of that step. */

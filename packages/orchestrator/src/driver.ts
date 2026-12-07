@@ -4,6 +4,7 @@ import { handleAnalyzing, handleQueued } from "./handlers/analyzing.js";
 import { handleApproving } from "./handlers/approving.js";
 import { handleAwaitingAnswers } from "./handlers/awaiting-answers.js";
 import { handleBuilding } from "./handlers/building.js";
+import { handleLearning, handleMerged } from "./handlers/closing.js";
 import { handlePlanReady, handlePlanReview } from "./handlers/plan.js";
 import { handleReviewing } from "./handlers/reviewing.js";
 import type { Handler } from "./handlers/types.js";
@@ -21,6 +22,8 @@ export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   verifying: handleVerifying,
   reviewing: handleReviewing,
   approving: handleApproving,
+  merged: handleMerged,
+  learning: handleLearning,
 };
 
 /** Another process holds the task lock. */
