@@ -32,7 +32,7 @@ describe("LocalCommandRunner", () => {
 
   afterEach(() => {
     // On Windows a killed process tree can hold the folder for a moment after the kill returns.
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 
   it("captures stdout and stderr with the exit code in the given cwd", async () => {
@@ -100,7 +100,15 @@ describe("LocalCommandRunner", () => {
 
   it("kills the whole process tree on timeout", async () => {
     const pidFile = join(dir, "grandchild.pid");
-    const grandchild = script("sleep.mjs", "setTimeout(() => {}, 60000);");
+    const sleeperPidFile = join(dir, "sleeper.pid");
+    const grandchild = script(
+      "sleep.mjs",
+      [
+        "import { writeFileSync } from 'node:fs';",
+        `writeFileSync(${JSON.stringify(sleeperPidFile)}, String(process.pid));`,
+        "setTimeout(() => {}, 60000);",
+      ].join("\n"),
+    );
     const cmd = script(
       "parent.mjs",
       [
@@ -116,10 +124,11 @@ describe("LocalCommandRunner", () => {
     expect(result.timedOut).toBe(true);
     expect(result.exitCode).toBeNull();
     expect(result.output).toContain("started");
-    const pid = Number(readFileSync(pidFile, "utf8"));
+    // The shell that started the sleeper and the sleeper itself (a node process) must both end.
+    const pids = [pidFile, sleeperPidFile].map((f) => Number(readFileSync(f, "utf8")));
     let gone = false;
     for (let i = 0; i < 50 && !gone; i++) {
-      gone = !alive(pid);
+      gone = pids.every((pid) => !alive(pid));
       if (!gone) await new Promise((r) => setTimeout(r, 100));
     }
     expect(gone).toBe(true);
