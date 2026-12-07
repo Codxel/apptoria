@@ -86,6 +86,7 @@ Every milestone closes with a mandatory review: does what we built force a redes
 ### Milestone 5. Learning and templates (2 to 3 days)
 
 - Brain writer after every merge.
+- Learning from failures across tasks: failure records (cause, refused tools, rule) that the brain writer turns into guidance later tasks and agents read, so they do not repeat the same failure in the same context. Failures that are factory defects are fixed in code instead.
 - Brain stack profiles and templates for a new project (`factory new <project> --stack <profile>`), starting with the default web stack; other stacks are added as products need them.
 - `IntakeChannel` interface ready for GitHub issues and Sentry (implemented in phase 2, when products reach production).
 

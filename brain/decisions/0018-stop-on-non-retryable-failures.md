@@ -1,8 +1,8 @@
 # 0018. Stop on non-retryable failures
 
-- Status: proposed (draft for the Operator to accept or edit)
+- Status: accepted (by the Operator on 2026-12-07)
 - Date: 2026-12-07
-- Author: Factory (drafted in milestone 2)
+- Author: Factory (drafted in milestone 2), accepted by the Operator
 - Scope: factory
 - Tags: agents, retries, cost, security, phase-1
 
