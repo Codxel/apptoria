@@ -10,22 +10,22 @@ import { block, type Ctx, ensureWorkspace, event, moveTask } from "../context.js
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { discoverVerification } from "../verify/discover.js";
 import { runChecks } from "../verify/run-checks.js";
-import { currentIncrement } from "./building.js";
 import { isLastAttemptOfCycle } from "./cursor.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
+import { currentUnit } from "./unit.js";
 
 export function reviewingNote(branch: string): string {
   return `Verified. Ready for review (reviewers arrive in milestone 2). Branch ${branch}`;
 }
 
-/** headShaBefore of the first attempt of this increment, so earlier commits do not count. */
-async function incrementStartSha(ctx: Ctx, incrementId: string): Promise<string | undefined> {
-  const files = await ctx.d.runLog.list(ctx.ref, `02-build/${incrementId}-a`);
+/** headShaBefore of the first attempt of this unit, so earlier commits do not count. */
+async function unitStartSha(ctx: Ctx, unitId: string): Promise<string | undefined> {
+  const files = await ctx.d.runLog.list(ctx.ref, `02-build/${unitId}-a`);
   let best: { attempt: number; path: string } | undefined;
   for (const path of files) {
-    const match = new RegExp(`^02-build/${incrementId}-a(\\d+)/input\\.json$`).exec(path);
+    const match = new RegExp(`^02-build/${unitId}-a(\\d+)/input\\.json$`).exec(path);
     if (!match) continue;
     const attempt = Number(match[1]);
     if (!best || attempt < best.attempt) best = { attempt, path };
@@ -40,15 +40,15 @@ async function incrementStartSha(ctx: Ctx, incrementId: string): Promise<string 
 async function commitCheck(
   ctx: Ctx,
   ws: Workspace,
-  incrementId: string,
+  unitId: string,
   attempt: number,
 ): Promise<{ check: CiCheck; headSha: string }> {
   const started = Date.now();
   const head = await ctx.d.host.head(ws);
   const report = BuildReportSchema.safeParse(
-    await ctx.d.runLog.readJson(ctx.ref, `${paths.build(incrementId, attempt)}/build-report.json`),
+    await ctx.d.runLog.readJson(ctx.ref, `${paths.build(unitId, attempt)}/build-report.json`),
   );
-  const startSha = (await incrementStartSha(ctx, incrementId)) ?? report.data?.headShaBefore;
+  const startSha = (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
   const commits = startSha ? await ctx.d.host.commitsSince(ws, startSha) : [];
   const problems: string[] = [];
   if (commits.length === 0) {
@@ -92,8 +92,8 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   const { runLog } = ctx.d;
   const state = await requireRunState(runLog, ctx.ref);
   const spec = await readSpec(ctx);
-  const increment = currentIncrement(spec, state.incrementIndex);
-  const folder = paths.verify(increment.id, state.attempt);
+  const unit = currentUnit(spec, state);
+  const folder = paths.verify(unit.id, state.attempt);
   const reportPath = `${folder}/ci-report.json`;
   const { project, ws } = await ensureWorkspace(ctx);
 
@@ -102,7 +102,7 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   if (existing.success) {
     report = existing.data;
   } else {
-    const commit = await commitCheck(ctx, ws, increment.id, state.attempt);
+    const commit = await commitCheck(ctx, ws, unit.id, state.attempt);
     const plan = await discoverVerification({
       host: ctx.d.host,
       project,
@@ -120,7 +120,7 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
     report = CiReportSchema.parse({
       schemaVersion: 1,
       taskId: ctx.task.id,
-      incrementId: increment.id,
+      incrementId: unit.id,
       attempt: state.attempt,
       headSha: commit.headSha,
       commandsResolvedFrom: plan.resolvedFrom,
@@ -132,13 +132,30 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   }
 
   if (report.passed) {
-    if (state.incrementIndex + 1 < spec.increments.length) {
+    if (unit.kind === "fix") {
+      // Both round values come from the unit, so a crash between the write and the move is
+      // idempotent (milestone 2 design 8.4).
+      const next = unit.round + 1;
       await writeRunState(runLog, ctx.ref, {
-        ...without(state, "lastCiFailure"),
-        incrementIndex: state.incrementIndex + 1,
+        ...without(state, "fixRound", "lastCiFailure"),
+        reviewRound: next,
         attempt: 1,
       });
-      await moveTask(ctx, "verifying", "building", `increment ${increment.id} green`);
+      await moveTask(
+        ctx,
+        "verifying",
+        "reviewing",
+        `Fix for round ${unit.round} verified. Review round ${next}`,
+      );
+      return "continue";
+    }
+    if (unit.index + 1 < spec.increments.length) {
+      await writeRunState(runLog, ctx.ref, {
+        ...without(state, "lastCiFailure"),
+        incrementIndex: unit.index + 1,
+        attempt: 1,
+      });
+      await moveTask(ctx, "verifying", "building", `increment ${unit.id} green`);
       return "continue";
     }
     const note = reviewingNote(ws.branch);

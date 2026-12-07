@@ -3,11 +3,10 @@ import {
   BuildReportSchema,
   CiReportSchema,
   NON_RETRYABLE,
-  type Spec,
   type Workspace,
 } from "@apptoria/core";
 import { builderPolicy, guardFor, type ToolPolicy } from "@apptoria/hooks";
-import { builderCall, type MachineResult } from "@apptoria/machines";
+import { type BuilderUnit, builderCall, type MachineResult } from "@apptoria/machines";
 import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
@@ -28,6 +27,7 @@ import { tail } from "../verify/run-checks.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
+import { type BuildUnit, currentUnit } from "./unit.js";
 
 /** Git identity of the builder's commits (design 5.2 building step 3). */
 export const BUILDER_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
@@ -41,16 +41,6 @@ export const BUILDER_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
 export const MAX_DENIED_TOOL_CALLS = 10;
 export const TRIPWIRE_NOTE = "Security: the default branch moved during the build";
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
-
-export function currentIncrement(spec: Spec, index: number) {
-  const increment = spec.increments[index];
-  if (!increment) {
-    throw new Error(
-      `Increment index ${index} is out of range (${spec.increments.length} increments)`,
-    );
-  }
-  return increment;
-}
 
 async function ciFailureFor(ctx: Ctx, path: string | undefined) {
   if (!path) return undefined;
@@ -96,6 +86,12 @@ async function maybeInstall(ctx: Ctx, ws: Workspace, plan: VerifyPlan): Promise<
   }
 }
 
+/** The builder's view of a unit. Fix units get their review fixes in milestone 2 WP10. */
+function builderUnit(unit: BuildUnit): BuilderUnit {
+  if (unit.kind === "increment") return { kind: "increment", index: unit.index };
+  throw new Error(`Fix unit ${unit.id} cannot be built yet: review fixes are not wired`);
+}
+
 function failedOutput(
   result: Extract<MachineResult<unknown>, { ok: false }>,
   denials: Parameters<typeof stepFailureNote>[2],
@@ -114,8 +110,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const { runLog } = ctx.d;
   const state = await requireRunState(runLog, ctx.ref);
   const spec = await readSpec(ctx);
-  const increment = currentIncrement(spec, state.incrementIndex);
-  const folder = paths.build(increment.id, state.attempt);
+  const unit = currentUnit(spec, state);
+  const folder = paths.build(unit.id, state.attempt);
 
   const existing = BuildReportSchema.safeParse(
     await runLog.readJson(ctx.ref, `${folder}/build-report.json`),
@@ -126,7 +122,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       await block(ctx, "building", clarificationNote(existing.data));
       return "park";
     }
-    await moveTask(ctx, "building", "verifying", `${increment.id} attempt ${state.attempt} built`);
+    await moveTask(ctx, "building", "verifying", `${unit.id} attempt ${state.attempt} built`);
     return "continue";
   }
 
@@ -149,7 +145,9 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await block(ctx, "building", `brain/factory.json: ${(error as Error).message}`);
     return "park";
   }
-  if (state.incrementIndex === 0 && state.attempt === 1) await maybeInstall(ctx, ws, plan);
+  if (unit.kind === "increment" && unit.index === 0 && state.attempt === 1) {
+    await maybeInstall(ctx, ws, plan);
+  }
 
   const mainBefore = await ctx.d.host.branchSha(project, ws.baseRef);
   const before = await ctx.d.host.head(ws);
@@ -160,7 +158,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     {
       schemaVersion: 1,
       taskId: ctx.task.id,
-      incrementId: increment.id,
+      incrementId: unit.id,
       attempt: state.attempt,
       branch: ws.branch,
       headShaBefore: before.sha,
@@ -182,7 +180,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   const call = builderCall({
     task: ctx.task,
     spec,
-    unit: { kind: "increment", index: state.incrementIndex },
+    unit: builderUnit(unit),
     attempt: state.attempt,
     ...(ciFailure ? { ciFailure } : {}),
     ...(state.operatorInstructions !== undefined
@@ -226,7 +224,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
 
   const report = await composeReport(ctx, ws, {
     output: result.ok ? result.output : failedOutput(result, denials),
-    incrementId: increment.id,
+    incrementId: unit.id,
     attempt: state.attempt,
     headShaBefore: before.sha,
   });
@@ -250,7 +248,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     // Verifying and another builder attempt cannot fix this cause (design 5.3): stop now.
     const note = await recordStepFailure(
       ctx,
-      `${increment.id} attempt ${state.attempt}: the builder step failed`,
+      `${unit.id} attempt ${state.attempt}: the builder step failed`,
       call,
       result,
       denials,
@@ -262,7 +260,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await block(ctx, "building", clarificationNote(report));
     return "park";
   }
-  await moveTask(ctx, "building", "verifying", `${increment.id} attempt ${state.attempt} built`);
+  await moveTask(ctx, "building", "verifying", `${unit.id} attempt ${state.attempt} built`);
   return "continue";
 }
 

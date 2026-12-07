@@ -19,6 +19,7 @@ export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
 export type { CreateTaskInput } from "./handlers/intake.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
+export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
 export { reviewingNote } from "./handlers/verifying.js";
 export { createOrchestrator, type Orchestrator } from "./orchestrator.js";
 export { leakNote, writeClientArtifact } from "./publish.js";
