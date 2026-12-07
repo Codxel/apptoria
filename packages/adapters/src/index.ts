@@ -110,13 +110,14 @@ export {
 } from "./git/git.js";
 export {
   checkUrl,
+  deliveryRef,
   forbiddenPaths,
   GitRemotePublisher,
   type GitRemotePublisherOptions,
   type GitRunner,
   hasUrlCredentials,
+  isFactoryIdentity,
   maskUrl,
-  type RefStanding,
   tokenGitEnv,
 } from "./git/git-remote-publisher.js";
 export {

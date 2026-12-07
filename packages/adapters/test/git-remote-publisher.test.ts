@@ -1,12 +1,14 @@
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Project } from "@apptoria/core";
+import type { Project, PushResult } from "@apptoria/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitOptions, GitResult } from "../src/git/git.js";
 import {
+  deliveryRef,
   forbiddenPaths,
   GitRemotePublisher,
   hasUrlCredentials,
+  isFactoryIdentity,
   maskUrl,
   tokenGitEnv,
 } from "../src/git/git-remote-publisher.js";
@@ -61,48 +63,150 @@ const remoteSha = (ref: string) => {
   }
 };
 
-describe("GitRemotePublisher against a local bare repository (P1)", () => {
-  it("first push, up to date, and a non-fast-forward is rejected", async () => {
-    const info = await publisher.inspect(project, "origin");
-    expect(info).toEqual({
-      url: bare,
-      defaultBranch: "main",
-      headSha: sh(repo, "rev-parse", "main"),
+const OPERATOR = { name: "Pat Operator", email: "operator@example.com" };
+
+/** A product the way the factory leaves it: brain/ notes and factory commit messages. */
+function factoryHistory(): void {
+  writeIn(repo, "brain/factory.json", "{}\n");
+  writeIn(repo, "brain/decisions/0001-stack.md", "# 0001. Stack\n");
+  sh(repo, "add", "-A");
+  sh(repo, "-c", "user.name=ApptorIA Factory", "commit", "-q", "-m", "Start Demo");
+  sh(repo, "checkout", "-q", "-b", "factory/T-0001-page");
+  writeIn(repo, "src/page.ts", "export const page = 1;\n");
+  sh(repo, "add", "-A");
+  sh(repo, "commit", "-q", "-m", "T-0001: add the page");
+  sh(repo, "checkout", "-q", "main");
+  sh(repo, "merge", "-q", "--no-ff", "-m", "Merge T-0001: add the page", "factory/T-0001-page");
+  sh(repo, "branch", "factory/brain/T-0001");
+  writeIn(repo, "brain/lessons/page.md", "# Lesson\n");
+  sh(repo, "add", "-A");
+  sh(repo, "commit", "-q", "-m", "Record project notes from T-0001");
+}
+
+/** One publish the way the CLI runs it, minus the screen. */
+async function deliver(message = "Release 2026-12-07") {
+  const listed = await publisher.remoteRefs(project, "origin");
+  if (!("refs" in listed)) throw new Error(listed.error);
+  let parent: string | undefined;
+  if (listed.refs.has("refs/heads/main")) {
+    const fetched = await publisher.fetchBranch(project, "origin", "main");
+    if (!("sha" in fetched)) throw new Error(fetched.error);
+    parent = fetched.sha;
+  }
+  const plan = await publisher.prepareDelivery(project, {
+    defaultBranch: "main",
+    ...(parent !== undefined ? { parent } : {}),
+    message,
+    identity: OPERATOR,
+  });
+  let results: PushResult[] = [];
+  if (plan.commit !== undefined) {
+    results = await publisher.push(project, {
+      remote: "origin",
+      refs: [{ ref: "refs/heads/main", source: plan.commit }],
+      dryRun: false,
     });
+    if (results[0]?.result === "pushed") {
+      await publisher.recordDelivery(project, "main", plan.commit);
+    }
+  }
+  return { plan, results };
+}
+
+const remoteFiles = (ref = "main") =>
+  sh(bare, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", ref)
+    .split("\n")
+    .filter(Boolean)
+    .sort();
+
+describe("GitRemotePublisher delivery against a local bare repository (P1)", () => {
+  it("first publish: a root commit by the Operator without brain/, local state untouched", async () => {
+    factoryHistory();
+    const localMain = sh(repo, "rev-parse", "main");
+    const head = sh(repo, "symbolic-ref", "HEAD");
+    const info = await publisher.inspect(project, "origin");
+    expect(info).toEqual({ url: bare, defaultBranch: "main", headSha: localMain });
     const before = await publisher.remoteRefs(project, "origin");
     expect("refs" in before && before.refs.size).toBe(0);
-    expect(await publisher.standing(project, "refs/heads/main", undefined)).toEqual({
-      kind: "new",
-      commits: 1,
-    });
 
-    expect(
-      await publisher.push(project, { remote: "origin", refs: ["refs/heads/main"], dryRun: false }),
-    ).toEqual([{ ref: "refs/heads/main", result: "pushed" }]);
-    expect(remoteSha("refs/heads/main")).toBe(info.headSha);
-    expect(
-      await publisher.push(project, { remote: "origin", refs: ["refs/heads/main"], dryRun: false }),
-    ).toEqual([{ ref: "refs/heads/main", result: "up_to_date" }]);
+    const { plan, results } = await deliver();
+    expect(results).toEqual([{ ref: "refs/heads/main", result: "pushed" }]);
+    expect(plan.sourceSha).toBe(localMain);
+    expect(plan.parent).toBeUndefined();
+    expect(plan.files).toBe(2);
+    expect(plan.leftOut).toEqual([{ entry: "brain", files: 3 }]);
+    expect(remoteSha("refs/heads/main")).toBe(plan.commit);
 
-    const next = commit(repo, "a.txt", "a\n");
-    const after = await publisher.remoteRefs(project, "origin");
-    const onRemote = "refs" in after ? after.refs.get("refs/heads/main") : undefined;
-    expect(await publisher.standing(project, "refs/heads/main", onRemote)).toEqual({
-      kind: "ahead",
-      commits: 1,
-    });
-    expect(
-      (
-        await publisher.push(project, {
-          remote: "origin",
-          refs: ["refs/heads/main"],
-          dryRun: false,
-        })
-      )[0]?.result,
-    ).toBe("pushed");
-    expect(remoteSha("refs/heads/main")).toBe(next);
+    // One root commit, the product's files only, byte for byte the local blobs.
+    expect(sh(bare, "rev-list", "--count", "main")).toBe("1");
+    expect(sh(bare, "log", "-n", "1", "--format=%P", "main")).toBe("");
+    expect(remoteFiles()).toEqual(["README.md", "src/page.ts"]);
+    for (const file of ["README.md", "src/page.ts"]) {
+      expect(sh(bare, "rev-parse", `main:${file}`)).toBe(sh(repo, "rev-parse", `main:${file}`));
+    }
+    expect(sh(bare, "log", "-n", "1", "--format=%an <%ae>|%cn <%ce>|%s", "main")).toBe(
+      "Pat Operator <operator@example.com>|Pat Operator <operator@example.com>|Release 2026-12-07",
+    );
+    // Only the branch went: no task branch, no brain branch, no tag.
+    expect(sh(bare, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
 
-    // Someone else pushes to the remote; the local main is now behind and diverged.
+    // The working tree, the index, HEAD, and the local main are as they were.
+    expect(sh(repo, "rev-parse", "main")).toBe(localMain);
+    expect(sh(repo, "symbolic-ref", "HEAD")).toBe(head);
+    expect(sh(repo, "status", "--porcelain")).toBe("");
+    expect(sh(repo, "ls-files", "brain").split("\n")).toHaveLength(3);
+    expect(await publisher.deliveredSha(project, "main")).toBe(plan.commit);
+    expect(sh(repo, "rev-parse", deliveryRef("main"))).toBe(plan.commit);
+  });
+
+  it("second publish parents on the first; brain-only changes are up to date", async () => {
+    factoryHistory();
+    const first = await deliver();
+    commit(repo, "src/more.ts", "export const more = 2;\n");
+    const second = await deliver("Second release");
+    expect(second.plan.parent).toBe(first.plan.commit);
+    expect(second.results[0]?.result).toBe("pushed");
+    expect(sh(bare, "log", "--format=%s|%P", "main").split("\n")).toEqual([
+      `Second release|${first.plan.commit}`,
+      "Release 2026-12-07|",
+    ]);
+    expect(remoteFiles()).toEqual(["README.md", "src/more.ts", "src/page.ts"]);
+
+    // A change under brain/ only: nothing to deliver, nothing pushed.
+    commit(repo, "brain/lessons/other.md", "# Other\n");
+    const third = await deliver();
+    expect(third.plan.commit).toBeUndefined();
+    expect(third.plan.parent).toBe(second.plan.commit);
+    expect(third.results).toEqual([]);
+    expect(remoteSha("refs/heads/main")).toBe(second.plan.commit);
+    const history = await publisher.remoteHistory(project, second.plan.commit as string, "main");
+    expect(history).toEqual({ foreign: 0, foreignCommits: [], internalPaths: false });
+  });
+
+  it("the delivered history holds no task ids, factory words, or brain paths", async () => {
+    factoryHistory();
+    await deliver();
+    commit(repo, "src/x.ts", "x\n");
+    await deliver("Second release");
+    const log = sh(bare, "log", "--format=%s%n%b%n%an %ae%n%cn %ce", "main");
+    expect(log).not.toMatch(/T-\d{4}/);
+    expect(log).not.toMatch(/apptoria|factory|merge|notes/i);
+    const touched = sh(
+      bare,
+      "-c",
+      "core.quotePath=false",
+      "log",
+      "--name-only",
+      "--format=",
+      "main",
+    );
+    expect(touched).not.toMatch(/(^|\n)brain\//);
+    expect(sh(bare, "rev-list", "--all", "--", "brain")).toBe("");
+  });
+
+  it("a remote with foreign commits: the delivery parents on them and pushes fast-forward", async () => {
+    factoryHistory();
+    const first = await deliver();
     const other = join(base, "other");
     sh(base, "clone", "-q", bare, other);
     sh(other, "config", "user.name", "Other");
@@ -110,31 +214,51 @@ describe("GitRemotePublisher against a local bare repository (P1)", () => {
     const theirs = commit(other, "b.txt", "b\n");
     sh(other, "push", "-q", "origin", "main");
     commit(repo, "c.txt", "c\n");
-    const now = await publisher.remoteRefs(project, "origin");
-    expect(
-      await publisher.standing(
-        project,
-        "refs/heads/main",
-        "refs" in now ? now.refs.get("refs/heads/main") : undefined,
-      ),
-    ).toEqual({
-      kind: "remote_ahead",
-    });
-    const rejected = await publisher.push(project, {
-      remote: "origin",
-      refs: ["refs/heads/main"],
-      dryRun: false,
-    });
-    expect(rejected[0]?.result).toBe("rejected");
-    expect(rejected[0]?.detail).toMatch(/rejected|fetch first|non-fast-forward/);
-    // Never forced: the remote keeps their commit.
-    expect(remoteSha("refs/heads/main")).toBe(theirs);
+
+    const fetched = await publisher.fetchBranch(project, "origin", "main");
+    expect(fetched).toEqual({ sha: theirs });
+    const history = await publisher.remoteHistory(project, theirs, "main");
+    expect(history.foreign).toBe(1);
+    expect(history.foreignCommits[0]).toMatch(/change b\.txt$/);
+    expect(history.internalPaths).toBe(false);
+
+    const { plan, results } = await deliver();
+    expect(plan.parent).toBe(theirs);
+    expect(results[0]?.result).toBe("pushed");
+    expect(sh(bare, "log", "--format=%H", "main").split("\n")).toEqual([
+      plan.commit,
+      theirs,
+      first.plan.commit,
+    ]);
+    // The delivered files are the local main's: b.txt is not in it.
+    expect(remoteFiles()).toEqual(["README.md", "c.txt", "src/page.ts"]);
   });
 
-  it("--dry-run pushes nothing; an extra branch and tags go only when named", async () => {
-    sh(repo, "branch", "factory/T-0001-x");
-    sh(repo, "branch", "feature");
-    sh(repo, "tag", "-a", "v1", "-m", "v1");
+  it("a remote that holds an earlier publish of the local history: reported, parented on", async () => {
+    factoryHistory();
+    sh(repo, "push", "-q", bare, "main:main");
+    const tip = sh(bare, "rev-parse", "main");
+    const history = await publisher.remoteHistory(project, tip, "main");
+    expect(history).toEqual({ foreign: 0, foreignCommits: [], internalPaths: true });
+    const { plan, results } = await deliver();
+    expect(plan.parent).toBe(tip);
+    expect(results[0]?.result).toBe("pushed");
+    expect(remoteFiles()).toEqual(["README.md", "src/page.ts"]);
+  });
+
+  it("the Operator's identity: read from the product repo, missing when unset", async () => {
+    expect(await publisher.identity(project)).toEqual({ name: "Test", email: "test@example.com" });
+    // An empty local value hides any global one.
+    sh(repo, "config", "user.name", "");
+    expect(await publisher.identity(project)).toBeUndefined();
+    expect(isFactoryIdentity({ name: "ApptorIA Factory", email: "factory@apptoria.local" })).toBe(
+      true,
+    );
+    expect(isFactoryIdentity({ name: "Builder", email: "builder@apptoria.invalid" })).toBe(true);
+    expect(isFactoryIdentity(OPERATOR)).toBe(false);
+  });
+
+  it("a plain ref push, a dry run, and a non-fast-forward rejection", async () => {
     const dry = await publisher.push(project, {
       remote: "origin",
       refs: ["refs/heads/main"],
@@ -142,25 +266,36 @@ describe("GitRemotePublisher against a local bare repository (P1)", () => {
     });
     expect(dry).toEqual([{ ref: "refs/heads/main", result: "pushed" }]);
     expect(remoteSha("refs/heads/main")).toBeUndefined();
-
-    const refs = ["refs/heads/main", "refs/heads/feature", ...(await publisher.tags(project))];
-    expect(refs).toEqual(["refs/heads/main", "refs/heads/feature", "refs/tags/v1"]);
-    const results = await publisher.push(project, { remote: "origin", refs, dryRun: false });
-    expect(results.map((r) => r.result)).toEqual(["pushed", "pushed", "pushed"]);
-    expect(remoteSha("refs/heads/feature")).toBe(sh(repo, "rev-parse", "feature"));
-    expect(remoteSha("refs/tags/v1")).toBe(sh(repo, "rev-parse", "v1"));
-    // The task branch was not named, so it is not on the remote.
-    expect(remoteSha("refs/heads/factory/T-0001-x")).toBeUndefined();
-    const listed = await publisher.remoteRefs(project, "origin");
-    expect(
-      await publisher.standing(
-        project,
-        "refs/tags/v1",
-        "refs" in listed ? listed.refs.get("refs/tags/v1") : undefined,
-      ),
-    ).toEqual({
-      kind: "up_to_date",
+    const { plan } = await deliver();
+    // A delivery built on no parent cannot replace the remote branch: never forced.
+    const orphan = await publisher.prepareDelivery(project, {
+      defaultBranch: "main",
+      message: "Other",
+      identity: OPERATOR,
     });
+    const rejected = await publisher.push(project, {
+      remote: "origin",
+      refs: [{ ref: "refs/heads/main", source: orphan.commit as string }],
+      dryRun: false,
+    });
+    expect(rejected[0]?.result).toBe("rejected");
+    expect(rejected[0]?.detail).toMatch(/rejected|fetch first|non-fast-forward/);
+    expect(remoteSha("refs/heads/main")).toBe(plan.commit);
+    // A tag on the delivery.
+    const tagged = await publisher.push(project, {
+      remote: "origin",
+      refs: [{ ref: "refs/tags/v1", source: plan.commit as string }],
+      dryRun: false,
+    });
+    expect(tagged).toEqual([{ ref: "refs/tags/v1", result: "pushed" }]);
+    expect(remoteSha("refs/tags/v1")).toBe(plan.commit);
+    await expect(
+      publisher.push(project, {
+        remote: "origin",
+        refs: [{ ref: "refs/heads/main", source: "main" }],
+        dryRun: false,
+      }),
+    ).rejects.toThrow("Invalid commit");
   });
 
   it("adds a remote, refuses an invalid one, and pushes to a URL directly", async () => {
@@ -329,13 +464,20 @@ describe("preflight rules (P3)", () => {
   });
 });
 
-describe("product hooks are off for push (G4)", () => {
-  it("push runs no product hook", async () => {
+describe("product hooks are off for publish (G4)", () => {
+  it("a delivery runs no product hook", async () => {
     const marker = join(base, "hook-ran.txt");
     const hooks = join(repo, ".githooks");
     mkdirSync(hooks, { recursive: true });
     const target = marker.replaceAll("\\", "/");
-    for (const name of ["pre-push", "reference-transaction", "post-checkout"]) {
+    for (const name of [
+      "pre-push",
+      "reference-transaction",
+      "post-checkout",
+      "pre-commit",
+      "post-commit",
+      "post-index-change",
+    ]) {
       const file = join(hooks, name);
       writeFileSync(file, `#!/bin/sh\necho ${name} >> "${target}"\n`);
       chmodSync(file, 0o755);
@@ -345,12 +487,14 @@ describe("product hooks are off for push (G4)", () => {
     sh(repo, "branch", "control");
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
-    const results = await publisher.push(project, {
-      remote: "origin",
-      refs: ["refs/heads/main"],
-      dryRun: false,
-    });
+    // The whole delivery: fetch, temporary index, commit-tree, push, and the delivery ref.
+    const { results } = await deliver();
     expect(results[0]?.result).toBe("pushed");
-    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(marker) ? readFileSync(marker, "utf8") : "").toBe("");
+    commit(repo, "more.txt", "more\n");
+    // The test's own `git add` ran post-index-change; only the second delivery counts.
+    rmSync(marker, { force: true });
+    expect((await deliver()).results[0]?.result).toBe("pushed");
+    expect(existsSync(marker) ? readFileSync(marker, "utf8") : "").toBe("");
   });
 });

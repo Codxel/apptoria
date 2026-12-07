@@ -1,5 +1,16 @@
-import { resolve } from "node:path";
-import type { Project, ProjectPublisher, PushResult } from "@apptoria/core";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  type DeliveryIdentity,
+  type DeliveryPlan,
+  INTERNAL_DELIVERY_PATHS,
+  internalEntries,
+  type Project,
+  type ProjectPublisher,
+  type PushResult,
+  type PushUpdate,
+} from "@apptoria/core";
 import { isSecretPath } from "@apptoria/hooks";
 import { ensureNoHooksDir, type GitOptions, type GitResult, git } from "./git.js";
 import { makeScrubber } from "./scrub.js";
@@ -82,13 +93,6 @@ export function forbiddenPaths(paths: readonly string[]): string[] {
   });
 }
 
-/** Where a local ref stands against the remote. */
-export type RefStanding =
-  | { kind: "new"; commits: number }
-  | { kind: "ahead"; commits: number }
-  | { kind: "up_to_date" }
-  | { kind: "remote_ahead" };
-
 function errorText(result: GitResult): string {
   return `${result.stderr}\n${result.stdout}`.trim();
 }
@@ -169,23 +173,6 @@ export class GitRemotePublisher implements ProjectPublisher {
     return { ...(url ? { url } : {}), defaultBranch, headSha };
   }
 
-  /** The local sha of a full ref, or undefined. */
-  async refSha(project: Project, ref: string): Promise<string | undefined> {
-    checkFullRef(ref);
-    const result = await this.git(project, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-    const sha = result.stdout.trim();
-    return result.exitCode === 0 && sha ? sha : undefined;
-  }
-
-  /** Every local tag, as full refs. */
-  async tags(project: Project): Promise<string[]> {
-    const out = await this.out(project, ["for-each-ref", "--format=%(refname)", "refs/tags"]);
-    return out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-  }
-
   /** The paths in the tree of a ref (`git ls-tree -r --name-only`). */
   async treePaths(project: Project, ref: string): Promise<string[]> {
     checkFullRef(ref);
@@ -232,42 +219,206 @@ export class GitRemotePublisher implements ProjectPublisher {
     return { refs };
   }
 
-  /** How a local ref stands against the sha the remote has for it. */
-  async standing(
-    project: Project,
-    ref: string,
-    remoteSha: string | undefined,
-  ): Promise<RefStanding> {
-    const local = await this.refSha(project, ref);
-    if (!local) throw new Error(`${ref} does not exist in ${project.location}`);
-    // An annotated tag is listed by the remote with the sha of the tag object.
-    const object = ref.startsWith("refs/tags/")
-      ? (await this.out(project, ["rev-parse", ref])).trim()
-      : local;
-    if (remoteSha === undefined) {
-      const count = Number(await this.out(project, ["rev-list", "--count", local]));
-      return { kind: "new", commits: count };
-    }
-    if (remoteSha === local || remoteSha === object) return { kind: "up_to_date" };
-    if (ref.startsWith("refs/tags/")) return { kind: "remote_ahead" };
-    const known = await this.git(project, ["cat-file", "-e", `${remoteSha}^{commit}`]);
-    if (known.exitCode !== 0) return { kind: "remote_ahead" };
-    const ancestor = await this.git(project, ["merge-base", "--is-ancestor", remoteSha, local]);
-    if (ancestor.exitCode !== 0) return { kind: "remote_ahead" };
-    const count = Number(
-      await this.out(project, ["rev-list", "--count", `${remoteSha}..${local}`]),
-    );
-    return { kind: "ahead", commits: count };
+  /**
+   * The product repo's own git identity (`user.name` and `user.email` as git reads them there:
+   * the repo's config, then the Operator's global config), or undefined when either is unset.
+   * The factory identity reaches git only as environment, so it is never read here.
+   */
+  async identity(project: Project): Promise<DeliveryIdentity | undefined> {
+    const read = async (key: string) => {
+      const result = await this.git(project, ["config", "--get", key]);
+      return result.exitCode === 0 ? result.stdout.trim() : "";
+    };
+    const name = await read("user.name");
+    const email = await read("user.email");
+    return name && email ? { name, email } : undefined;
   }
 
   /**
-   * `git push [--dry-run] --porcelain <remote> <ref>:<ref>` per ref, never forced, hooks off
-   * (design 10, step 5). A non-fast-forward or an auth failure is `rejected`; any other failure
-   * is `failed`. Details are scrubbed.
+   * Fetches the remote's `branch` into `refs/apptoria/remote/<branch>` (forced: it only mirrors
+   * the remote) and returns its sha. Touches no branch and no working tree.
+   */
+  async fetchBranch(
+    project: Project,
+    remote: string,
+    branch: string,
+    token?: string,
+  ): Promise<{ sha: string } | { error: string; auth: boolean }> {
+    checkBranch(branch);
+    const url = await this.remoteUrl(project, remote);
+    const local = `refs/apptoria/remote/${branch}`;
+    const result = await this.git(
+      project,
+      ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:${local}`],
+      tokenGitEnv(url, token, this.baseEnv),
+    );
+    if (result.exitCode !== 0) {
+      const text = scrubWith(token)(errorText(result));
+      return {
+        error: text || `git fetch exited ${result.exitCode}`,
+        auth: AUTH_FAILURE.test(text),
+      };
+    }
+    return { sha: await this.out(project, ["rev-parse", "--verify", `${local}^{commit}`]) };
+  }
+
+  /**
+   * Builds the delivery commit (decision 0020, amended 2026-12-07): the tree of the local
+   * default branch read into a temporary index, the factory-internal paths removed, written as a
+   * tree, and committed with the Operator's identity on top of `parent` (or as a root commit).
+   * The working tree, the real index, and every branch are left alone. No commit is made when
+   * the stripped tree equals the parent's tree.
+   */
+  async prepareDelivery(
+    project: Project,
+    input: { defaultBranch: string; parent?: string; message: string; identity: DeliveryIdentity },
+  ): Promise<DeliveryPlan> {
+    checkBranch(input.defaultBranch);
+    if (input.parent !== undefined) checkSha(input.parent);
+    if (input.message.trim().length === 0) throw new Error("A delivery needs a message");
+    const sourceSha = await this.out(project, [
+      "rev-parse",
+      "--verify",
+      `refs/heads/${input.defaultBranch}^{commit}`,
+    ]);
+    const all = await this.treePaths(project, `refs/heads/${input.defaultBranch}`);
+    const leftOut = internalEntries(all);
+    const dir = mkdtempSync(join(tmpdir(), "apptoria-delivery-"));
+    const index = { GIT_INDEX_FILE: join(dir, "index") };
+    let tree: string;
+    try {
+      await this.must(project, ["read-tree", sourceSha], index);
+      if (leftOut.length > 0) {
+        await this.must(
+          project,
+          [
+            "rm",
+            "--cached",
+            "-r",
+            "-f",
+            "-q",
+            "--ignore-unmatch",
+            "--",
+            ...leftOut.map((e) => `:(literal)${e.entry}`),
+          ],
+          index,
+        );
+      }
+      tree = (await this.must(project, ["write-tree"], index)).stdout.trim();
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+    const files = all.length - leftOut.reduce((n, e) => n + e.files, 0);
+    const base = { sourceSha, tree, files, leftOut };
+    if (input.parent !== undefined) {
+      const parentTree = await this.out(project, ["rev-parse", `${input.parent}^{tree}`]);
+      if (parentTree === tree) return { ...base, parent: input.parent };
+    }
+    const who = {
+      GIT_AUTHOR_NAME: input.identity.name,
+      GIT_AUTHOR_EMAIL: input.identity.email,
+      GIT_COMMITTER_NAME: input.identity.name,
+      GIT_COMMITTER_EMAIL: input.identity.email,
+    };
+    const commit = (
+      await this.must(
+        project,
+        [
+          "commit-tree",
+          tree,
+          ...(input.parent !== undefined ? ["-p", input.parent] : []),
+          "-m",
+          input.message,
+        ],
+        who,
+      )
+    ).stdout.trim();
+    return {
+      ...base,
+      ...(input.parent !== undefined ? { parent: input.parent } : {}),
+      commit,
+    };
+  }
+
+  /**
+   * What the remote history under `tip` holds that this product did not deliver: commits not
+   * reachable from the last delivery or from the local default branch (an earlier publish of the
+   * local history), and whether any commit touched a factory-internal path.
+   */
+  async remoteHistory(
+    project: Project,
+    tip: string,
+    defaultBranch: string,
+  ): Promise<{ foreign: number; foreignCommits: string[]; internalPaths: boolean }> {
+    checkSha(tip);
+    checkBranch(defaultBranch);
+    const known = [`refs/heads/${defaultBranch}`];
+    if (await this.deliveredSha(project, defaultBranch)) known.push(deliveryRef(defaultBranch));
+    const range = [tip, "--not", ...known];
+    const foreign = Number(await this.out(project, ["rev-list", "--count", ...range]));
+    const foreignCommits =
+      foreign > 0
+        ? (await this.out(project, ["log", "-n", "5", "--format=%h %s", ...range]))
+            .split("\n")
+            .filter(Boolean)
+        : [];
+    const touched = await this.out(project, [
+      "rev-list",
+      "-n",
+      "1",
+      tip,
+      "--",
+      ...INTERNAL_DELIVERY_PATHS.map((p) => `:(icase)${p}`),
+    ]);
+    return { foreign, foreignCommits, internalPaths: touched.length > 0 };
+  }
+
+  /** The last delivered commit of `branch` (`refs/apptoria/delivery/<branch>`), or undefined. */
+  async deliveredSha(project: Project, branch: string): Promise<string | undefined> {
+    checkBranch(branch);
+    const result = await this.git(project, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${deliveryRef(branch)}^{commit}`,
+    ]);
+    const sha = result.stdout.trim();
+    return result.exitCode === 0 && sha ? sha : undefined;
+  }
+
+  /** Records `sha` as the last delivered commit of `branch`. */
+  async recordDelivery(project: Project, branch: string, sha: string): Promise<void> {
+    checkBranch(branch);
+    checkSha(sha);
+    await this.must(project, ["update-ref", deliveryRef(branch), sha]);
+  }
+
+  /** The subject line of a commit, for the confirmation screen. */
+  async subject(project: Project, sha: string): Promise<string> {
+    checkSha(sha);
+    return this.out(project, ["log", "-n", "1", "--format=%s", sha]);
+  }
+
+  private async must(
+    project: Project,
+    args: readonly string[],
+    env: Record<string, string> = {},
+  ): Promise<GitResult> {
+    const result = await this.git(project, args, env);
+    if (result.exitCode !== 0) {
+      throw new Error(`git ${args[0]} failed: ${makeScrubber({})(errorText(result))}`);
+    }
+    return result;
+  }
+
+  /**
+   * `git push [--dry-run] --porcelain <remote> <source>:<ref>` per update (the ref itself when a
+   * plain ref is given), never forced, hooks off (design 10, step 5). A non-fast-forward or an
+   * auth failure is `rejected`; any other failure is `failed`. Details are scrubbed.
    */
   async push(
     project: Project,
-    input: { remote: string; refs: string[]; token?: string; dryRun: boolean },
+    input: { remote: string; refs: (string | PushUpdate)[]; token?: string; dryRun: boolean },
   ): Promise<PushResult[]> {
     const url = await this.remoteUrl(project, input.remote);
     if (url !== undefined && hasUrlCredentials(url)) {
@@ -276,14 +427,17 @@ export class GitRemotePublisher implements ProjectPublisher {
     const env = tokenGitEnv(url, input.token, this.baseEnv);
     const clean = scrubWith(input.token);
     const results: PushResult[] = [];
-    for (const ref of input.refs) {
+    for (const update of input.refs) {
+      const { ref, source } =
+        typeof update === "string" ? { ref: update, source: undefined } : update;
       checkFullRef(ref);
+      if (source !== undefined) checkSha(source);
       const args = [
         "push",
         "--porcelain",
         ...(input.dryRun ? ["--dry-run"] : []),
         input.remote,
-        `${ref}:${ref}`,
+        `${source ?? ref}:${ref}`,
       ];
       const result = await this.git(project, args, env);
       const flag = porcelainFlag(result.stdout, ref);
@@ -312,7 +466,7 @@ function scrubWith(token: string | undefined): (text: string) => string {
 function porcelainFlag(stdout: string, ref: string): string | undefined {
   for (const line of stdout.split("\n")) {
     const parts = line.split("\t");
-    if (parts.length >= 2 && parts[1]?.startsWith(`${ref}:`)) return parts[0]?.charAt(0);
+    if (parts.length >= 2 && parts[1]?.endsWith(`:${ref}`)) return parts[0]?.charAt(0);
   }
   return undefined;
 }
@@ -333,6 +487,30 @@ export function checkUrl(url: string): void {
     throw new Error(`Invalid remote URL: ${JSON.stringify(maskUrl(url))}`);
   }
   if (hasUrlCredentials(url)) throw new Error("A remote URL with credentials in it is refused");
+}
+
+/** The local ref that keeps the last delivered commit of a branch. */
+export function deliveryRef(branch: string): string {
+  return `refs/apptoria/delivery/${branch}`;
+}
+
+/**
+ * True for the identities the factory and its builder commit with: a delivery must carry the
+ * Operator's own name, never one of these.
+ */
+export function isFactoryIdentity(identity: DeliveryIdentity): boolean {
+  return /@apptoria\.(local|invalid)$/i.test(identity.email) || /\bapptoria\b/i.test(identity.name);
+}
+
+function checkBranch(branch: string): void {
+  if (!/^[^\s\0-][^\s\0]*$/.test(branch) || branch.includes("..")) {
+    throw new Error(`Invalid branch name: ${JSON.stringify(branch)}`);
+  }
+}
+
+function checkSha(sha: string): void {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha))
+    throw new Error(`Invalid commit: ${JSON.stringify(sha)}`);
 }
 
 function checkFullRef(ref: string): void {

@@ -182,13 +182,14 @@ Commands:
       --report                                  Write the defects to <home>/reports/defects-<date>.md
       --rebuild                                 Rescan the run folders into the index first
   projects                      List the products: location, remote, last publication (--json)
-  publish <project>             Push the product's default branch to its git remote, after a check
-                                and a confirmation; never forced, never factory data
+  publish <project>             Deliver the product to its git remote: one commit of the default
+                                branch's files without brain/, authored by you, after a check and
+                                a confirmation; never forced, never the local history
       --remote <name>                           The remote (default origin)
       --url <url>                               Add the remote first (an empty repository you made)
-      --branch <name>                           Also push this branch (repeatable)
-      --tags                                    Also push the tags
-      --dry-run                                 Show what would be pushed; push nothing
+      --message <text>                          The delivery message (default Release <date>)
+      --tag <name>                              Also tag the delivery on the remote
+      --dry-run                                 Show the delivery; push nothing
       --yes                                     Do not ask (required without a terminal)
   runner start                  Start the background runner (it keeps running when the terminal closes)
       --foreground                              Run the runner in this terminal instead

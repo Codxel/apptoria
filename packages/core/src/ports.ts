@@ -322,10 +322,36 @@ export type PushResult = {
   detail?: string;
 };
 
+/** The author and committer of a delivery: the product repo's own git identity (the Operator). */
+export type DeliveryIdentity = { name: string; email: string };
+
 /**
- * Pushes a product's refs to a remote that already exists (design 4.4 and section 10). Only
- * `factory publish`, the Operator's foreground command, uses it: never the runner, a worker, or
- * a housekeeping job. A local-phase tool.
+ * One delivery (decision 0020, amended 2026-12-07): a commit whose tree is the default branch's
+ * tree minus the factory-internal paths, parented on the remote branch tip (or a root commit), so
+ * no factory history or message leaves the machine.
+ */
+export type DeliveryPlan = {
+  /** The local default branch tip the delivery is built from. */
+  sourceSha: string;
+  /** The stripped tree. */
+  tree: string;
+  /** Number of files delivered. */
+  files: number;
+  /** Internal top-level entries left out, with their file counts. */
+  leftOut: { entry: string; files: number }[];
+  /** The remote branch tip the delivery parents on; undefined for a root commit. */
+  parent?: string;
+  /** The delivery commit; undefined when the stripped tree equals the parent's tree. */
+  commit?: string;
+};
+
+/** One ref update of a push: `source` (a commit sha, or the same ref when omitted) to `ref`. */
+export type PushUpdate = { ref: string; source?: string };
+
+/**
+ * Delivers a product to a remote that already exists (design 4.4 and section 10, decision 0020).
+ * Only `factory publish`, the Operator's foreground command, uses it: never the runner, a worker,
+ * or a housekeeping job. A local-phase tool.
  */
 export interface ProjectPublisher {
   /** `remote` is a remote name or a URL. `url` is undefined for a name with no remote. */
@@ -333,14 +359,27 @@ export interface ProjectPublisher {
     project: Project,
     remote: string,
   ): Promise<{ url?: string; defaultBranch: string; headSha: string }>;
-  /** Pushes each full ref (`refs/heads/main`) to the same name, never forced. */
+  /**
+   * Builds the delivery commit of the local default branch without touching the working tree or
+   * any branch. Writes only git objects.
+   */
+  prepareDelivery(
+    project: Project,
+    input: {
+      defaultBranch: string;
+      parent?: string;
+      message: string;
+      identity: DeliveryIdentity;
+    },
+  ): Promise<DeliveryPlan>;
+  /** Pushes each update, never forced. */
   push(
     project: Project,
-    input: { remote: string; refs: string[]; token?: string; dryRun: boolean },
+    input: { remote: string; refs: (string | PushUpdate)[]; token?: string; dryRun: boolean },
   ): Promise<PushResult[]>;
 }
 
-/** One `factory publish` push of one ref, as recorded in `publications`. */
+/** One `factory publish` push of one ref, as recorded in `publications` (`sha`: the delivery). */
 export type Publication = {
   tenantId: string;
   projectId: string;
