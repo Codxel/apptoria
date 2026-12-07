@@ -406,7 +406,8 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     expect(record2.shots.map((s) => s.file)).toEqual(["home-desktop.png", "home-mobile.png"]);
     const ui = h.runner.requests.find((r) => r.machine === "uiReviewer") as AgentRunRequest;
     expect(ui.additionalDirectories).toEqual([shotsDir]);
-    expect(ui.prompt).toContain(join(shotsDir, "home-desktop.png"));
+    // The path sits inside a JSON block, so Windows backslashes appear escaped.
+    expect(ui.prompt).toContain(JSON.stringify(join(shotsDir, "home-desktop.png")));
     expect(shotRead).toEqual({ allowed: 1, denied: 0 });
     const security = h.runner.requests.find((r) => r.machine === "securityReviewer");
     expect(security?.additionalDirectories).toBeUndefined();
