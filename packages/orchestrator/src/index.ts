@@ -61,6 +61,26 @@ export {
   readRunState,
   writeRunState,
 } from "./run-state.js";
+export {
+  deferBriefly,
+  type ExitDeps,
+  handleAbandon,
+  handleExit,
+  LOCKED_RETRY_MS,
+  type RunnerSettings,
+  runnerSettings,
+  settledNotice,
+} from "./runner/exits.js";
+export {
+  type LoopDeps,
+  type LoopState,
+  newLoopState,
+  runLoop,
+  runnerTick,
+  type StopMode,
+  type TickOptions,
+  type TickResult,
+} from "./runner/loop.js";
 export { isRunnable, RUNNABLE_STATES } from "./runner/runnable.js";
 export {
   ALLOWED_TRANSITIONS,

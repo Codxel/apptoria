@@ -1,4 +1,5 @@
-import { uptime } from "node:os";
+import { hostname, uptime } from "node:os";
+import type { Liveness } from "@apptoria/core";
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error
@@ -36,4 +37,9 @@ export function beforeBoot(at: string, now: Date = new Date()): boolean {
   const time = Date.parse(at);
   if (Number.isNaN(time)) return false;
   return time < bootTime(now).getTime() - BOOT_SLACK_MS;
+}
+
+/** The liveness facts of this machine for the dead-lease and dead-runner rules. */
+export function localLiveness(now: Date = new Date()): Liveness {
+  return { host: hostname(), now, isAlive, beforeBoot };
 }

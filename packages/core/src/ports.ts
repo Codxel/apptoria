@@ -3,7 +3,7 @@ import type { Audience } from "./audience.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
-import type { Lease, LeaseOutcome } from "./runner.js";
+import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
 import type { Task, TaskRecord, TaskState } from "./task.js";
 
 /** Data needed to create a task. The store assigns the ID. */
@@ -99,6 +99,41 @@ export interface TaskQueue {
   liveLeases(tenantId: string): Promise<Lease[]>;
   /** Number of live leases: the only definition of "active". */
   activeCount(tenantId: string): Promise<number>;
+}
+
+/** One started worker (design 4.2). `exit` never rejects. */
+export interface RunningTask {
+  readonly pid?: number;
+  readonly exit: Promise<WorkerExit>;
+  /** Kills the worker and everything it started. */
+  kill(): Promise<void>;
+}
+
+/**
+ * Starts the work for a claimed lease: a `factory worker` child process in phase 1, the
+ * orchestrator in this process for tests and a one-slot container (the `Runner` of architecture
+ * 8.1).
+ */
+export interface TaskRunner {
+  start(claim: Claim): RunningTask;
+}
+
+/** The runners serving each tenant (design 4.3). Phase 1 allows one live runner per tenant. */
+export interface RunnerRegistry {
+  /** Registers a runner unless a live one exists for the tenant; returns the live one instead. */
+  register(
+    input: Omit<RunnerInfo, "heartbeatAt" | "startedAt" | "stoppedAt" | "stopRequest">,
+    isDead: (runner: RunnerInfo) => boolean,
+  ): Promise<{ registered: true; runner: RunnerInfo } | { registered: false; live: RunnerInfo }>;
+  /**
+   * Records that the runner is alive and returns its stop request. A runner whose row is gone or
+   * was marked stopped gets "now".
+   */
+  heartbeat(runnerId: string, statusNote?: string): Promise<{ stopRequest?: "drain" | "now" }>;
+  /** Asks the running runner to stop; "now" is never weakened to "drain". */
+  requestStop(tenantId: string, mode: "drain" | "now"): Promise<RunnerInfo | undefined>;
+  markStopped(runnerId: string, reason: string): Promise<void>;
+  live(tenantId: string, isDead: (runner: RunnerInfo) => boolean): Promise<RunnerInfo | undefined>;
 }
 
 /** Time, injectable so the runner loop and the daily cap can be tested with a fake clock. */

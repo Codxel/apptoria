@@ -43,6 +43,7 @@ type LeaseRow = {
   heartbeat_at: string;
   expires_at: string;
   request: string | null;
+  requested_at: string | null;
 };
 
 function toLease(row: LeaseRow): Lease {
@@ -59,6 +60,7 @@ function toLease(row: LeaseRow): Lease {
     heartbeatAt: row.heartbeat_at,
     expiresAt: row.expires_at,
     ...(row.request !== null ? { request: row.request as "yield" | "kill" } : {}),
+    ...(row.requested_at !== null ? { requestedAt: row.requested_at } : {}),
   };
 }
 

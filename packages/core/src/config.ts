@@ -67,6 +67,16 @@ export const FactoryConfigSchema = z
       /** Reviewers that run at the same time (default 4). */
       maxParallelReviews: z.number().int().min(1).max(4).optional(),
     }),
+    /** Background runner settings (milestone 3 design 3.3); defaults in `RUNNER_DEFAULTS`. */
+    runner: z
+      .strictObject({
+        pollMs: z.number().int().min(10).optional(),
+        leaseSeconds: z.number().int().min(10).optional(),
+        maxAbandons: z.number().int().min(1).optional(),
+        /** A crashed run is retried after this many seconds times the abandon count. */
+        crashRetrySeconds: z.number().min(0).optional(),
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

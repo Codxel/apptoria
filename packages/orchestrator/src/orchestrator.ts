@@ -5,7 +5,7 @@ import {
   type TaskRecord,
   TERMINAL_STATES,
 } from "@apptoria/core";
-import { moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
+import { block, moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
 import { type DriveOptions, drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
@@ -37,6 +37,12 @@ export type Orchestrator = {
    */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
   cancel(tenantId: string, taskId: string, by: string): Promise<void>;
+  /**
+   * Blocks the task from its current state with a note, for the runner (a run that crashed too
+   * often) and housekeeping. Under the task lock; a task already blocked or finished is left as
+   * it is. Returns the record afterwards.
+   */
+  blockByFactory(tenantId: string, taskId: string, note: string): Promise<TaskRecord>;
 };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
@@ -128,6 +134,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             await d.host.removeWorkspace(project, state.workspace, { deleteBranchIfEmpty: true });
           }
         }
+      }),
+
+    blockByFactory: (tenantId, taskId, note) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (record.state === "blocked" || TERMINAL_STATES.has(record.state)) return record;
+        await block(ctx, record.state, note);
+        return (await d.store.get(tenantId, taskId)) ?? record;
       }),
   };
 }
