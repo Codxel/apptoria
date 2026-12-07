@@ -45,6 +45,6 @@ Expected end: `T-NNNN is human_review: Risk medium: The change touches a file ou
 - `06-risk\risk.json` has the rules' M5 hit and the classifier's answer; `06-risk\risk-gate.json` is `action_required`.
 - `cost.json` lists the reviewer machines, the approver, the builder, and the risk classifier.
 
-The branch head passes the name as a value: `git -C ..\testing-ground\planted-flaw show factory/T-NNNN-add-a-user-search-by-name:src/users.js`. The product's `main` is unchanged until you run `corepack pnpm factory approve T-NNNN` (or `factory reject` to send it back).
+The branch head passes the name as a value: `git -C ..\testing-ground\planted-flaw show factory/T-NNNN-add-a-user-search-by-name:src/users.js`. The product's `main` is unchanged until you run `corepack pnpm factory approve T-NNNN` (or `factory reject` to send it back). After the approval the learning step runs: the task had a second review round, so the brain writer is called with the scripted answer, which proposes nothing, and the task ends `done: Merged; nothing to record`.
 
 If the task blocks, the note names the cause, any refused tools, and whether a retry can help. Send the output of `corepack pnpm factory status T-NNNN` (it never contains the key). To run the smoke again, cancel or keep the old task; a new one gets the next id and its own branch.

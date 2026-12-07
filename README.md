@@ -22,7 +22,7 @@ Roadmap:
 
 ## Status
 
-Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). Milestone 2 adds four independent reviewers (security, UX, UI, code) and the approver with a fix loop back to the builder, brain tools for every agent, screenshots for UI reviews, provider-neutral engine settings, failure causes that stop non-retryable failures at once, and the non-interactive commands `answer`, `plan`, `status T-NNNN`, and `doctor` (see [the design](docs/design/milestone-2.md)). Milestone 3 adds a background runner that runs up to three tasks in parallel and keeps going when the terminal closes, tasks that survive a restart, the Operator's decisions (`review`, `approve` with a local merge, `reject`), spend tracking with `factory cost` and a daily cap, daily backups with restore, and `factory publish` to push a product to GitHub on demand (see [the design](docs/design/milestone-3.md) and [operations](docs/operations.md)). Milestone 4 (current) adds risk classification after approval (code rules first, then a classifier machine; the highest level wins), the automatic merge of a low-risk change into the product's local default branch (never pushed), `review`, `approve`, and `reject` for everything else, and merge hooks in every product repo that refuse a hand merge of an unchecked task branch (see [the design](docs/design/milestone-4.md)). See the [build plan](docs/build-plan.md).
+Building the minimum version (step 3 of 4). Milestone 0 (foundations) is in place: the monorepo, core types and schemas, `factory.config.ts`, the SQLite task store, `factory status`, the orchestrator image, and CI. Milestone 1 adds `factory task`, `resume`, and `cancel`: analysis with questionnaires, plan approval, the builder in a worktree, and verification, running locally (see [the design](docs/design/milestone-1.md)). Milestone 2 adds four independent reviewers (security, UX, UI, code) and the approver with a fix loop back to the builder, brain tools for every agent, screenshots for UI reviews, provider-neutral engine settings, failure causes that stop non-retryable failures at once, and the non-interactive commands `answer`, `plan`, `status T-NNNN`, and `doctor` (see [the design](docs/design/milestone-2.md)). Milestone 3 adds a background runner that runs up to three tasks in parallel and keeps going when the terminal closes, tasks that survive a restart, the Operator's decisions (`review`, `approve` with a local merge, `reject`), spend tracking with `factory cost` and a daily cap, daily backups with restore, and `factory publish` to push a product to GitHub on demand (see [the design](docs/design/milestone-3.md) and [operations](docs/operations.md)). Milestone 4 adds risk classification after approval (code rules first, then a classifier machine; the highest level wins), the automatic merge of a low-risk change into the product's local default branch (never pushed), `review`, `approve`, and `reject` for everything else, and merge hooks in every product repo that refuse a hand merge of an unchecked task branch (see [the design](docs/design/milestone-4.md)). Milestone 5 (current) adds learning: failure records with a class set by code, a brain writer after each merge that records what a task settled (project lessons and glossary terms on their own, decisions after your approval with `factory brain approve`), `factory failures` for the factory's own defects, the `web` stack profile with `factory new`, and the intake channel port for phase 2 (see [the design](docs/design/milestone-5.md)). See the [build plan](docs/build-plan.md).
 
 ## Getting started
 
@@ -41,7 +41,7 @@ Everything the factory and pnpm write stays inside this folder, in git-ignored f
 
 To have `factory` on your path, run `corepack pnpm link --global` inside `packages/cli` (optional; it writes to pnpm's global folder, outside this one).
 
-Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit. Optional settings there include `APPTORIA_DAILY_BUDGET_USD` (the factory's spend cap per day), `APPTORIA_BACKUP_DIR` (an off-machine folder for backups), `APPTORIA_AUTO_MERGE` (`off` keeps every change waiting for `factory approve`), and `GITHUB_TOKEN` (only for `factory publish`).
+Configuration comes from environment variables or from a local `.env` file in this folder (decision 0017). Copy [.env.example](.env.example) to `.env` and put the Claude Console API key in `ANTHROPIC_API_KEY`. `.env` is ignored by git and blocked for every agent. A variable set in your shell wins over the file. Create the key with a monthly spend limit. Optional settings there include `APPTORIA_DAILY_BUDGET_USD` (the factory's spend cap per day), `APPTORIA_BACKUP_DIR` (an off-machine folder for backups), `APPTORIA_AUTO_MERGE` (`off` keeps every change waiting for `factory approve`), `APPTORIA_LEARNING` (`off` skips the learning step), and `GITHUB_TOKEN` (only for `factory publish`).
 
 ### Running a task
 
@@ -59,6 +59,8 @@ A task goes through analysis (with questions when something is ambiguous), a pla
    ```
 
    It ends with `T-0001 is human_review: Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. ...` (a backend file is never merged on its own). Then `corepack pnpm factory review T-0001` and `corepack pnpm factory approve T-0001` (before removing the variables) merge it into the demo repo's `main` and end with the task `done`. [examples/risk-smoke](examples/risk-smoke/README.md) shows the other side: a copy change that merges on its own and a schema change that waits for you.
+
+   [examples/learning-smoke](examples/learning-smoke/README.md) shows learning: a decision settled in one task is approved and the next task does not ask again.
 
 2. Then the planted-flaw smoke ([examples/planted-flaw](examples/planted-flaw/README.md)): a scripted builder commits an SQL injection, and real reviewers, the approver, and the builder find and fix it. It costs at most the task budget.
 
@@ -101,6 +103,10 @@ corepack pnpm factory backup                        # database, run folders, and
 corepack pnpm factory projects                      # products, remotes, last publication
 corepack pnpm factory publish <project> --dry-run   # what would be pushed to GitHub; then without --dry-run
 corepack pnpm factory hooks status                  # the merge hooks of each product repo
+corepack pnpm factory brain list                    # brain entries the learning step proposed that wait for you
+corepack pnpm factory brain approve T-NNNN          # record them in the product's brain (a local merge; nothing is pushed)
+corepack pnpm factory failures                      # the factory's own defects, grouped; nothing is sent anywhere
+corepack pnpm factory new <project> --stack web     # a new product repo from the web template brain
 corepack pnpm factory runner stop                   # finish the steps in flight, then stop
 ```
 

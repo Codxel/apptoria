@@ -60,7 +60,7 @@ corepack pnpm factory review T-0001
 corepack pnpm factory approve T-0001
 ```
 
-`review` shows the `Risk:` block (`Risk: medium`, `Rules: medium` with the M5 hit, `Model: low` with its reason, `Gate: action_required: the change is medium risk`). `approve` prints `Risk: medium`, merges the task branch into the demo repo's `main` with a merge commit, removes the worktree and the branch, and ends with `T-0001 is done`. Nothing is pushed. For a change that merges on its own, see [examples/risk-smoke](../risk-smoke/README.md).
+`review` shows the `Risk:` block (`Risk: medium`, `Rules: medium` with the M5 hit, `Model: low` with its reason, `Gate: action_required: the change is medium risk`). `approve` prints `Risk: medium`, merges the task branch into the demo repo's `main` with a merge commit, removes the worktree and the branch, and ends with `T-0001 is done: Merged; nothing to record`. The question was answered, so the learning step runs the brain writer once; its scripted answer proposes nothing (the end-of-task notice is `Done: merged. Merged; nothing to record`). [examples/learning-smoke](../learning-smoke/README.md) shows a decision that is recorded. Nothing is pushed. For a change that merges on its own, see [examples/risk-smoke](../risk-smoke/README.md).
 
 To try the deferred flow, add `--no-input`: the task parks at `awaiting_answers`, and `corepack pnpm factory resume T-0001` asks the question and finishes the run. Without a terminal, answer through a file instead (PowerShell, with the variables above still set):
 
