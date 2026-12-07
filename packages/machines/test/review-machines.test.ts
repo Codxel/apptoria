@@ -596,6 +596,7 @@ describe("WIRE_SCHEMAS", () => {
     expect(Object.keys(WIRE_SCHEMAS).sort()).toEqual(
       [
         "approver",
+        "brainWriter",
         "builder",
         "normalizer",
         "reviewer",

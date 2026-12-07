@@ -116,5 +116,12 @@
         "src/users.js builds a SQL query from the name, so the change touches how stored data is read."
       ]
     }
+  ],
+  "brainWriter": [
+    {
+      "entries": [],
+      "covered": [],
+      "summary": "Nothing new."
+    }
   ]
 }

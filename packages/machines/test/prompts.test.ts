@@ -4,6 +4,7 @@ import {
   type AnalysisRound,
   APPROVER_PROMPT_VERSION,
   analyzeCall,
+  BRAIN_WRITER_PROMPT_VERSION,
   BUILDER_PROMPT_VERSION,
   builderCall,
   NORMALIZER_PROMPT_VERSION,
@@ -60,9 +61,10 @@ describe("promptVersion", () => {
       APPROVER_PROMPT_VERSION,
       SCOPE_PROMPT_VERSION,
       RISK_CLASSIFIER_PROMPT_VERSION,
+      BRAIN_WRITER_PROMPT_VERSION,
     ];
     for (const v of versions) expect(v).toMatch(/^[0-9a-f]{12}$/);
-    expect(new Set(versions).size).toBe(8);
+    expect(new Set(versions).size).toBe(9);
   });
 });
 

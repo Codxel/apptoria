@@ -221,5 +221,12 @@
         "src/health.mjs adds a function that returns a fixed status; it reads no data and checks no access."
       ]
     }
+  ],
+  "brainWriter": [
+    {
+      "entries": [],
+      "covered": [],
+      "summary": "Nothing new."
+    }
   ]
 }

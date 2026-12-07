@@ -3,6 +3,20 @@ export { type ApproverOutput, ApproverOutputSchema } from "./approver/schema.js"
 export { inScopeFindings, validateVerdict } from "./approver/validate.js";
 export { type BrainContextOptions, renderBrainContext } from "./brain-context.js";
 export {
+  brainWriterCall,
+  PROMPT_VERSION as BRAIN_WRITER_PROMPT_VERSION,
+} from "./brain-writer/prompt.js";
+export {
+  type BrainWriterEntry,
+  type BrainWriterOutput,
+  BrainWriterOutputSchema,
+} from "./brain-writer/schema.js";
+export {
+  type BrainWriterLimits,
+  type BrainWriterValidation,
+  validateBrainWriterOutput,
+} from "./brain-writer/validate.js";
+export {
   type BuilderUnit,
   builderCall,
   type FindingFixItem,

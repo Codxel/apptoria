@@ -4,6 +4,7 @@ import { isCurrentDecision, LESSON_AUDIENCES, tokenize, wordOverlap } from "./br
 import type { FactoryConfig } from "./config.js";
 import { parseTaskId } from "./ids.js";
 import type { BrainDecision, BrainEntry, BrainLesson } from "./ports.js";
+import { TaskKindSchema } from "./task.js";
 
 /** What the brain writer may propose (milestone 5 design 3.3). */
 export const ENTRY_KINDS = ["decision", "lesson", "glossary_term", "convention"] as const;
@@ -110,6 +111,118 @@ export const LearningSchema = z.strictObject({
   finishedAt: z.iso.datetime(),
 });
 export type Learning = z.infer<typeof LearningSchema>;
+
+/** `07-learning/input.json`: everything the brain writer may cite (design 6.2). Built by code. */
+export const LearningInputSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  taskId: z.string(),
+  task: z.strictObject({
+    id: z.string(),
+    kind: TaskKindSchema,
+    title: z.string(),
+    description: z.string(),
+    language: z.string(),
+  }),
+  /** Every question with its answer, or the assumption applied when it was not answered. Ref `R<round>/Q<n>`. */
+  questions: z.array(
+    z.strictObject({
+      ref: z.string().regex(/^R\d+\/Q\d+$/),
+      text: z.string(),
+      /** The chosen option labels. */
+      selected: z.array(z.string()),
+      freeText: z.string().optional(),
+      answeredBy: z.enum(["operator", "user"]).optional(),
+      /** Set when the question was not answered. */
+      assumption: z.string().optional(),
+    }),
+  ),
+  /** Refs `stack`, `scope`, `AC<n>`. */
+  spec: z
+    .strictObject({
+      goal: z.string(),
+      stack: z.string(),
+      scope: z.array(z.string()),
+      outOfScope: z.array(z.string()),
+      acceptanceCriteria: z.array(z.strictObject({ ref: z.string(), text: z.string() })),
+      sensitiveAreas: z.array(z.string()),
+      contradictions: z.array(z.string()),
+    })
+    .optional(),
+  /** Per review round: the verdict, requested changes, waived findings. Refs `R<round>/<reviewer>/<findingId>`. */
+  reviews: z.array(
+    z.strictObject({
+      round: z.number().int().min(1),
+      decision: z.string(),
+      decidedBy: z.string(),
+      changes: z.array(
+        z.strictObject({
+          ref: z.string(),
+          reviewer: z.string(),
+          title: z.string(),
+          instruction: z.string(),
+        }),
+      ),
+      waived: z.array(z.strictObject({ ref: z.string(), reviewer: z.string(), title: z.string() })),
+    }),
+  ),
+  /** Refs `approve`, `reject-<n>`, `plan-<n>`. */
+  operatorComments: z.array(z.strictObject({ ref: z.string(), text: z.string() })),
+  /** Guidance failure records of the product; the ref is the record id. */
+  failures: z.array(
+    z.strictObject({
+      id: z.string(),
+      kind: z.string(),
+      machine: z.string().optional(),
+      tool: z.string().optional(),
+      ruleId: z.string().optional(),
+      count: z.number().int().min(1),
+      summary: z.string(),
+      signature: z.string(),
+    }),
+  ),
+  change: z.strictObject({
+    files: z.array(
+      z.strictObject({
+        path: z.string(),
+        status: z.string(),
+        additions: z.number().int().min(0),
+        deletions: z.number().int().min(0),
+      }),
+    ),
+    /** The last review round's patch, cut by whole files at `maxPatchChars`. */
+    patch: z.string(),
+    patchTruncated: z.boolean(),
+  }),
+  /** The best matches of the brain for the task (design 6.2). */
+  related: z.array(
+    z.strictObject({
+      path: z.string(),
+      layer: BrainLayerSchema,
+      title: z.string(),
+      status: z.string(),
+    }),
+  ),
+});
+export type LearningInput = z.infer<typeof LearningInputSchema>;
+
+/** Every evidence ref of a learning input with the evidence kind it stands for (design 6.2, 6.4). */
+export function learningEvidenceRefs(input: LearningInput): Map<string, Evidence["kind"]> {
+  const refs = new Map<string, Evidence["kind"]>();
+  refs.set("task", "request");
+  for (const q of input.questions) refs.set(q.ref, "answer");
+  if (input.spec) {
+    refs.set("stack", "spec");
+    refs.set("scope", "spec");
+    for (const c of input.spec.acceptanceCriteria) refs.set(c.ref, "spec");
+  }
+  for (const r of input.reviews) {
+    for (const c of r.changes) refs.set(c.ref, "review");
+    for (const w of r.waived) refs.set(w.ref, "review");
+  }
+  for (const c of input.operatorComments) refs.set(c.ref, "operator_comment");
+  for (const f of input.failures) refs.set(f.id, "failure");
+  return refs;
+}
 
 /** Why the brain gate does not let the factory apply a change on its own. Report order. */
 export const BRAIN_GATE_BLOCKERS = [

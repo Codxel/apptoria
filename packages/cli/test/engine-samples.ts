@@ -83,4 +83,22 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     reasoning: "A critical finding is open.",
   },
   riskClassifier: { level: "medium", reasons: ["Touches a database query."] },
+  brainWriter: {
+    entries: [
+      {
+        kind: "decision",
+        scope: "project",
+        title: "Health checks answer without a database call",
+        tags: ["health", "api"],
+        context: "The request asked for a health endpoint.",
+        statement: "The health endpoint returns status ok without reading the database.",
+        consequences: "A database outage does not show in the health check.",
+        appliesTo: ["all"],
+        evidence: [{ kind: "request", ref: "task" }],
+        supersedes: "",
+      },
+    ],
+    covered: [{ subject: "Parameterized SQL", path: "brain/security.md" }],
+    summary: "One decision about the health endpoint.",
+  },
 };

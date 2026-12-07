@@ -25,7 +25,7 @@ export default defineFactoryConfig({
     codeReviewer: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5, maxTurns: 40 },
     approver: { ...claude(OPUS), effort: "high", maxBudgetUsd: 0.5, maxTurns: 8 },
     riskClassifier: { ...claude(OPUS), effort: "medium", maxBudgetUsd: 0.25, maxTurns: 3 },
-    brainWriter: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5 },
+    brainWriter: { ...claude(SONNET), effort: "medium", maxBudgetUsd: 0.5, maxTurns: 12 },
   },
   limits: {
     taskBudgetUsd: 10,
