@@ -202,6 +202,21 @@ export interface ProjectHost {
     ws: Workspace,
     options: { deleteBranchIfEmpty: boolean },
   ): Promise<void>;
+  /**
+   * Merges the reviewed head of a task branch into the default branch with a merge commit
+   * (design 4.4). Refuses when the branch moved past `expectedHeadSha`, when the tree that has
+   * the default branch checked out has modified tracked files, or on a conflict (aborted).
+   * `already_merged` when the default branch already contains the head (a rerun after a crash).
+   * On a GitHub host this maps to a PR merge.
+   */
+  merge(
+    project: Project,
+    input: { branch: string; expectedHeadSha: string; message: string },
+  ): Promise<
+    | { status: "merged"; mergeSha: string }
+    | { status: "already_merged"; mergeSha: string }
+    | { status: "refused"; reason: "dirty" | "branch_moved" | "conflict"; detail: string }
+  >;
 }
 
 export type TaskRef = { tenantId: string; taskId: string };

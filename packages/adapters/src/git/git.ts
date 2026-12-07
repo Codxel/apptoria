@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { makeScrubber } from "./scrub.js";
 
 export type GitResult = { stdout: string; stderr: string; exitCode: number };
 
@@ -8,6 +9,11 @@ export type GitOptions = {
   env?: Record<string, string>;
   /** Resolve with the exit code instead of throwing on a non-zero exit. */
   allowFailure?: boolean;
+  /**
+   * An empty folder used as `core.hooksPath`, so the repository's own hooks never run for this
+   * command (design section 12). Set on every git command the factory runs in a product repo.
+   */
+  noHooksDir?: string;
 };
 
 /** Identity used for commits the factory itself makes (the builder sets its own via env). */
@@ -18,14 +24,27 @@ export const FACTORY_GIT_IDENTITY: Readonly<Record<string, string>> = {
   GIT_COMMITTER_EMAIL: "factory@apptoria.local",
 };
 
+/**
+ * A failed git command. The message, `args`, and `stderr` are scrubbed (design section 12): token
+ * values of the environment and `user:pass@` URL credentials are masked.
+ */
 export class GitError extends Error {
+  readonly args: readonly string[];
+  readonly stderr: string;
+
   constructor(
-    readonly args: readonly string[],
+    args: readonly string[],
     readonly exitCode: number,
-    readonly stderr: string,
+    stderr: string,
+    env: Record<string, string | undefined> = process.env,
   ) {
-    super(`git ${args.join(" ")} failed (exit ${exitCode}): ${stderr.trim()}`);
+    const clean = makeScrubber(env);
+    const safeArgs = args.map(clean);
+    const safeStderr = clean(stderr);
+    super(`git ${safeArgs.join(" ")} failed (exit ${exitCode}): ${safeStderr.trim()}`);
     this.name = "GitError";
+    this.args = safeArgs;
+    this.stderr = safeStderr;
   }
 }
 
@@ -40,11 +59,16 @@ export function isGitLockError(stderr: string): boolean {
   return /index\.lock|packed-refs\.lock|another git process|\.lock'?: File exists/i.test(stderr);
 }
 
+/** The `-c` arguments that turn the repository's hooks off, or none. */
+export function noHooksArgs(noHooksDir: string | undefined): string[] {
+  return noHooksDir === undefined ? [] : ["-c", `core.hooksPath=${noHooksDir}`];
+}
+
 function runGit(args: readonly string[], options: GitOptions): Promise<GitResult> {
   return new Promise((resolvePromise, reject) => {
     execFile(
       "git",
-      [...args],
+      [...noHooksArgs(options.noHooksDir), ...args],
       {
         cwd: options.cwd,
         encoding: "utf8",
@@ -77,7 +101,8 @@ function runGit(args: readonly string[], options: GitOptions): Promise<GitResult
 /**
  * Runs `git` with `execFile` (never a shell). The fixed identity is set so commits never depend
  * on the Operator's global config, prompts are disabled, and output is decoded as UTF-8. A failure
- * caused by another git process's lock file is retried with a short backoff.
+ * caused by another git process's lock file is retried with a short backoff. With `noHooksDir`
+ * the repository's hooks are off.
  */
 export async function git(args: readonly string[], options: GitOptions): Promise<GitResult> {
   for (let attempt = 0; ; attempt++) {
@@ -89,7 +114,7 @@ export async function git(args: readonly string[], options: GitOptions): Promise
       continue;
     }
     if (options.allowFailure) return result;
-    throw new GitError(args, result.exitCode, result.stderr);
+    throw new GitError(args, result.exitCode, result.stderr, { ...process.env, ...options.env });
   }
 }
 

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAUDE_ENGINE,
@@ -232,7 +233,10 @@ export function compose(
   const projects = new SqliteProjectRegistry({ path: env.dbPath });
   const runners = new SqliteRunnerRegistry({ path: env.dbPath });
   const ledger = new SqliteCostLedger({ path: env.dbPath });
-  const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
+  const host = new LocalGitProjectHost({
+    worktreesDir: env.worktreesDir,
+    noHooksDir: join(env.tempDir, "no-hooks"),
+  });
   const orchestrator = createOrchestrator({
     store,
     projects,
