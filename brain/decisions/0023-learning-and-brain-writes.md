@@ -1,6 +1,6 @@
 # 0023. Learning and brain writes
 
-- Status: proposed (draft for the Operator to accept or edit)
+- Status: accepted (by the Operator on 2026-12-07)
 - Date: 2026-12-07
 - Author: Factory (drafted in milestone 5)
 - Scope: factory
