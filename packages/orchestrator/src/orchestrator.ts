@@ -3,6 +3,8 @@ import {
   checkEngineAssignments,
   EngineConfigError,
   type EntryStatus,
+  type IntakeChannel,
+  type IntakeItem,
   type Learning,
   type TaskRecord,
   TERMINAL_STATES,
@@ -32,6 +34,7 @@ import {
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
 import { readVerdict } from "./handlers/reviewing.js";
 import { recordFailure } from "./learning/failures.js";
+import { type IntakeResult, intakeItem, type PollSummary, pollIntake } from "./learning/intake.js";
 import { learningSwitches } from "./learning/switches.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
 
@@ -125,6 +128,16 @@ export type Orchestrator = {
    * `LearnRefusedError` when no budget is left or the daily cap is reached.
    */
   learn(tenantId: string, taskId: string, input: LearnInput): Promise<Learning>;
+  /**
+   * One external request (milestone 5 design 10): the task already made for it, or a new task
+   * with the item's source and external id, handed to the runner. Throws `IntakeRefusedError`
+   * for an invalid item or an unknown product. Not under a task lock (there is no task yet).
+   */
+  intake(item: IntakeItem, channel?: IntakeChannel): Promise<IntakeResult>;
+  /** Polls every configured channel once (design 10). Nothing to do without channels. */
+  pollIntake(): Promise<PollSummary>;
+  /** The configured intake channels (empty in phase 1). */
+  readonly intakeChannels: readonly IntakeChannel[];
 };
 
 /** `factory brain approve|apply` (milestone 5 design 7.2 and section 11). */
@@ -308,6 +321,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     rejectBrain: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), (ctx) => rejectBrainEntries(ctx, input)),
+
+    intake: (item, channel) => intakeItem(d, item, channel),
+
+    pollIntake: async () => {
+      const channels = d.intakeChannels ?? [];
+      if (channels.length === 0) return { created: [], existing: [], refused: [] };
+      if (!d.intakeCursors) throw new Error("Intake needs a cursor store, which is not configured");
+      return pollIntake(d, channels, d.intakeCursors);
+    },
+
+    intakeChannels: deps.intakeChannels ?? [],
 
     revertBrain: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx) => {

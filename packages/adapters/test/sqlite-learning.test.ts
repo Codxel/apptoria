@@ -225,4 +225,15 @@ describe("migration 5 and the learning tables", () => {
     expect(await ledger.find("local", "sentry", "42")).toBeUndefined();
     expect(await ledger.find("other", "github_issue", "42")).toBeUndefined();
   });
+
+  it("SqliteIntakeLedger keeps one poll cursor per tenant and source", async () => {
+    const ledger = open(new SqliteIntakeLedger({ path }));
+    expect(await ledger.cursor("local", "github_issue")).toBeUndefined();
+    await ledger.setCursor("local", "github_issue", "c1");
+    await ledger.setCursor("local", "github_issue", "c2");
+    await ledger.setCursor("local", "sentry", "s1");
+    expect(await ledger.cursor("local", "github_issue")).toBe("c2");
+    expect(await ledger.cursor("local", "sentry")).toBe("s1");
+    expect(await ledger.cursor("other", "github_issue")).toBeUndefined();
+  });
 });

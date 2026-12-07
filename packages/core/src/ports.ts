@@ -3,6 +3,7 @@ import type { Audience } from "./audience.js";
 import type { EntryKind, EntryLevel, EntryStatus } from "./brain-change.js";
 import type { CostFilter, CostQuery, CostRow, SpendEntry } from "./cost.js";
 import type { FailureClass, FailureRecord } from "./failure-record.js";
+import type { IntakeItem, IntakeUpdate } from "./intake.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
@@ -577,6 +578,28 @@ export interface LearnedBrainStore {
   put(path: string, text: string): Promise<void>;
   /** Moves the file to `learned/removed/`. */
   remove(path: string): Promise<void>;
+}
+
+/** Where requests come from besides the Operator's terminal (milestone 5 design 10). Phase 2: GitHub issues, Sentry. */
+export interface IntakeChannel {
+  readonly source: TaskSource;
+  /** New items since the cursor. A channel fed by webhooks buffers and returns them here. */
+  poll(input: {
+    tenantId: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: IntakeItem[]; cursor?: string }>;
+  /** Tells the origin what happened (a comment on the issue). Optional. */
+  acknowledge?(
+    item: Pick<IntakeItem, "source" | "externalId" | "projectId">,
+    update: IntakeUpdate,
+  ): Promise<void>;
+}
+
+/** Where each channel's poll cursor is kept (`factory_meta`, key `intake_cursor:<source>`). */
+export interface IntakeCursors {
+  cursor(tenantId: string, source: TaskSource): Promise<string | undefined>;
+  setCursor(tenantId: string, source: TaskSource, cursor: string): Promise<void>;
 }
 
 /** Which task an external request became, so it is created once (milestone 5 design 10). */

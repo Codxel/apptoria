@@ -21,6 +21,7 @@ import {
   SqliteBrainEntryIndex,
   SqliteCostLedger,
   SqliteFailureStore,
+  SqliteIntakeLedger,
   SqliteProjectRegistry,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -268,6 +269,7 @@ export function compose(
   const ledger = new SqliteCostLedger({ path: env.dbPath });
   const failures = new SqliteFailureStore({ path: env.dbPath });
   const brainIndex = new SqliteBrainEntryIndex({ path: env.dbPath });
+  const intake = new SqliteIntakeLedger({ path: env.dbPath });
   const host = new LocalGitProjectHost({
     worktreesDir: env.worktreesDir,
     noHooksDir: join(env.tempDir, "no-hooks"),
@@ -297,6 +299,10 @@ export function compose(
     brainIndex,
     locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
     learned: new FsLearnedBrain(join(env.home, "learned")),
+    // Phase 1 has no intake channel: the runner's intake job is not started (design 10).
+    intakeChannels: [],
+    intakeLedger: intake,
+    intakeCursors: intake,
     secrets: secretNeedles(io.env),
   });
   return {
@@ -316,6 +322,7 @@ export function compose(
       await ledger.close();
       await failures.close();
       await brainIndex.close();
+      await intake.close();
     },
   };
 }

@@ -34,6 +34,7 @@ import {
   HOUR_MS,
   Housekeeping,
   type HousekeepingJob,
+  intakePollJob,
   isRunnable,
   runLoop,
   runnerSettings,
@@ -251,6 +252,10 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
           hints,
           log,
         }),
+        // Polls the intake channels once a minute; none in phase 1 (milestone 5 design 10).
+        ...(app.orchestrator.intakeChannels.length > 0
+          ? [intakePollJob(() => app.orchestrator.pollIntake())]
+          : []),
         logRotationJob({
           paths,
           isFinished: async (taskId) => {

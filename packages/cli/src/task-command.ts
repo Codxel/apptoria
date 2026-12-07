@@ -176,7 +176,7 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
   if (values.kind !== undefined) {
     if (values.kind === "brain") {
       throw new UsageError(
-        "--kind brain is not supported yet: the brain writer arrives in milestone 5",
+        "--kind brain is not supported: edit the product's brain/ folder by hand and commit it",
       );
     }
     if (!(KINDS as readonly string[]).includes(String(values.kind))) {

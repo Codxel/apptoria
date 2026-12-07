@@ -84,6 +84,17 @@ export {
   groupDenials,
   recordFailure,
 } from "./learning/failures.js";
+export {
+  acknowledgeIntake,
+  INTAKE_POLL_LIMIT,
+  INTAKE_POLL_MS,
+  IntakeRefusedError,
+  type IntakeResult,
+  intakeItem,
+  intakePollJob,
+  type PollSummary,
+  pollIntake,
+} from "./learning/intake.js";
 export { answerQuotes, buildProposal, evidenceNotes } from "./learning/proposal.js";
 export {
   type BlockByFactoryOptions,

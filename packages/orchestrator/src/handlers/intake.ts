@@ -6,6 +6,7 @@ import {
   type TaskKind,
   type TaskPriority,
   type TaskRecord,
+  type TaskSource,
 } from "@apptoria/core";
 import { guardFor, noToolsPolicy } from "@apptoria/hooks";
 import { normalizerCall, runMachine } from "@apptoria/machines";
@@ -25,6 +26,10 @@ export type CreateTaskInput = {
   requestedBy?: string;
   /** `false` turns automatic merge off for this task (`run.json autoMerge`, milestone 4 3.5). */
   autoMerge?: boolean;
+  /** Where the request came from (milestone 5 design 10). Default `manual`. */
+  source?: TaskSource;
+  /** The external item, stored in `intake/input.json`. The URL is internal. */
+  external?: { id: string; url?: string };
 };
 
 const TITLE_MAX = 80;
@@ -43,7 +48,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
   if (text === "") throw new Error("The task text is empty");
   if (input.kind === "brain") {
     throw new Error(
-      "Tasks of kind brain are not supported yet: the brain writer arrives in milestone 5",
+      "Tasks of kind brain are not supported: edit the product's brain/ folder by hand and commit it",
     );
   }
   if (input.project.tenantId !== d.env.tenantId) {
@@ -54,6 +59,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
   const budgetUsd = input.budgetUsd ?? d.config.limits.taskBudgetUsd;
   if (!(budgetUsd > 0)) throw new Error("The task budget must be a positive number of USD");
   const requestedBy = input.requestedBy ?? d.env.operator;
+  const source: TaskSource = input.source ?? "manual";
   const startedAt = d.now();
 
   // The task id does not exist yet: the normalizer runs under a provisional task.
@@ -62,7 +68,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     id: "T-0000",
     tenantId: input.project.tenantId,
     projectId: input.project.projectId,
-    source: "manual",
+    source,
     kind: provisionalKind,
     title: fallbackTitle(text),
     description: text,
@@ -96,7 +102,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
   const record = await d.store.create({
     tenantId: input.project.tenantId,
     projectId: input.project.projectId,
-    source: "manual",
+    source,
     kind,
     title: normalized?.title ?? fallbackTitle(text),
     description: normalized?.description ?? text,
@@ -123,6 +129,15 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
       language: input.language ?? null,
       budgetUsd,
       requestedBy,
+      source,
+      ...(input.external
+        ? {
+            external: {
+              id: input.external.id,
+              ...(input.external.url !== undefined ? { url: input.external.url } : {}),
+            },
+          }
+        : {}),
     },
     "internal",
   );

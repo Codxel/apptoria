@@ -9,6 +9,7 @@ import {
   type FactoryConfig,
   type FailureStore,
   type Finding,
+  type IntakeChannel,
   type InternalQuestion,
   type InternalQuestionnaire,
   loadRuntimeEnv,
@@ -39,6 +40,7 @@ import {
   SqliteBrainEntryIndex,
   SqliteCostLedger,
   SqliteFailureStore,
+  SqliteIntakeLedger,
   SqliteProjectRegistry,
   SqliteTaskStore,
 } from "../../adapters/src/index.js";
@@ -281,6 +283,8 @@ export async function makeHarness(options: {
   now?: () => Date;
   /** Wire the learned brain folder `<home>/learned` (milestone 5 design 7.6; default true). */
   learned?: boolean;
+  /** Wire the SQLite intake ledger and these channels (milestone 5 design 10). */
+  intake?: { channels: IntakeChannel[] };
   /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
   gateHook?: LocalGitProjectHostOptions["gateHook"];
 }): Promise<Harness> {
@@ -322,6 +326,7 @@ export async function makeHarness(options: {
     const brainIndex = options.brainIndex
       ? new SqliteBrainEntryIndex({ path: env.dbPath })
       : undefined;
+    const intake = options.intake ? new SqliteIntakeLedger({ path: env.dbPath }) : undefined;
     const orchestrator = createOrchestrator({
       store,
       projects,
@@ -335,6 +340,13 @@ export async function makeHarness(options: {
       config,
       env,
       locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
+      ...(intake
+        ? {
+            intakeLedger: intake,
+            intakeCursors: intake,
+            intakeChannels: options.intake?.channels ?? [],
+          }
+        : {}),
       ...(options.learned !== false
         ? { learned: new FsLearnedBrain(join(env.home, "learned")) }
         : {}),
@@ -386,6 +398,7 @@ export async function makeHarness(options: {
         await ledger?.close();
         await sqliteFailures?.close();
         await brainIndex?.close();
+        await intake?.close();
       },
       dispose: async () => {
         await harness.close();

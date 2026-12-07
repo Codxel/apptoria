@@ -16,6 +16,7 @@ export * from "./failure.js";
 export * from "./failure-record.js";
 export * from "./glob.js";
 export * from "./ids.js";
+export * from "./intake.js";
 export * from "./leak-filter.js";
 export * from "./plan.js";
 export * from "./ports.js";

@@ -11,6 +11,9 @@ import type {
   EngineCatalog,
   FactoryConfig,
   FailureStore,
+  IntakeChannel,
+  IntakeCursors,
+  IntakeLedger,
   LeakOptions,
   LearnedBrainStore,
   MergeGateStatus,
@@ -80,7 +83,7 @@ export type OrchestratorDeps = {
    */
   ledger?: CostLedger;
   /** Keeps a task out of the runner's queue until a time (the daily cap defers to midnight). */
-  queue?: Pick<TaskQueue, "defer">;
+  queue?: Pick<TaskQueue, "defer"> & Partial<Pick<TaskQueue, "enqueue">>;
   /**
    * Failure records indexed across tasks (milestone 5 design 4.2). Without it the run folder is
    * still written; an index error becomes one notice and never fails a step.
@@ -94,6 +97,15 @@ export type OrchestratorDeps = {
   brainLockWaitMs?: number;
   /** Factory-scope entries the factory learned, outside the tracked brain (milestone 5 design 7.6). */
   learned?: LearnedBrainStore;
+  /**
+   * Channels requests come from besides the terminal (milestone 5 design 10). The runner polls
+   * them once a minute when the list is not empty; `compose()` passes an empty list in phase 1.
+   */
+  intakeChannels?: readonly IntakeChannel[];
+  /** Which task an external request became (milestone 5 design 10). Needed by `intake`. */
+  intakeLedger?: IntakeLedger;
+  /** The channels' poll cursors (milestone 5 design 10). Needed by `pollIntake`. */
+  intakeCursors?: IntakeCursors;
   /**
    * Secret values of the environment (`secretNeedles`), masked in failure summaries (milestone 5
    * design 5.4). The CLI passes them; without them only paths are scrubbed.
