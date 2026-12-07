@@ -54,6 +54,11 @@ export type RuntimeEnv = {
   dailyBudgetUsd?: number;
   /** Browser channel for screenshots, for example `chrome`. `APPTORIA_BROWSER_CHANNEL`. */
   browserChannel?: string;
+  /**
+   * `APPTORIA_AUTO_MERGE` is `0`, `off`, or `false`: no automatic merge in this session. It only
+   * turns automatic merge off; it cannot turn it on against the config.
+   */
+  autoMergeOff: boolean;
 };
 
 type Env = Record<string, string | undefined>;
@@ -105,6 +110,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     ...(brainDir ? { factoryBrainDir: absolute(brainDir, homeDir) } : {}),
     ...(runner ? { agentRunner: runner } : {}),
     fakeFallthrough: value("APPTORIA_FAKE_FALLTHROUGH") === "1",
+    autoMergeOff: ["0", "off", "false"].includes(value("APPTORIA_AUTO_MERGE")?.toLowerCase() ?? ""),
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),

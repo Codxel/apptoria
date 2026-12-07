@@ -189,6 +189,7 @@ describe("the daemon's environment", () => {
       operator: "operator",
       worktreesDir: "/abs/home/worktrees",
       fakeFallthrough: false,
+      autoMergeOff: false,
       fakeScriptPath: "/abs/script.json",
       agentConfigDir: "/abs/home/claude",
       tempDir: "/abs/home/tmp",
