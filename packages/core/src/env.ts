@@ -25,8 +25,12 @@ export type RuntimeEnv = {
   worktreesDir: string;
   /** Factory brain folder. `APPTORIA_BRAIN_DIR`; when unset the CLI uses the installed `brain/`. */
   factoryBrainDir?: string;
-  /** Agent engine. `APPTORIA_AGENT_RUNNER`: `claude` (default) or `fake` for key-free dry runs. */
-  agentRunner: "claude" | "fake";
+  /**
+   * Engine override. `APPTORIA_AGENT_RUNNER`: unset means each machine runs on the provider named
+   * in its config. A provider name forces every machine onto that engine; `fake` forces the
+   * scripted engine. Checked by the CLI composition, which knows the registered providers.
+   */
+  agentRunner?: string;
   /** Script for the fake runner. `APPTORIA_FAKE_SCRIPT`. */
   fakeScriptPath?: string;
   /** Claude agent settings and caches (`CLAUDE_CONFIG_DIR`). Always `<home>/claude`. */
@@ -59,10 +63,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
   const configPath = value("APPTORIA_CONFIG");
   const brainDir = value("APPTORIA_BRAIN_DIR");
   const fakeScript = value("APPTORIA_FAKE_SCRIPT");
-  const runner = value("APPTORIA_AGENT_RUNNER") ?? "claude";
-  if (runner !== "claude" && runner !== "fake") {
-    throw new Error(`APPTORIA_AGENT_RUNNER must be "claude" or "fake", got "${runner}"`);
-  }
+  const runner = value("APPTORIA_AGENT_RUNNER");
   return {
     home,
     dbPath: absolute(value("APPTORIA_DB_PATH") ?? join(home, "factory.db"), homeDir),
@@ -73,7 +74,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     ...(configPath ? { configPath: absolute(configPath, homeDir) } : {}),
     worktreesDir: join(home, "worktrees"),
     ...(brainDir ? { factoryBrainDir: absolute(brainDir, homeDir) } : {}),
-    agentRunner: runner,
+    ...(runner ? { agentRunner: runner } : {}),
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),

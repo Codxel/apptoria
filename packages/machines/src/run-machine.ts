@@ -121,6 +121,8 @@ export async function runMachine<T>(
 ): Promise<MachineResult<T>> {
   const now = ctx.now ?? (() => new Date());
   const machineConfig = ctx.config.machines[call.machine];
+  const primary = { provider: machineConfig.provider, model: machineConfig.model };
+  const fallbackRef = machineConfig.fallback;
   const outputSchema = wireJsonSchema(call.wireSchema);
   const metas: StepMeta[] = [];
   let spent = 0;
@@ -144,17 +146,20 @@ export async function runMachine<T>(
         `Budget exhausted: $${Math.max(0, remaining).toFixed(2)} left for this task`,
       ]);
     }
-    const model =
-      onFallback && machineConfig.fallbackModel ? machineConfig.fallbackModel : machineConfig.model;
+    const engine = onFallback && fallbackRef ? fallbackRef : primary;
+    const { provider, model } = engine;
     const request: AgentRunRequest = {
       machine: call.machine,
       ...(call.mode !== undefined ? { mode: call.mode } : {}),
       tenantId: ctx.task.tenantId,
       projectId: ctx.task.projectId,
       taskId: ctx.task.id,
+      provider,
       model,
-      ...(!onFallback && machineConfig.fallbackModel
-        ? { fallbackModel: machineConfig.fallbackModel }
+      // The engine falls back on its own only within one provider; across providers the
+      // rerun below does it.
+      ...(!onFallback && fallbackRef && fallbackRef.provider === primary.provider
+        ? { fallbackModel: fallbackRef.model }
         : {}),
       ...(machineConfig.effort !== undefined ? { effort: machineConfig.effort } : {}),
       maxBudgetUsd: Math.min(machineConfig.maxBudgetUsd, remaining),
@@ -185,8 +190,8 @@ export async function runMachine<T>(
     const attempt = await evaluate(call, result);
     const fallback: Fallback | undefined =
       result.fallback ??
-      (onFallback && machineConfig.fallbackModel
-        ? { from: machineConfig.model, to: machineConfig.fallbackModel, reason: "refusal" }
+      (onFallback && fallbackRef
+        ? { from: primary.model, to: fallbackRef.model, reason: "refusal" }
         : undefined);
     const errors = attempt.kind === "ok" ? [] : attempt.errors;
     metas.push({
@@ -200,6 +205,7 @@ export async function runMachine<T>(
       ...(call.round !== undefined ? { round: call.round } : {}),
       ...(call.incrementId !== undefined ? { incrementId: call.incrementId } : {}),
       attempt: metas.length + 1,
+      provider,
       model,
       modelsUsed: result.modelsUsed,
       ...(fallback !== undefined ? { fallback } : {}),
@@ -229,7 +235,9 @@ export async function runMachine<T>(
       feedback = attempt.errors;
       continue;
     }
-    if (attempt.reason === "refusal" && !onFallback && machineConfig.fallbackModel) {
+    // A refusal reruns once on the configured fallback, which may be another provider: the
+    // runner is an engine catalog that routes by `request.provider`.
+    if (attempt.reason === "refusal" && !onFallback && fallbackRef) {
       onFallback = true;
       continue;
     }

@@ -4,7 +4,8 @@
  */
 import { mkdir } from "node:fs/promises";
 import type { HookCallback, Options } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentRunner, AgentRunRequest, AgentRunResult } from "@apptoria/core";
+import type { AgentEngine, AgentRunRequest, AgentRunResult } from "@apptoria/core";
+import { CLAUDE_ENGINE } from "./descriptor.js";
 import {
   ClaudeResultMapper,
   type DeniedToolCall,
@@ -151,8 +152,9 @@ export type ClaudeAgentRunnerOptions = {
   apiBaseUrl?: string;
 };
 
-/** `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
-export class ClaudeAgentRunner implements AgentRunner {
+/** The `anthropic` engine: `AgentRunner` on the Claude Agent SDK, on the Operator's machine (phase 1). */
+export class ClaudeAgentRunner implements AgentEngine {
+  readonly descriptor = CLAUDE_ENGINE;
   private readonly env: Record<string, string | undefined> | undefined;
   private readonly version: string;
   private readonly configDir: string | undefined;

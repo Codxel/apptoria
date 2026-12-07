@@ -17,6 +17,7 @@ import {
   buildQueryOptions,
   ClaudeAgentRunner,
 } from "../src/claude/claude-agent-runner.js";
+import { CLAUDE_ENGINE } from "../src/claude/descriptor.js";
 
 function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
   return {
@@ -24,6 +25,7 @@ function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
     tenantId: "local",
     projectId: "demo",
     taskId: "T-0001",
+    provider: "anthropic",
     model: "claude-opus-5-5",
     maxBudgetUsd: 2,
     systemPrompt: { kind: "coding_agent", append: "Follow the plan." },
@@ -37,6 +39,12 @@ function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
 }
 
 describe("ClaudeAgentRunner", () => {
+  it("is the anthropic engine and does not load the SDK to describe itself", () => {
+    const runner = new ClaudeAgentRunner();
+    expect(runner.descriptor).toBe(CLAUDE_ENGINE);
+    expect(sdkLoaded.value).toBe(false);
+  });
+
   it("throws a clear error before loading the SDK when the key is missing", async () => {
     const runner = new ClaudeAgentRunner({ env: { PATH: "/bin", ANTHROPIC_API_KEY: "  " } });
     const error = await runner.run(request()).then(

@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  CLAUDE_ENGINE,
   ClaudeAgentRunner,
+  EngineRegistry,
+  FAKE_ENGINE,
   FakeAgentRunner,
   FileBrainReader,
   FsRunLog,
@@ -13,9 +16,11 @@ import {
   TerminalRequesterChannel,
 } from "@apptoria/adapters";
 import type {
-  AgentRunner,
+  AgentEngine,
   AgentRunRequest,
   AgentRunResult,
+  EngineCatalog,
+  EngineDescriptor,
   FactoryConfig,
   RunLog,
   RuntimeEnv,
@@ -45,7 +50,8 @@ export type Composed = {
  * the entries earlier processes already used for this task, counted from the task's step metas
  * (every agent call leaves exactly one).
  */
-export class ResumableScriptRunner implements AgentRunner {
+export class ResumableScriptRunner implements AgentEngine, EngineCatalog {
+  readonly descriptor = FAKE_ENGINE;
   private readonly runners = new Map<string, FakeAgentRunner>();
 
   constructor(
@@ -58,6 +64,14 @@ export class ResumableScriptRunner implements AgentRunner {
     FakeAgentRunner.fromScriptFile(path);
     const script = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown[]>;
     return new ResumableScriptRunner(script, runLog);
+  }
+
+  describe(_provider: string): EngineDescriptor {
+    return FAKE_ENGINE;
+  }
+
+  providers(): string[] {
+    return [FAKE_ENGINE.provider];
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
@@ -82,19 +96,65 @@ export class ResumableScriptRunner implements AgentRunner {
   }
 }
 
-export function createAgentRunner(env: RuntimeEnv, io: Io, runLog: RunLog): AgentRunner {
-  if (env.agentRunner === "fake") {
+/** Engines this build can run, by provider. Adding a provider means adding its engine here. */
+export const REGISTERED_PROVIDERS: readonly string[] = [CLAUDE_ENGINE.provider];
+
+/**
+ * Reads `APPTORIA_AGENT_RUNNER` (design 4.1): unset means each machine runs on the provider in its
+ * config; a registered provider forces every machine onto that engine; `fake` forces the scripted
+ * engine. `claude` is accepted as an alias of `anthropic` so milestone 1 settings keep working.
+ */
+export function engineOverride(env: Pick<RuntimeEnv, "agentRunner">): string | undefined {
+  const value = env.agentRunner;
+  if (value === undefined) return undefined;
+  const name = value === "claude" ? CLAUDE_ENGINE.provider : value;
+  const allowed = [...REGISTERED_PROVIDERS, FAKE_ENGINE.provider];
+  if (!allowed.includes(name)) {
+    throw new Error(`APPTORIA_AGENT_RUNNER must be one of: ${allowed.join(", ")} (got "${value}")`);
+  }
+  return name;
+}
+
+function realEngines(env: RuntimeEnv, io: Io): AgentEngine[] {
+  // The key is read from the environment at call time, never from a file.
+  return [
+    new ClaudeAgentRunner({ env: io.env, configDir: env.agentConfigDir, tempDir: env.tempDir }),
+  ];
+}
+
+function registry(engines: AgentEngine[], override: string | undefined, fake: () => AgentEngine) {
+  if (override === undefined) return new EngineRegistry(engines);
+  const forced =
+    override === FAKE_ENGINE.provider
+      ? fake()
+      : engines.find((e) => e.descriptor.provider === override);
+  if (!forced) throw new Error(`No engine is registered for provider "${override}"`);
+  return new EngineRegistry(engines, { override: forced });
+}
+
+/** The engine catalog the orchestrator runs every agent through. */
+export function createEngineCatalog(env: RuntimeEnv, io: Io, runLog: RunLog): EngineCatalog {
+  return registry(realEngines(env, io), engineOverride(env), () => {
     if (!env.fakeScriptPath) {
       throw new Error("APPTORIA_AGENT_RUNNER=fake needs APPTORIA_FAKE_SCRIPT=<path to a script>");
     }
     return ResumableScriptRunner.fromFile(env.fakeScriptPath, runLog);
-  }
-  // The key is read from the environment at call time, never from a file.
-  return new ClaudeAgentRunner({
-    env: io.env,
-    configDir: env.agentConfigDir,
-    tempDir: env.tempDir,
   });
+}
+
+/**
+ * The same catalog for commands that only describe engines (`status`, `config`): no script is read
+ * and no engine is run.
+ */
+export function describeEngines(
+  env: RuntimeEnv,
+  io: Io,
+): Pick<EngineCatalog, "describe" | "providers"> {
+  return registry(
+    realEngines(env, io),
+    engineOverride(env),
+    () => new FakeAgentRunner({ handlers: {} }),
+  );
 }
 
 /** Builds the orchestrator from the runtime environment (design section 2, `compose.ts`). */
@@ -109,7 +169,7 @@ export function compose(
     factoryBrainDir: envIn.factoryBrainDir ?? defaultFactoryBrainDir(),
   };
   const runLog = new FsRunLog({ runsDir: env.runsDir });
-  const agents = createAgentRunner(env, io, runLog);
+  const agents = createEngineCatalog(env, io, runLog);
   const output = io.stdout ?? lineWriter(io.out);
   const store = new SqliteTaskStore({ path: env.dbPath });
   const projects = new SqliteProjectRegistry({ path: env.dbPath });

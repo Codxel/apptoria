@@ -31,7 +31,10 @@ export type AgentRunRequest = {
   tenantId: string;
   projectId: string;
   taskId: string;
+  /** Provider whose engine runs this request; the engine catalog routes by it. */
+  provider: string;
   model: string;
+  /** Set only when the configured fallback has the same provider (the engine falls back on its own). */
   fallbackModel?: string;
   effort?: Effort;
   /** Already the minimum of the machine cap and what is left of the task budget. */

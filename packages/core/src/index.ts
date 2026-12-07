@@ -5,6 +5,7 @@ export * from "./audience.js";
 export * from "./audit.js";
 export * from "./build.js";
 export * from "./config.js";
+export * from "./engine.js";
 export * from "./env.js";
 export * from "./ids.js";
 export * from "./leak-filter.js";

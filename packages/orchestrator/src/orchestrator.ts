@@ -1,4 +1,10 @@
-import { type Answer, type TaskRecord, TERMINAL_STATES } from "@apptoria/core";
+import {
+  type Answer,
+  checkEngineAssignments,
+  EngineConfigError,
+  type TaskRecord,
+  TERMINAL_STATES,
+} from "@apptoria/core";
 import { moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
 import { drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
@@ -27,6 +33,9 @@ export type Orchestrator = {
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
+  // Refuse a machine on an engine that cannot run it, before any task moves (decision 0016).
+  const problems = checkEngineAssignments(deps.config, deps.agents);
+  if (problems.length > 0) throw new EngineConfigError(problems);
   const d = resolveDeps(deps);
   const ref = (tenantId: string, taskId: string) => refOf({ tenantId, id: taskId });
 

@@ -186,6 +186,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
     const supervisor = h.runner.requests.filter((r) => r.machine === "supervisor");
     expect(supervisor).toHaveLength(3);
     for (const req of supervisor) {
+      expect(req.provider).toBe("anthropic");
       expect(req.model).toBe(FABLE);
       expect(req.fallbackModel).toBe(OPUS);
       expect(req.tools).toEqual(["Read", "Glob", "Grep"]);

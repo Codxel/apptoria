@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import factoryConfig from "../../../factory.config.js";
-import { FactoryConfigSchema, MACHINES } from "../src/config.js";
+import { FactoryConfigSchema, MACHINES, MachineConfigSchema } from "../src/config.js";
 
 describe("factory.config.ts", () => {
   it("is valid and configures every machine", () => {
@@ -10,7 +10,11 @@ describe("factory.config.ts", () => {
 
   it("runs the Product Supervisor on Fable 5.2 with an Opus 5.5 fallback", () => {
     expect(factoryConfig.machines.supervisor.model).toBe("claude-fable-5-2");
-    expect(factoryConfig.machines.supervisor.fallbackModel).toBe("claude-opus-5-5");
+    expect(factoryConfig.machines.supervisor.provider).toBe("anthropic");
+    expect(factoryConfig.machines.supervisor.fallback).toEqual({
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+    });
   });
 
   it("uses a different model for the code reviewer than for the builder", () => {
@@ -22,5 +26,45 @@ describe("factory.config.ts", () => {
   it("rejects a config missing a machine", () => {
     const { brainWriter: _ignored, ...machines } = factoryConfig.machines;
     expect(FactoryConfigSchema.safeParse({ ...factoryConfig, machines }).success).toBe(false);
+  });
+
+  it("requires a provider on every machine", () => {
+    const { provider: _p, ...builder } = factoryConfig.machines.builder;
+    const machines = { ...factoryConfig.machines, builder };
+    expect(FactoryConfigSchema.safeParse({ ...factoryConfig, machines }).success).toBe(false);
+  });
+
+  it("rejects the reserved provider name fake, in a machine and in a fallback", () => {
+    const fake = { ...factoryConfig.machines.builder, provider: "fake" };
+    expect(MachineConfigSchema.safeParse(fake).success).toBe(false);
+    const fakeFallback = {
+      ...factoryConfig.machines.builder,
+      fallback: { provider: "fake", model: "x" },
+    };
+    expect(MachineConfigSchema.safeParse(fakeFallback).success).toBe(false);
+    expect(MachineConfigSchema.safeParse({ ...fake, provider: "Anthropic" }).success).toBe(false);
+  });
+
+  it("accepts any model id; the provider's engine checks it", () => {
+    const other = { provider: "other-ai", model: "gpt-like-1", maxBudgetUsd: 1 };
+    expect(MachineConfigSchema.safeParse(other).success).toBe(true);
+    expect(
+      MachineConfigSchema.safeParse({ ...other, providerOptions: { region: "eu" } }).success,
+    ).toBe(true);
+  });
+
+  it("rejects the milestone 1 fallbackModel key", () => {
+    const old = { ...factoryConfig.machines.supervisor, fallbackModel: "claude-opus-5-5" };
+    expect(MachineConfigSchema.safeParse(old).success).toBe(false);
+  });
+
+  it("bounds limits.maxParallelReviews", () => {
+    const withLimit = (n: number) => ({
+      ...factoryConfig,
+      limits: { ...factoryConfig.limits, maxParallelReviews: n },
+    });
+    expect(FactoryConfigSchema.safeParse(withLimit(2)).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withLimit(5)).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withLimit(0)).success).toBe(false);
   });
 });

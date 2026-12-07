@@ -53,6 +53,7 @@ describe("runMachine", () => {
       tenantId: "local",
       projectId: "shop",
       taskId: "T-0001",
+      provider: "anthropic",
       model: "claude-fable-5-2",
       fallbackModel: "claude-opus-5-5",
       effort: "high",
@@ -92,6 +93,7 @@ describe("runMachine", () => {
       mode: "analyze",
       round: 1,
       attempt: 1,
+      provider: "anthropic",
       model: "claude-fable-5-2",
       modelsUsed: ["claude-fable-5-2"],
       promptVersion: "abcdef123456",
@@ -167,6 +169,35 @@ describe("runMachine", () => {
       attempt: 2,
       model: "claude-opus-5-5",
       fallback: { from: "claude-fable-5-2", to: "claude-opus-5-5", reason: "refusal" },
+    });
+  });
+
+  it("reruns a refusal on a fallback of another provider without fallbackModel", async () => {
+    const config = {
+      ...factoryConfig,
+      machines: {
+        ...factoryConfig.machines,
+        supervisor: {
+          ...factoryConfig.machines.supervisor,
+          fallback: { provider: "other-ai", model: "other-large" },
+        },
+      },
+    };
+    const runner = new ScriptedRunner([
+      { outcome: "refusal", errors: ["refused"] },
+      { structuredOutput: { value: "ok" } },
+    ]);
+    const result = await runMachine({ ...ctx(runner), config }, call());
+    expect(result.ok).toBe(true);
+    expect(runner.requests[0]).toMatchObject({ provider: "anthropic", model: "claude-fable-5-2" });
+    expect(runner.requests[0]?.fallbackModel).toBeUndefined();
+    expect(runner.requests[1]).toMatchObject({ provider: "other-ai", model: "other-large" });
+    expect(runner.requests[1]?.fallbackModel).toBeUndefined();
+    expect(result.metas.map((m) => m.provider)).toEqual(["anthropic", "other-ai"]);
+    expect(result.metas[1]?.fallback).toEqual({
+      from: "claude-fable-5-2",
+      to: "other-large",
+      reason: "refusal",
     });
   });
 

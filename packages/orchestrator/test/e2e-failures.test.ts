@@ -1,9 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { BuildReportSchema, CiReportSchema, StepMetaSchema } from "@apptoria/core";
+import {
+  ALL_CAPABILITIES,
+  BuildReportSchema,
+  CiReportSchema,
+  type EngineCatalog,
+  EngineConfigError,
+  StepMetaSchema,
+} from "@apptoria/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { fakeToolCalls } from "../../adapters/src/index.js";
-import { TRIPWIRE_NOTE } from "../src/index.js";
+import { FileBrainReader, fakeToolCalls, LocalCommandRunner } from "../../adapters/src/index.js";
+import { createOrchestrator, TRIPWIRE_NOTE } from "../src/index.js";
 import {
   analysis,
   builderOutput,
@@ -30,6 +37,46 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
   afterEach(async () => {
     await h?.dispose();
     h = undefined;
+  });
+
+  it("refuses to start on an engine that lacks a capability a machine requires", async () => {
+    h = await makeHarness({ handlers: simpleHandlers([]) });
+    const runner = h.runner;
+    const noShell: EngineCatalog = {
+      run: (request) => runner.run(request),
+      describe: (provider) => ({
+        provider,
+        capabilities: { ...ALL_CAPABILITIES, shell: false },
+        validate: () => [],
+      }),
+      providers: () => ["anthropic"],
+    };
+    const deps = {
+      store: h.store,
+      projects: h.projects,
+      host: h.host,
+      runLog: h.runLog,
+      brain: new FileBrainReader(),
+      agents: noShell,
+      commands: new LocalCommandRunner(),
+      channel: h.channel,
+      notifier: h.notifier,
+      config: h.config,
+      env: h.env,
+    };
+    let error: unknown;
+    try {
+      createOrchestrator(deps);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(EngineConfigError);
+    expect((error as EngineConfigError).problems).toEqual([
+      "builder: the anthropic engine lacks shell, which builder requires",
+    ]);
+    expect((error as Error).message).toContain("builder");
+    expect((error as Error).message).toContain("shell");
+    expect(runner.requests).toHaveLength(0);
   });
 
   it("blocks after CI fails 3 times, with three attempt folders", async () => {

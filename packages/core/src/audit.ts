@@ -43,6 +43,8 @@ export const StepMetaSchema = z.strictObject({
   round: z.number().int().optional(),
   incrementId: z.string().optional(),
   attempt: z.number().int().min(1),
+  /** Provider of the engine that ran this attempt. Absent in milestone 1 run folders. */
+  provider: z.string().optional(),
   model: z.string(),
   modelsUsed: z.array(z.string()),
   fallback: FallbackSchema.optional(),

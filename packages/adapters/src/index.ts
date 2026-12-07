@@ -8,6 +8,7 @@ export {
   engineSchema,
   MISSING_API_KEY_MESSAGE,
 } from "./claude/claude-agent-runner.js";
+export { CLAUDE_ENGINE } from "./claude/descriptor.js";
 export {
   ClaudeResultMapper,
   type DeniedToolCall,
@@ -16,7 +17,9 @@ export {
   mapSdkMessages,
   tokensFromModelUsage,
 } from "./claude/map-result.js";
+export { EngineRegistry, type EngineRegistryOptions } from "./engines/registry.js";
 export {
+  FAKE_ENGINE,
   FakeAgentRunner,
   type FakeAgentRunnerOptions,
   type FakeHandler,

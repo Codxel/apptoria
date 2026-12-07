@@ -3,15 +3,15 @@ import { appendEvent } from "./transitions.js";
 
 export type PublishDeps = {
   runLog: RunLog;
-  /** Model ids from the loaded factory config, forbidden in client content. */
-  modelIds: string[];
+  /** Model ids and provider names from the loaded factory config, forbidden in client content. */
+  internalTerms: string[];
   now: () => Date;
 };
 
 /**
  * The only way a client artifact is written (design 8.1). Runs the leak filter with the config
- * model ids as extra terms and the task description as the requester's text, then writes with
- * audience `client`. On a leak nothing is written, a `notice` event lists the rules and excerpts,
+ * model ids and provider names as extra terms and the task description as the requester's text,
+ * then writes with audience `client`. On a leak nothing is written, a `notice` event lists the rules and excerpts,
  * and `LeakError` is thrown; the driver moves the task to `blocked`.
  */
 export async function writeClientArtifact(
@@ -21,7 +21,7 @@ export async function writeClientArtifact(
   content: string | object,
 ): Promise<void> {
   const leaks = findLeaksIn(content, {
-    extraTerms: deps.modelIds,
+    extraTerms: deps.internalTerms,
     requesterText: task.description,
   });
   const ref = { tenantId: task.tenantId, taskId: task.id };

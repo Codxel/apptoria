@@ -122,6 +122,7 @@ describe.skipIf(bin === undefined)("Claude engine against a mock API", { timeout
       tenantId: "local",
       projectId: "demo",
       taskId: "T-0001",
+      provider: "anthropic",
       model: "claude-haiku-5-5",
       maxBudgetUsd: 1,
       maxTurns: 3,

@@ -52,13 +52,13 @@ A task goes through analysis (with questions when something is ambiguous), a pla
    pnpm factory status
    ```
 
-2. Then the real runner (the default, `APPTORIA_AGENT_RUNNER=claude`):
+2. Then the real engines (the default: with `APPTORIA_AGENT_RUNNER` unset, each machine runs on the provider named in `factory.config.ts`, today `anthropic` for all):
 
    ```sh
    pnpm factory task "add a health endpoint that returns status ok" --repo ../demo-app --budget 3
    ```
 
-   `ANTHROPIC_API_KEY` comes from your shell or from `.env` in this folder. The factory never logs or copies the key, agents cannot read `.env`, and every `ANTHROPIC_*` variable is removed before the product's lint, types, and test commands run.
+   Each provider in use needs its own key variable; for `anthropic` that is `ANTHROPIC_API_KEY`. It comes from your shell or from `.env` in this folder. The factory never logs or copies the key, agents cannot read `.env`, and every `ANTHROPIC_*` variable is removed before the product's lint, types, and test commands run.
 
 Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `factory resume T-NNNN` continues it later. A blocked task needs `factory resume T-NNNN --instructions "<what to do>"`; `factory cancel T-NNNN` removes its worktree. Exit codes: 0 parked or ready for review, 2 blocked, 3 cancelled, 1 usage or internal error. Everything the task did is in `<APPTORIA_HOME>/runs/T-NNNN/` (see [docs/task-lifecycle.md](docs/task-lifecycle.md)).
 

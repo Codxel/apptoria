@@ -5,6 +5,7 @@ import type {
   BrainReader,
   BrainRoots,
   CommandRunner,
+  EngineCatalog,
   FactoryConfig,
   LeakOptions,
   Notifier,
@@ -34,7 +35,8 @@ export type OrchestratorDeps = {
   host: ProjectHost;
   runLog: RunLog;
   brain: BrainReader;
-  agents: AgentRunner;
+  /** Engine catalog: routes each request by its provider and describes every engine. */
+  agents: EngineCatalog;
   commands: CommandRunner;
   channel: RequesterChannel;
   notifier: Notifier;
@@ -50,8 +52,8 @@ export type Resolved = Omit<OrchestratorDeps, "now" | "pathExists"> & {
   now: () => Date;
   pathExists: (path: string) => boolean;
   factoryBrainDir: string;
-  /** Model ids from the config: forbidden in client artifacts. */
-  modelIds: string[];
+  /** Model ids, fallback model ids, and provider names from the config: forbidden in client artifacts. */
+  internalTerms: string[];
 };
 
 export function resolveDeps(deps: OrchestratorDeps): Resolved {
@@ -59,17 +61,21 @@ export function resolveDeps(deps: OrchestratorDeps): Resolved {
   if (!factoryBrainDir) {
     throw new Error("env.factoryBrainDir is not set; the orchestrator needs the factory brain");
   }
-  const modelIds = new Set<string>();
+  const internalTerms = new Set<string>();
   for (const machine of Object.values(deps.config.machines)) {
-    modelIds.add(machine.model);
-    if (machine.fallbackModel) modelIds.add(machine.fallbackModel);
+    internalTerms.add(machine.model);
+    internalTerms.add(machine.provider);
+    if (machine.fallback) {
+      internalTerms.add(machine.fallback.model);
+      internalTerms.add(machine.fallback.provider);
+    }
   }
   return {
     ...deps,
     now: deps.now ?? (() => new Date()),
     pathExists: deps.pathExists ?? existsSync,
     factoryBrainDir,
-    modelIds: [...modelIds],
+    internalTerms: [...internalTerms],
   };
 }
 
@@ -81,7 +87,7 @@ export function refOf(task: Pick<Task, "tenantId" | "id">): TaskRef {
 }
 
 export function leakOptions(ctx: Ctx): LeakOptions {
-  return { extraTerms: ctx.d.modelIds, requesterText: ctx.task.description };
+  return { extraTerms: ctx.d.internalTerms, requesterText: ctx.task.description };
 }
 
 export async function event(ctx: Ctx, input: EventInput): Promise<void> {

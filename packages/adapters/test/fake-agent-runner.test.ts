@@ -11,6 +11,7 @@ function request(overrides: Partial<AgentRunRequest> = {}): AgentRunRequest {
     tenantId: "local",
     projectId: "demo",
     taskId: "T-0001",
+    provider: "anthropic",
     model: "claude-haiku-4-5",
     maxBudgetUsd: 1,
     systemPrompt: { kind: "custom", text: "x" },

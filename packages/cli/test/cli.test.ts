@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Task } from "@apptoria/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { engineOverride } from "../src/compose.js";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 import { renderStatus } from "../src/status.js";
@@ -49,6 +50,82 @@ describe("factory CLI", () => {
     const { out, io } = capture();
     expect(await run([], io)).toBe(0);
     expect(out.join("\n")).toContain("Usage: factory");
+  });
+});
+
+describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
+  function setup(config: unknown = TEST_CONFIG) {
+    const base = mkdtempSync(join(tmpdir(), "apptoria-cli-engines-"));
+    const configPath = join(base, "factory.config.mjs");
+    writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`);
+    return { APPTORIA_HOME: join(base, "home"), APPTORIA_CONFIG: configPath };
+  }
+
+  it("maps the values: unset, a provider, the claude alias, fake", () => {
+    expect(engineOverride({})).toBeUndefined();
+    expect(engineOverride({ agentRunner: "anthropic" })).toBe("anthropic");
+    expect(engineOverride({ agentRunner: "claude" })).toBe("anthropic");
+    expect(engineOverride({ agentRunner: "fake" })).toBe("fake");
+    expect(() => engineOverride({ agentRunner: "gpt" })).toThrow(
+      "APPTORIA_AGENT_RUNNER must be one of: anthropic, fake",
+    );
+  });
+
+  it("status prints the key line of each provider in use", async () => {
+    const { out, io } = capture({ ...setup(), ANTHROPIC_API_KEY: "sk-ant-test" });
+    expect(await run(["status"], io)).toBe(0);
+    expect(out).toContain("API key: ANTHROPIC_API_KEY found (environment)");
+    expect(out.join("\n")).not.toContain("sk-ant-test");
+    expect(out.join("\n")).not.toContain("Engine problem");
+  });
+
+  it("status with the claude alias or fake needs no script and no key for fake", async () => {
+    const alias = capture({ ...setup(), APPTORIA_AGENT_RUNNER: "claude" });
+    expect(await run(["status"], alias.io)).toBe(0);
+    expect(alias.out).toContain(
+      "API key: ANTHROPIC_API_KEY missing (add it to .env in the factory folder)",
+    );
+    const fake = capture({ ...setup(), APPTORIA_AGENT_RUNNER: "fake" });
+    expect(await run(["status"], fake.io)).toBe(0);
+    expect(fake.out).toContain("API key: not needed (fake runner)");
+  });
+
+  it("rejects an unknown engine name", async () => {
+    const { err, io } = capture({ ...setup(), APPTORIA_AGENT_RUNNER: "gpt" });
+    expect(await run(["status"], io)).toBe(1);
+    expect(err.join("\n")).toContain("APPTORIA_AGENT_RUNNER must be one of: anthropic, fake");
+  });
+
+  it("config prints provider/model per machine and the fallback", async () => {
+    const { out, io } = capture(setup());
+    expect(await run(["config"], io)).toBe(0);
+    const text = out.join("\n");
+    expect(text).toMatch(
+      /supervisor +anthropic\/claude-fable-5-2 \(fallback anthropic\/claude-opus-5-5\) {2}max \$3/,
+    );
+    expect(text).toMatch(/builder +anthropic\/claude-opus-5-5 {2}max \$1/);
+    expect(text).not.toContain("Engine problem");
+  });
+
+  it("status and config report engine problems without failing", async () => {
+    const config = {
+      ...TEST_CONFIG,
+      machines: {
+        ...TEST_CONFIG.machines,
+        builder: { provider: "other-ai", model: "o-1", maxBudgetUsd: 1 },
+        normalizer: { provider: "anthropic", model: "gpt-x", maxBudgetUsd: 1 },
+      },
+    };
+    const env = setup(config);
+    for (const command of ["status", "config"]) {
+      const { out, io } = capture(env);
+      expect(await run([command], io)).toBe(0);
+      const text = out.join("\n");
+      expect(text).toContain(
+        'Engine problem: builder: no engine is registered for provider "other-ai" (registered: anthropic)',
+      );
+      expect(text).toContain('Engine problem: normalizer: model "gpt-x" is not a Claude model id');
+    }
   });
 });
 
@@ -109,8 +186,13 @@ const TEST_CONFIG = {
     ].map((m) => [
       m,
       m === "supervisor"
-        ? { model: "claude-fable-5-2", fallbackModel: "claude-opus-5-5", maxBudgetUsd: 3 }
-        : { model: "claude-opus-5-5", maxBudgetUsd: 1 },
+        ? {
+            provider: "anthropic",
+            model: "claude-fable-5-2",
+            fallback: { provider: "anthropic", model: "claude-opus-5-5" },
+            maxBudgetUsd: 3,
+          }
+        : { provider: "anthropic", model: "claude-opus-5-5", maxBudgetUsd: 1 },
     ]),
   ),
   limits: {

@@ -19,18 +19,35 @@ export type Machine = z.infer<typeof MachineSchema>;
 
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 
-export const MachineConfigSchema = z.object({
-  /** Exact model ID, for example `claude-opus-5-5`. */
-  model: z.string().regex(/^claude-[a-z0-9-]+$/),
-  /** Model used when the main one refuses or is unavailable. */
-  fallbackModel: z
-    .string()
-    .regex(/^claude-[a-z0-9-]+$/)
-    .optional(),
+/** Provider name, for example `anthropic`. `fake` is reserved for the scripted test engine. */
+export const ProviderNameSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]*$/)
+  .refine((name) => name !== "fake", {
+    message:
+      '"fake" is reserved for the scripted engine; select it with APPTORIA_AGENT_RUNNER=fake',
+  });
+
+/** A provider and a model. Model ids are checked by the provider's engine, not here (decision 0016). */
+export const EngineRefSchema = z.strictObject({
+  provider: ProviderNameSchema,
+  model: z.string().min(1),
+});
+export type EngineRef = z.infer<typeof EngineRefSchema>;
+
+export const MachineConfigSchema = z.strictObject({
+  /** Provider of the engine that runs this machine, for example `anthropic`. */
+  provider: ProviderNameSchema,
+  /** Exact model id for that provider, for example `claude-opus-5-5`. */
+  model: z.string().min(1),
+  /** Provider and model used once when the main one refuses. */
+  fallback: EngineRefSchema.optional(),
   effort: EffortSchema.optional(),
   /** Spend cap for one run of this machine. */
   maxBudgetUsd: z.number().positive(),
   maxTurns: z.number().int().positive().optional(),
+  /** Options only one provider understands. Checked by that provider's engine. */
+  providerOptions: z.record(z.string(), z.unknown()).optional(),
 });
 export type MachineConfig = z.infer<typeof MachineConfigSchema>;
 
@@ -47,6 +64,8 @@ export const FactoryConfigSchema = z
       /** Days without answers before a reminder, and before the task is blocked. */
       answerReminderDays: z.number().int().min(1),
       answerBlockDays: z.number().int().min(1),
+      /** Reviewers that run at the same time (default 4). */
+      maxParallelReviews: z.number().int().min(1).max(4).optional(),
     }),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {

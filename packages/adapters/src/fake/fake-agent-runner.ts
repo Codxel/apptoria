@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import type { AgentRunner, AgentRunRequest, AgentRunResult } from "@apptoria/core";
+import {
+  type AgentEngine,
+  type AgentRunRequest,
+  type AgentRunResult,
+  ALL_CAPABILITIES,
+  type EngineCatalog,
+  type EngineDescriptor,
+} from "@apptoria/core";
 import { git } from "../git/git.js";
 
 export type FakeResult = Partial<AgentRunResult> & { structuredOutput?: unknown };
@@ -66,8 +73,20 @@ export async function fakeToolCalls(
   return { allowed, denied };
 }
 
+/**
+ * The scripted engine (`APPTORIA_AGENT_RUNNER=fake`): every capability, no key, any model. As a
+ * catalog it answers for every provider, so tests can pass a fake runner where the orchestrator
+ * expects an `EngineCatalog`.
+ */
+export const FAKE_ENGINE: EngineDescriptor = {
+  provider: "fake",
+  capabilities: ALL_CAPABILITIES,
+  validate: () => [],
+};
+
 /** Scripted `AgentRunner` for tests and key-free dry runs (design section 4.4). */
-export class FakeAgentRunner implements AgentRunner {
+export class FakeAgentRunner implements AgentEngine, EngineCatalog {
+  readonly descriptor = FAKE_ENGINE;
   readonly requests: AgentRunRequest[] = [];
   private readonly handlers: FakeHandlers;
   private readonly defaultCostUsd: number;
@@ -76,6 +95,14 @@ export class FakeAgentRunner implements AgentRunner {
   constructor(options: FakeAgentRunnerOptions) {
     this.handlers = options.handlers;
     this.defaultCostUsd = options.defaultCostUsd ?? 0.01;
+  }
+
+  describe(_provider: string): EngineDescriptor {
+    return FAKE_ENGINE;
+  }
+
+  providers(): string[] {
+    return [FAKE_ENGINE.provider];
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {

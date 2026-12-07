@@ -18,7 +18,6 @@ describe("loadRuntimeEnv", () => {
       tenantId: "local",
       operator: "operator",
       worktreesDir: join(data, "worktrees"),
-      agentRunner: "claude",
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
     });
@@ -50,7 +49,6 @@ describe("loadRuntimeEnv", () => {
       operator: "ops",
       configPath: config,
       worktreesDir: join(data, "worktrees"),
-      agentRunner: "claude",
       agentConfigDir: join(data, "claude"),
       tempDir: join(data, "tmp"),
     });
@@ -77,7 +75,15 @@ describe("loadRuntimeEnv", () => {
     expect(env.agentRunner).toBe("fake");
     expect(env.fakeScriptPath).toBe(join(homeDir, "s.json"));
     expect(env.factoryBrainDir).toBe(join(homeDir, "b"));
-    expect(() => loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "gpt" }, homeDir, ROOT)).toThrow();
+  });
+
+  it("keeps the engine override as typed and leaves it unset by default", () => {
+    // Which names are valid is decided by the CLI composition (it knows the registered engines).
+    expect(loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: "claude" }, "/h", ROOT).agentRunner).toBe(
+      "claude",
+    );
+    expect(loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: " " }, "/h", ROOT).agentRunner).toBeUndefined();
+    expect(loadRuntimeEnv({}, "/h", ROOT).agentRunner).toBeUndefined();
   });
 
   it("ignores blank values", () => {

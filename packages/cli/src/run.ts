@@ -2,11 +2,17 @@ import { parseArgs } from "node:util";
 import { FsRunLog, SqliteTaskStore } from "@apptoria/adapters";
 import {
   CostSummarySchema,
+  checkEngineAssignments,
+  type EngineCatalog,
+  type EngineDescriptor,
+  type FactoryConfig,
   loadRuntimeEnv,
   MACHINES,
   RunStateSchema,
+  type RuntimeEnv,
   type TaskRecord,
 } from "@apptoria/core";
+import { describeEngines } from "./compose.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { renderStatus, type StatusDetails } from "./status.js";
@@ -30,7 +36,7 @@ Commands:
       --no-input                                Never prompt
   cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
   status                        Show every task and its state
-  config                        Show the models, budgets, and limits in use
+  config                        Show the provider and model per machine, budgets, and limits
   help                          Show this help
 
 Exit codes for task and resume: 0 parked or ready for review, 2 blocked, 3 cancelled.
@@ -44,23 +50,70 @@ Environment:
   APPTORIA_OPERATOR      Recorded as requestedBy (default operator)
   APPTORIA_CONFIG        Path to a compiled factory config module
   APPTORIA_BRAIN_DIR     Factory brain folder (default the brain/ folder of this install)
-  APPTORIA_AGENT_RUNNER  claude (default) or fake for a key-free dry run
+  APPTORIA_AGENT_RUNNER  Unset: each machine uses the provider in the config. anthropic forces
+                         every machine onto that engine (claude is an alias); fake runs a
+                         key-free dry run
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
-  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (environment or .env in this folder)`;
 
-/** Says whether the key is set and where it came from, never its value. */
-export function apiKeyLine(runner: "claude" | "fake", io: Io): string {
-  if (runner === "fake") return "API key: not needed (fake runner)";
-  if (!io.env.ANTHROPIC_API_KEY?.trim()) {
-    return "API key: ANTHROPIC_API_KEY missing (add it to .env in the factory folder)";
+One key variable per provider in use (environment or .env in this folder):
+  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)`;
+
+/** Says whether an engine's key is set and where it came from, never its value. */
+export function apiKeyLine(descriptor: EngineDescriptor, io: Io): string {
+  const variable = descriptor.keyVariable;
+  if (variable === undefined) {
+    return descriptor.provider === "fake"
+      ? "API key: not needed (fake runner)"
+      : `API key: not needed (${descriptor.provider} engine)`;
   }
-  const source = io.envFromFile?.has("ANTHROPIC_API_KEY") ? ".env file" : "environment";
-  const key = io.env.ANTHROPIC_API_KEY.trim();
-  // Shape check only: Console keys start with sk-ant-. The value itself is never printed.
-  if (!key.startsWith("sk-ant-")) {
-    return `API key: ANTHROPIC_API_KEY found (${source}) but it does not look like a Claude Console key (expected it to start with sk-ant-); check for a typo, quotes, or a key from another service`;
+  const key = io.env[variable]?.trim();
+  if (!key) return `API key: ${variable} missing (add it to .env in the factory folder)`;
+  const source = io.envFromFile?.has(variable) ? ".env file" : "environment";
+  // Shape check only. The value itself is never printed.
+  if (descriptor.keyLooksValid && !descriptor.keyLooksValid(key)) {
+    return `API key: ${variable} found (${source}) but it does not look like a key for provider ${descriptor.provider}; check for a typo, quotes, or a key from another service`;
   }
-  return `API key: ANTHROPIC_API_KEY found (${source})`;
+  return `API key: ${variable} found (${source})`;
+}
+
+/** Providers named by the config (machines and fallbacks), in machine order. */
+export function providersInUse(config: FactoryConfig): string[] {
+  const providers = new Set<string>();
+  for (const machine of MACHINES) {
+    const m = config.machines[machine];
+    providers.add(m.provider);
+    if (m.fallback) providers.add(m.fallback.provider);
+  }
+  return [...providers];
+}
+
+/** One key line per provider in use (one line when an override runs every provider). */
+export function apiKeyLines(
+  providers: string[],
+  catalog: Pick<EngineCatalog, "describe">,
+  io: Io,
+): string[] {
+  const lines = new Set<string>();
+  for (const provider of providers) {
+    const descriptor = catalog.describe(provider);
+    if (descriptor) lines.add(apiKeyLine(descriptor, io));
+  }
+  return [...lines];
+}
+
+/** The config and its engine problems, or why the config could not be loaded. Never throws. */
+async function engineReport(
+  env: RuntimeEnv,
+  catalog: Pick<EngineCatalog, "describe" | "providers">,
+): Promise<{ config?: FactoryConfig; lines: string[] }> {
+  let config: FactoryConfig;
+  try {
+    config = await loadFactoryConfig(env.configPath);
+  } catch (error) {
+    return { lines: [`Config: not checked (${(error as Error).message})`] };
+  }
+  const problems = checkEngineAssignments(config, catalog);
+  return { config, lines: problems.map((p) => `Engine problem: ${p}`) };
 }
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
@@ -100,7 +153,11 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       try {
         const records = await store.list(env.tenantId);
         io.out(`Factory data: ${env.home}  (tenant ${env.tenantId})`);
-        io.out(apiKeyLine(env.agentRunner, io));
+        const catalog = describeEngines(env, io);
+        const report = await engineReport(env, catalog);
+        const providers = report.config ? providersInUse(report.config) : catalog.providers();
+        for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
+        for (const line of report.lines) io.out(line);
         io.out(renderStatus(records, await statusDetails(env.runsDir, records)));
       } finally {
         await store.close();
@@ -112,10 +169,13 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const config = await loadFactoryConfig(env.configPath);
       for (const machine of MACHINES) {
         const m = config.machines[machine];
-        const fallback = m.fallbackModel ? ` (fallback ${m.fallbackModel})` : "";
-        io.out(`${machine.padEnd(18)} ${m.model}${fallback}  max $${m.maxBudgetUsd}`);
+        const fallback = m.fallback ? ` (fallback ${m.fallback.provider}/${m.fallback.model})` : "";
+        io.out(`${machine.padEnd(18)} ${m.provider}/${m.model}${fallback}  max $${m.maxBudgetUsd}`);
       }
       io.out(`limits: ${JSON.stringify(config.limits)}`);
+      for (const problem of checkEngineAssignments(config, describeEngines(env, io))) {
+        io.out(`Engine problem: ${problem}`);
+      }
       return 0;
     }
     default:

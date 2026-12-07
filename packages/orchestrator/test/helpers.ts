@@ -38,21 +38,22 @@ export const OPUS = "claude-opus-5-5";
 export const FABLE = "claude-fable-5-2";
 const SONNET = "claude-sonnet-5-5";
 const HAIKU = "claude-haiku-5-5";
+const claude = (model: string) => ({ provider: "anthropic", model });
 
 export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): FactoryConfig {
   return defineFactoryConfig({
     machines: {
-      normalizer: { model: HAIKU, effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
-      supervisor: { model: FABLE, fallbackModel: OPUS, effort: "high", maxBudgetUsd: 3 },
-      builder: { model: OPUS, effort: "xhigh", maxBudgetUsd: 5 },
-      previewNote: { model: SONNET, maxBudgetUsd: 0.25 },
-      securityReviewer: { model: OPUS, maxBudgetUsd: 1 },
-      uxReviewer: { model: SONNET, maxBudgetUsd: 0.5 },
-      uiReviewer: { model: OPUS, maxBudgetUsd: 1 },
-      codeReviewer: { model: SONNET, maxBudgetUsd: 0.5 },
-      approver: { model: OPUS, maxBudgetUsd: 0.5 },
-      riskClassifier: { model: OPUS, maxBudgetUsd: 0.25 },
-      brainWriter: { model: SONNET, maxBudgetUsd: 0.5 },
+      normalizer: { ...claude(HAIKU), effort: "low", maxBudgetUsd: 0.1, maxTurns: 3 },
+      supervisor: { ...claude(FABLE), fallback: claude(OPUS), effort: "high", maxBudgetUsd: 3 },
+      builder: { ...claude(OPUS), effort: "xhigh", maxBudgetUsd: 5 },
+      previewNote: { ...claude(SONNET), maxBudgetUsd: 0.25 },
+      securityReviewer: { ...claude(OPUS), maxBudgetUsd: 1 },
+      uxReviewer: { ...claude(SONNET), maxBudgetUsd: 0.5 },
+      uiReviewer: { ...claude(OPUS), maxBudgetUsd: 1 },
+      codeReviewer: { ...claude(SONNET), maxBudgetUsd: 0.5 },
+      approver: { ...claude(OPUS), maxBudgetUsd: 0.5 },
+      riskClassifier: { ...claude(OPUS), maxBudgetUsd: 0.25 },
+      brainWriter: { ...claude(SONNET), maxBudgetUsd: 0.5 },
     },
     limits: {
       taskBudgetUsd: 10,
