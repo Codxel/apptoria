@@ -19,7 +19,7 @@ Approval:
 - `factory reject T-NNNN --comments "..."` turns the comments into the next fix list (one change per paragraph), starts a fresh approval cycle, and reruns every applicable reviewer after the fix.
 - Agents and the runner cannot approve or merge; only the Operator's command does.
 - Milestone 4 keeps both commands and adds the classifier in front of them, the automatic merge for low risk, and the `pre-merge-commit` hook.
-- Not yet confirmed by the Operator: this follows the default of the milestone 3 design (open point 2). The fallback, if the Operator prefers it, is an `approve` that only records the decision and prints the `git merge` command.
+- Confirmed by the Operator on 2026-12-07: `approve` merges into the local default branch and never pushes (milestone 3 design, open point 2).
 
 Daily cap:
 - `limits.dailyBudgetUsd` in `factory.config.ts` caps the factory's spend per local day, all tasks together; the default is $30. `APPTORIA_DAILY_BUDGET_USD` overrides it, and `0` or `off` disables it.
