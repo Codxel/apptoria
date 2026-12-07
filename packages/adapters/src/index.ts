@@ -1,4 +1,29 @@
 export {
+  BACKUP_DEFAULTS,
+  BACKUP_EXCLUDED,
+  type BackupEntry,
+  BackupLockedError,
+  type BundleRestorer,
+  backupIdFor,
+  backupSize,
+  type CreateBackupInput,
+  createBackup,
+  hashFile,
+  isInside,
+  listBackups,
+  lockBackups,
+  type MirrorResult,
+  mirrorBackup,
+  newestComplete,
+  PARTIAL_MAX_AGE_MS,
+  pruneBackups,
+  RestoreRefusedError,
+  type RestoreResult,
+  readManifest,
+  restoreBackup,
+  verifyBackup,
+} from "./backup/fs-backup.js";
+export {
   AGENT_ENV_ALLOWLIST,
   APPTORIA_CLIENT_VERSION,
   buildAgentEnv,
@@ -34,19 +59,63 @@ export {
 } from "./fake/fake-agent-runner.js";
 export { FallthroughRunner, type ScriptedSteps } from "./fake/fallthrough-runner.js";
 export { CORE_BRAIN_FILES, FileBrainReader, parseDecision } from "./fs/file-brain-reader.js";
+export { CompositeNotifier, FileNotifier } from "./fs/file-notifier.js";
 export { FsRunLog, type FsRunLogOptions } from "./fs/fs-run-log.js";
 export {
+  follow,
+  LOG_KEEP,
+  LOG_ROTATE_BYTES,
+  lastLine,
+  pruneTaskLogs,
+  rotateIfLarge,
+  rotateInPlace,
+  TASK_LOG_MAX_AGE_MS,
+  tailLines,
+} from "./fs/log-files.js";
+export {
+  acquirePidLock,
+  type LockHolder,
+  lockIsHeld,
+  type PidLock,
+  parseLockHolder,
+} from "./fs/pid-lock.js";
+export {
+  ensureNoHooksDir,
   FACTORY_GIT_IDENTITY,
+  GIT_LOCK_RETRY_DELAYS_MS,
   GitError,
   type GitOptions,
   type GitResult,
   git,
   gitOut,
+  isGitLockError,
 } from "./git/git.js";
+export {
+  checkUrl,
+  forbiddenPaths,
+  GitRemotePublisher,
+  type GitRemotePublisherOptions,
+  type GitRunner,
+  hasUrlCredentials,
+  maskUrl,
+  type RefStanding,
+  tokenGitEnv,
+} from "./git/git-remote-publisher.js";
 export {
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
 } from "./git/local-git-project-host.js";
+export { makeScrubber, scrub, secretNeedles } from "./git/scrub.js";
+export {
+  ChildProcessTaskRunner,
+  type ChildProcessTaskRunnerOptions,
+} from "./process/child-task-runner.js";
+export { openLogFd, spawnDetached } from "./process/detached.js";
+export {
+  InProcessTaskRunner,
+  type InProcessTaskRunnerOptions,
+} from "./process/in-process-task-runner.js";
+export { LeaseKeeper, type LeaseKeeperOptions, type LeaseQueue } from "./process/lease-keeper.js";
 export {
   COMMAND_ENV_ALLOWLIST,
   killTree,
@@ -54,6 +123,7 @@ export {
   MAX_OUTPUT_BYTES,
   scrubbedEnv,
 } from "./process/local-command-runner.js";
+export { beforeBoot, bootTime, isAlive, localLiveness } from "./process/pid.js";
 export {
   type DevServer,
   type DevServerStart,
@@ -78,8 +148,12 @@ export {
   type ScreenshotDriver,
   VIEWPORTS,
 } from "./screenshots/playwright-capturer.js";
+export { integrityCheck, NewerSchemaError, snapshotTo } from "./sqlite/open.js";
+export { type SpendRow, SqliteCostLedger } from "./sqlite/sqlite-cost-ledger.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
+export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
+export { SystemClock } from "./system/system-clock.js";
 export { TerminalNotifier } from "./terminal/terminal-notifier.js";
 export {
   TerminalRequesterChannel,

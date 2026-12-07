@@ -1,22 +1,41 @@
 export { planApprovalReasons, SENSITIVE_PATH_PATTERNS } from "./approval-rules.js";
 export {
   activeDurationMs,
+  backfillSpend,
   budgetNote,
   capFor,
   checkLimits,
   computeCost,
+  dailyCapNote,
+  dailyCapUsd,
+  dailyGate,
   isMetaPath,
   MIN_STEP_BUDGET_USD,
+  nextLocalMidnight,
   readMetas,
   remaining,
   spent,
+  startOfLocalDay,
+  toSpendEntry,
   writeCost,
 } from "./budget.js";
 export { NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
-export { HANDLERS, TaskLockedError } from "./driver.js";
-export { approvedNote, RULE_APPROVE_REASONING } from "./handlers/approving.js";
+export { type DriveOptions, HANDLERS, TaskLockedError } from "./driver.js";
+export {
+  approvedNote,
+  isLastRoundOfCycle,
+  RULE_APPROVE_REASONING,
+} from "./handlers/approving.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
+export { LEARNING_NOTE } from "./handlers/closing.js";
 export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
+export {
+  type ApproveRefusal,
+  type ApproveResult,
+  commentParagraphs,
+  DECISION_STATES,
+  type OperatorDecisionInput,
+} from "./handlers/decision.js";
 export type { CreateTaskInput } from "./handlers/intake.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
@@ -54,6 +73,14 @@ export {
   type ReviewerPlan,
   skippedReview,
 } from "./review/rerun.js";
+export {
+  type ReviewRound,
+  type ReviewRoundEntry,
+  type ReviewSummary,
+  type ReviewSummaryDeps,
+  reviewSummary,
+  SEVERITY_ORDER,
+} from "./review/summary.js";
 export { detectUi, isUiPath, UI_EXTENSIONS } from "./review/ui-detect.js";
 export {
   initialRunState,
@@ -61,6 +88,39 @@ export {
   readRunState,
   writeRunState,
 } from "./run-state.js";
+export {
+  deferBriefly,
+  type ExitDeps,
+  handleAbandon,
+  handleExit,
+  LOCKED_RETRY_MS,
+  type RunnerSettings,
+  runnerSettings,
+  settledNotice,
+} from "./runner/exits.js";
+export {
+  every,
+  HOUR_MS,
+  Housekeeping,
+  type HousekeepingJob,
+} from "./runner/housekeeping.js";
+export {
+  type LoopDeps,
+  type LoopState,
+  newLoopState,
+  runLoop,
+  runnerTick,
+  type StopMode,
+  type TickOptions,
+  type TickResult,
+} from "./runner/loop.js";
+export { isRunnable, RUNNABLE_STATES } from "./runner/runnable.js";
+export {
+  ANSWER_REMINDER_KIND,
+  checkStaleWaits,
+  type StaleWaitDeps,
+  staleWaitsJob,
+} from "./runner/stale-waits.js";
 export {
   ALLOWED_TRANSITIONS,
   appendEvent,

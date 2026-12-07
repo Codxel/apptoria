@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { Project } from "@apptoria/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LocalGitProjectHost } from "../src/git/local-git-project-host.js";
@@ -104,6 +104,32 @@ describe("LocalGitProjectHost", () => {
     expect(await host.branchSha(project, "nope")).toBeUndefined();
   });
 
+  it("removes a lock a killed git process left in the worktree, so a commit works again", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    expect(await host.releaseStaleLocks(ws)).toEqual([]);
+    const gitDir = resolve(ws.path, sh(ws.path, "rev-parse", "--git-dir"));
+    const lock = sh(ws.path, "rev-parse", "--git-path", "index.lock");
+    writeFileSync(resolve(ws.path, lock), "");
+    writeIn(ws.path, "src/a.ts", "export const a = 1;\n");
+    expect(() => sh(ws.path, "add", "-A")).toThrow(/index\.lock/);
+
+    expect(await host.releaseStaleLocks(ws)).toEqual(["index.lock"]);
+    expect(existsSync(join(gitDir, "index.lock"))).toBe(false);
+    commitInWorktree(ws.path, "src/a.ts", "export const a = 1;\n", "feat(T-0001): a");
+    expect((await host.commitsSince(ws, ws.baseSha)).map((c) => c.subject)).toEqual([
+      "feat(T-0001): a",
+    ]);
+    expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
+  });
+
+  it("explains a task branch that another worktree already has checked out", async () => {
+    const other = join(base, "other-home", "T-0001");
+    sh(repo, "worktree", "add", "-b", branch, other, "main");
+    await expect(host.ensureWorkspace(project, { taskId: "T-0001", branch })).rejects.toThrow(
+      /already checked out in another worktree at .*other-home/,
+    );
+  });
+
   it("reads files at base and at head", async () => {
     const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
     commitInWorktree(ws.path, "README.md", "# Changed\n", "docs(T-0001): readme");
@@ -132,6 +158,29 @@ describe("LocalGitProjectHost", () => {
     expect(existsSync(ws.path)).toBe(false);
     expect(await host.branchSha(project, "factory/T-0002-x")).toBeUndefined();
     expect(await host.branchSha(project, "main")).toBeDefined();
+  });
+
+  it("deletes a branch only once the default branch contains it (deleteBranchIfMerged)", async () => {
+    const ws = await host.ensureWorkspace(project, { taskId: "T-0001", branch });
+    commitInWorktree(ws.path, "src/a.ts", "x\n", "feat(T-0001): a");
+    await host.removeWorkspace(project, ws, {
+      deleteBranchIfEmpty: false,
+      deleteBranchIfMerged: true,
+    });
+    expect(existsSync(ws.path)).toBe(false);
+    const tip = await host.branchSha(project, branch);
+    expect(tip).toBeDefined();
+    const merged = await host.merge(project, {
+      branch,
+      expectedHeadSha: tip as string,
+      message: "Merge T-0001: a",
+    });
+    expect(merged.status).toBe("merged");
+    await host.removeWorkspace(project, ws, {
+      deleteBranchIfEmpty: false,
+      deleteBranchIfMerged: true,
+    });
+    expect(await host.branchSha(project, branch)).toBeUndefined();
   });
 
   it("recreates a worktree for an existing branch and refuses the default branch", async () => {

@@ -5,10 +5,17 @@ import {
   type TaskRecord,
   TERMINAL_STATES,
 } from "@apptoria/core";
-import { moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
-import { drive, withTaskLock } from "./driver.js";
+import { writeCost } from "./budget.js";
+import { block, event, moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
+import { type DriveOptions, drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
+import {
+  type ApproveResult,
+  approveNow,
+  type OperatorDecisionInput,
+  rejectNow,
+} from "./handlers/decision.js";
 import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
 import { readApproval } from "./handlers/load.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
@@ -17,8 +24,11 @@ import { requireRunState, without, writeRunState } from "./run-state.js";
 
 export type Orchestrator = {
   createTask(input: CreateTaskInput): Promise<TaskRecord>;
-  /** Drives the task until it parks (waiting on a human), is blocked, or reaches a state with no handler. */
-  run(tenantId: string, taskId: string): Promise<TaskRecord>;
+  /**
+   * Drives the task until it parks (waiting on a human), is blocked, reaches a state with no
+   * handler, or `options.shouldContinue` returns false before a step.
+   */
+  run(tenantId: string, taskId: string, options?: DriveOptions): Promise<TaskRecord>;
   /** `awaiting_answers -> analyzing`. Does not continue the run; call `run` for that. */
   submitAnswers(
     tenantId: string,
@@ -34,6 +44,35 @@ export type Orchestrator = {
    */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
   cancel(tenantId: string, taskId: string, by: string): Promise<void>;
+  /**
+   * Blocks the task from its current state with a note, for the runner (a run that crashed too
+   * often) and housekeeping. Under the task lock; a task already blocked or finished is left as
+   * it is. Returns the record afterwards.
+   */
+  blockByFactory(tenantId: string, taskId: string, note: string): Promise<TaskRecord>;
+  /**
+   * Raises the task budget by `usd` (`resume --add-budget`, design section 8): the store,
+   * `task.json`, `cost.json`, and a notice event naming who raised it. Under the task lock; a
+   * finished task is refused. Does not unblock; call `unblock` for that.
+   */
+  addBudget(tenantId: string, taskId: string, usd: number, by: string): Promise<TaskRecord>;
+  /**
+   * The Operator approves the reviewed change at `risk` (design section 7): merge into the
+   * product's local default branch and move to `merged`. Never pushes. A refusal changes only the
+   * note. Under the task lock; throws when the task is not at `risk` or `human_review`. Call
+   * `run` afterwards to reach `done`.
+   */
+  approveChange(
+    tenantId: string,
+    taskId: string,
+    input: OperatorDecisionInput,
+  ): Promise<ApproveResult>;
+  /**
+   * The Operator sends the reviewed change back to the builder with comments (design section 7):
+   * `risk -> human_review -> building` with an Operator verdict. Under the task lock. Call `run`
+   * afterwards to continue.
+   */
+  rejectChange(tenantId: string, taskId: string, input: OperatorDecisionInput): Promise<TaskRecord>;
 };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
@@ -47,7 +86,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   return {
     createTask: (input) => createTaskImpl(d, input),
 
-    run: (tenantId, taskId) => drive(d, ref(tenantId, taskId)),
+    run: (tenantId, taskId, options) => drive(d, ref(tenantId, taskId), options),
 
     submitAnswers: (tenantId, taskId, answers, unanswered) =>
       withTaskLock(d, ref(tenantId, taskId), (ctx) => submitAnswersNow(ctx, answers, unanswered)),
@@ -126,5 +165,40 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           }
         }
       }),
+
+    blockByFactory: (tenantId, taskId, note) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (record.state === "blocked" || TERMINAL_STATES.has(record.state)) return record;
+        await block(ctx, record.state, note);
+        return (await d.store.get(tenantId, taskId)) ?? record;
+      }),
+
+    addBudget: (tenantId, taskId, usd, by) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (!(usd > 0)) throw new Error("The added budget must be a positive number of USD");
+        if (TERMINAL_STATES.has(record.state)) {
+          throw new Error(`${taskId} is already ${record.state}`);
+        }
+        const before = record.task.budgetUsd;
+        const after = Math.round((before + usd) * 100) / 100;
+        const patched = await d.store.patchTask(tenantId, taskId, { budgetUsd: after });
+        await d.runLog.writeJson(ctx.ref, "task.json", patched.task, "internal");
+        await writeCost(d.runLog, ctx.ref, patched.task);
+        await event(
+          { ...ctx, task: patched.task },
+          {
+            type: "notice",
+            note: `Budget raised by ${by} by $${usd.toFixed(2)}: $${before.toFixed(2)} to $${after.toFixed(2)}`,
+            data: { by, addedUsd: usd, budgetUsd: after },
+          },
+        );
+        return patched;
+      }),
+
+    approveChange: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => approveNow(ctx, input)),
+
+    rejectChange: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => rejectNow(ctx, input)),
   };
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAnswersFile } from "../src/answer-command.js";
-import { type DoctorProbes, doctorCommand } from "../src/doctor.js";
+import { type DoctorProbes, doctorCommand, gitAtLeast, isNetworkPath } from "../src/doctor.js";
 import { commandPrefix } from "../src/hints.js";
 import type { Io } from "../src/io.js";
 import { decodeText, readTextFile } from "../src/read-text-file.js";
@@ -220,6 +220,7 @@ describe("doctor", () => {
     git: () => "git version 2.50.0",
     playwrightCore: () => false,
     browser: () => undefined,
+    runner: async () => undefined,
   };
 
   it("exits 0 when a real run can start, never printing the key", async () => {
@@ -295,6 +296,43 @@ describe("doctor", () => {
     expect(none.text()).toContain("Browser: none, UI reviews are code-only");
     expect(none.text()).toContain("PLAYWRIGHT_BROWSERS_PATH");
     expect(none.text()).toContain(join(none.io.env.APPTORIA_HOME ?? "", "browsers"));
+  });
+
+  it("reports an old git, the runner, the backup target, and a network home without failing", async () => {
+    const c = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    const runner = {
+      runnerId: "r1",
+      tenantId: "local",
+      host: "pc",
+      pid: 4312,
+      build: "0.0.1+old",
+      slots: 3,
+      startedAt: "2026-12-07T09:00:00.000Z",
+      heartbeatAt: "2026-12-07T09:00:00.000Z",
+    };
+    const probes = { ...allGood, git: () => "git version 2.30.1", runner: async () => runner };
+    expect(await doctorCommand([], c.io, probes)).toBe(0);
+    expect(c.text()).toContain("git: 2.31 or later is needed to publish with a token");
+    expect(c.text()).toContain("Runner: running (pid 4312, build 0.0.1+old)");
+    expect(c.text()).toContain("Restart it: factory runner restart");
+    expect(c.text()).toContain("Backup target: not set (APPTORIA_BACKUP_DIR)");
+
+    const target = mkdtempSync(join(tmpdir(), "apptoria-target-"));
+    const ok = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_BACKUP_DIR: target });
+    expect(await doctorCommand([], ok.io, allGood)).toBe(0);
+    expect(ok.text()).toContain(`Backup target: ${target} (exists, writable)`);
+    expect(ok.text()).toContain("Runner: not running. Start it with: factory runner start");
+    expect(ok.text()).not.toContain("2.31 or later");
+    const gone = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_BACKUP_DIR: join(target, "x") });
+    expect(await doctorCommand([], gone.io, allGood)).toBe(0);
+    expect(gone.text()).toContain("is missing or not writable");
+
+    expect(isNetworkPath("\\\\nas\\share\\apptoria")).toBe(true);
+    expect(isNetworkPath("//nas/share")).toBe(true);
+    expect(isNetworkPath("C:\\factory")).toBe(false);
+    expect(isNetworkPath("/home/op/factory")).toBe(false);
+    expect(gitAtLeast("git version 2.31.0.windows.1", [2, 31])).toBe(true);
+    expect(gitAtLeast("git version 1.9.5", [2, 31])).toBe(false);
   });
 
   it("runs through the CLI with the real probes", async () => {

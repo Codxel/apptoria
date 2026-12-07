@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BackupFileEntrySchema, BackupManifestSchema } from "../src/backup.js";
 import { SpecSchema } from "../src/spec.js";
 import { defaultPreviewConfig, TaskSchema } from "../src/task.js";
 
@@ -73,5 +74,55 @@ describe("Spec", () => {
 
   it("requires at least one acceptance criterion", () => {
     expect(SpecSchema.safeParse({ ...spec, acceptanceCriteria: [] }).success).toBe(false);
+  });
+});
+
+describe("BackupManifest", () => {
+  const manifest = {
+    schemaVersion: 1,
+    id: "20261207-031500Z",
+    tenantId: "local",
+    startedAt: "2026-12-07T03:15:00.000Z",
+    finishedAt: "2026-12-07T03:15:04.000Z",
+    build: "0.3.0+1",
+    trigger: "daily",
+    status: "partial",
+    database: {
+      file: "factory.db",
+      bytes: 4096,
+      sha256: "a".repeat(64),
+      schemaVersion: 3,
+      integrity: "ok",
+    },
+    runs: { files: 2, bytes: 10, sha256: "b".repeat(64) },
+    projects: [
+      {
+        projectId: "demo",
+        location: "/p/demo",
+        status: "bundled",
+        file: "projects/demo.bundle",
+        refs: 3,
+        dirty: false,
+      },
+      { projectId: "gone", location: "/p/gone", status: "missing" },
+    ],
+    liveTasks: ["T-0001"],
+    excluded: [".env"],
+    problems: ["Product gone: /p/gone does not exist"],
+  };
+
+  it("parses a manifest and a file entry, and rejects unknown keys and bad ids", () => {
+    expect(BackupManifestSchema.parse(manifest)).toEqual(manifest);
+    expect(BackupManifestSchema.safeParse({ ...manifest, id: "2026-12-07" }).success).toBe(false);
+    expect(BackupManifestSchema.safeParse({ ...manifest, extra: 1 }).success).toBe(false);
+    expect(BackupManifestSchema.safeParse({ ...manifest, id: "20261207-031500Z-2" }).success).toBe(
+      true,
+    );
+    expect(
+      BackupFileEntrySchema.parse({ path: "factory.db", bytes: 1, sha256: "c".repeat(64) }),
+    ).toBeTruthy();
+    expect(BackupFileEntrySchema.safeParse({ path: "x", bytes: 1, sha256: "nothex" }).success).toBe(
+      false,
+    );
   });
 });

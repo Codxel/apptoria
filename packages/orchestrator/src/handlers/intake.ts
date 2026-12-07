@@ -4,12 +4,13 @@ import {
   type Project,
   type Task,
   type TaskKind,
+  type TaskPriority,
   type TaskRecord,
 } from "@apptoria/core";
 import { guardFor, noToolsPolicy } from "@apptoria/hooks";
 import { normalizerCall, runMachine } from "@apptoria/machines";
 import { writeCost } from "../budget.js";
-import { type Ctx, event, type Resolved, refOf, writeStepMetas } from "../context.js";
+import { type Ctx, event, type Resolved, refOf, spendHook, writeStepMetas } from "../context.js";
 import { initialRunState, writeRunState } from "../run-state.js";
 
 export type CreateTaskInput = {
@@ -18,6 +19,8 @@ export type CreateTaskInput = {
   kind?: TaskKind;
   language?: Language;
   budgetUsd?: number;
+  /** Order in the runner's queue (design 6.1). Default normal. */
+  priority?: TaskPriority;
   /** Defaults to the Operator. */
   requestedBy?: string;
 };
@@ -96,7 +99,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     title: normalized?.title ?? fallbackTitle(text),
     description: normalized?.description ?? text,
     attachments: [],
-    priority: "normal",
+    priority: input.priority ?? "normal",
     requestedBy,
     budgetUsd,
     previews: defaultPreviewConfig(kind),
@@ -139,6 +142,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     ref,
     "intake",
     result.metas.map((m) => ({ ...m, taskId: task.id })),
+    spendHook(ctx),
   );
   await writeRunState(d.runLog, ref, initialRunState(task));
   await writeCost(d.runLog, ref, task);

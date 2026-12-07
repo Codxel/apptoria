@@ -116,7 +116,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
     const record = await h.store.get(h.env.tenantId, taskId);
     expect(record?.state).toBe("risk");
     expect(record?.note).toBe(
-      "Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-greeting-helper",
+      "Approved in round 1. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-0001-add-a-greeting-helper",
     );
     const events = await h.store.events(h.env.tenantId, taskId);
     expect(events.map((e) => e.note)).toContain(

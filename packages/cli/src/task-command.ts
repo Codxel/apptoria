@@ -2,20 +2,26 @@ import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { localLiveness } from "@apptoria/adapters";
 import {
   type FactoryConfig,
   type Language,
+  leaseIsDead,
   loadRuntimeEnv,
   NON_RETRYABLE,
   RunStateSchema,
   type RuntimeEnv,
   TASK_ID_PATTERN,
   type TaskKind,
+  type TaskPriority,
+  TaskPrioritySchema,
   type TaskRecord,
 } from "@apptoria/core";
+import { TaskLockedError } from "@apptoria/orchestrator";
 import { type Composed, compose } from "./compose.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import type { Io } from "./io.js";
+import { continueRun } from "./lease.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { readTextFile } from "./read-text-file.js";
 
@@ -27,9 +33,10 @@ export class UsageError extends Error {
   }
 }
 
-export const EXIT = { ok: 0, error: 1, blocked: 2, cancelled: 3 } as const;
+export const EXIT = { ok: 0, error: 1, blocked: 2, cancelled: 3, notRunning: 4 } as const;
 
 const KINDS = ["feature", "bugfix", "chore", "new_project"] as const;
+const PRIORITIES = TaskPrioritySchema.options;
 
 /** Exit code for the state a command left the task in (design section 2). */
 export function exitCodeFor(record: TaskRecord): number {
@@ -38,10 +45,55 @@ export function exitCodeFor(record: TaskRecord): number {
   return EXIT.ok;
 }
 
+/** `--foreground` and `--queue`: who continues the run (design 6.2). */
+export type RunMode = { foreground?: boolean; queue?: boolean };
+
+/** The `--foreground` flag shared by `resume`, `answer`, and `plan`. */
+export const FOREGROUND_OPTION = { foreground: { type: "boolean" } } as const;
+
+/**
+ * Continues the run by the rule of design 6.2 (`continueRun`) and reports where the task ended.
+ * Exit 0 when it was handed to the runner, 1 when another process holds the task.
+ */
+export async function continueAndReport(
+  app: Composed,
+  io: Io,
+  tenantId: string,
+  taskId: string,
+  mode: RunMode = {},
+): Promise<number> {
+  const result = await continueRun(
+    app,
+    io,
+    { tenantId, taskId },
+    { ...mode, slots: app.config.limits.maxConcurrentTasks },
+  );
+  if (result.status === "refused") return EXIT.error;
+  if (result.status === "queued") return EXIT.ok;
+  return report(result.record, io);
+}
+
+/** Local `YYYY-MM-DD HH:MM`. */
+function localDateTime(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function report(record: TaskRecord, io: Io): number {
   const { task, state, note } = record;
   io.out(`${task.id} is ${state}${note ? `: ${note}` : ""}`);
-  for (const line of nextStepHints(record, commandPrefix(io.env))) io.out(line);
+  const prefix = commandPrefix(io.env);
+  if (record.notBefore && Date.parse(record.notBefore) > Date.now()) {
+    // Parked by the daily spend cap (design section 8): not blocked, it waits for midnight.
+    io.out(
+      `It waits until ${localDateTime(record.notBefore)}${record.waitReason ? `: ${record.waitReason}` : ""}.`,
+    );
+    io.out(
+      `Run: ${prefix} resume ${task.id} after that, or raise limits.dailyBudgetUsd (or APPTORIA_DAILY_BUDGET_USD) and resume now.`,
+    );
+  }
+  for (const line of nextStepHints(record, prefix)) io.out(line);
   return exitCodeFor(record);
 }
 
@@ -83,7 +135,10 @@ export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
   return !noInput && Boolean(io.isTTY ?? false);
 }
 
-/** `factory task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]` */
+/**
+ * `factory task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]
+ * [--queue | --foreground] [--priority low|normal|urgent]`
+ */
 export async function taskCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
     repo: { type: "string" },
@@ -92,7 +147,20 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     project: { type: "string" },
     budget: { type: "string" },
     "no-input": { type: "boolean" },
+    queue: { type: "boolean" },
+    foreground: { type: "boolean" },
+    priority: { type: "string" },
   });
+  if (values.queue && values.foreground) {
+    throw new UsageError("Use --queue or --foreground, not both");
+  }
+  let priority: TaskPriority | undefined;
+  if (values.priority !== undefined) {
+    if (!(PRIORITIES as readonly string[]).includes(String(values.priority))) {
+      throw new UsageError(`--priority must be one of ${PRIORITIES.join(", ")}`);
+    }
+    priority = values.priority as TaskPriority;
+  }
   const text = positionals.join(" ").trim();
   if (!text) throw new UsageError('Missing the task text: factory task "<text>" --repo <path>');
   if (typeof values.repo !== "string" || !values.repo.trim()) {
@@ -158,18 +226,23 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
       ...(kind ? { kind } : {}),
       ...(language ? { language } : {}),
       ...(budgetUsd !== undefined ? { budgetUsd } : {}),
+      ...(priority ? { priority } : {}),
     });
     const t = created.task;
+    const urgency = t.priority === "normal" ? "" : `, priority ${t.priority}`;
     io.out(
-      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd})`,
+      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency})`,
     );
-    return report(await app.orchestrator.run(env.tenantId, t.id), io);
+    return await continueAndReport(app, io, env.tenantId, t.id, {
+      queue: Boolean(values.queue),
+      foreground: Boolean(values.foreground),
+    });
   } finally {
     await app.close();
   }
 }
 
-async function askLine(io: Io, prompt: string): Promise<string | undefined> {
+export async function askLine(io: Io, prompt: string): Promise<string | undefined> {
   const rl = createInterface({ input: io.stdin ?? process.stdin, terminal: false });
   try {
     (io.stdout ?? process.stdout).write(prompt);
@@ -226,8 +299,9 @@ export async function readUserFile(path: string): Promise<string> {
 
 /**
  * `factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]
- * [--no-input]`; a blocked task without instructions is retried, unless the same
- * non-retryable failure blocked it twice.
+ * [--no-input] [--foreground] [--add-budget <usd>]`; a blocked task without instructions is
+ * retried, unless the same non-retryable failure blocked it twice. `--add-budget` raises the
+ * task budget first (design section 8).
  */
 export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
@@ -235,7 +309,16 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     "instructions-file": { type: "string" },
     force: { type: "boolean" },
     "no-input": { type: "boolean" },
+    ...FOREGROUND_OPTION,
+    "add-budget": { type: "string" },
   });
+  let addUsd: number | undefined;
+  if (values["add-budget"] !== undefined) {
+    addUsd = Number(values["add-budget"]);
+    if (!Number.isFinite(addUsd) || addUsd <= 0) {
+      throw new UsageError("--add-budget must be a positive number of USD");
+    }
+  }
   const id = requireTaskId(
     positionals,
     'factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]',
@@ -247,6 +330,13 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     const record = await app.store.get(env.tenantId, id);
     if (!record) throw new UsageError(`Task ${id} not found`);
     if (record.state === "done" || record.state === "cancelled") return report(record, io);
+    if (addUsd !== undefined) {
+      const before = record.task.budgetUsd;
+      const raised = await app.orchestrator.addBudget(env.tenantId, id, addUsd, env.operator);
+      io.out(
+        `Raised the budget of ${id} by $${addUsd.toFixed(2)}: $${before.toFixed(2)} to $${raised.task.budgetUsd.toFixed(2)}.`,
+      );
+    }
     if (record.state === "blocked") {
       let instructions = given;
       if (!instructions && !values.force && (await retryCannotHelp(app, env.tenantId, id))) {
@@ -266,14 +356,56 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
       if (!instructions) io.out(`Retrying ${id}.`);
       await app.orchestrator.unblock(env.tenantId, id, instructions || undefined);
     }
-    return report(await app.orchestrator.run(env.tenantId, id), io);
+    return await continueAndReport(app, io, env.tenantId, id, {
+      foreground: Boolean(values.foreground),
+    });
   } finally {
     await app.close();
   }
 }
 
-/** `factory cancel T-NNNN` */
-export async function cancelCommand(argv: string[], io: Io): Promise<number> {
+/** How long `cancel` waits for a running worker to stop (design 6.2). */
+export const CANCEL_WAIT_MS = 30_000;
+const CANCEL_POLL_MS = 250;
+
+/**
+ * Asks the holder of a live lease on the task to stop at once and waits for the lease to end.
+ * False when it is still live after `waitMs`. Dead holders are reaped while waiting.
+ */
+async function stopHolder(
+  app: Composed,
+  io: Io,
+  tenantId: string,
+  id: string,
+  waitMs: number,
+): Promise<boolean> {
+  const held = () =>
+    app.store.liveLeases(tenantId).then((leases) => leases.find((l) => l.taskId === id));
+  const liveness = () => localLiveness();
+  await app.store.reap(tenantId, (l) => l.taskId === id && leaseIsDead(l, liveness()));
+  const lease = await held();
+  if (!lease) return true;
+  await app.store.request(tenantId, id, "kill");
+  const where = lease.ownerKind === "runner" ? "in the runner" : "in another terminal";
+  io.out(`${id} is running ${where}; asked it to stop.`);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    await app.store.reap(tenantId, (l) => l.taskId === id && leaseIsDead(l, liveness()));
+    if (!(await held())) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, CANCEL_POLL_MS));
+  }
+}
+
+/**
+ * `factory cancel T-NNNN`. A task with a live lease is asked to stop at once (a kill request)
+ * first; exit 1 when the worker did not stop within 30 seconds.
+ */
+export async function cancelCommand(
+  argv: string[],
+  io: Io,
+  options: { waitMs?: number } = {},
+): Promise<number> {
   const { positionals } = parse(argv, {});
   const id = requireTaskId(positionals, "factory cancel T-NNNN");
   const { env, app } = await setup(io, false);
@@ -283,7 +415,27 @@ export async function cancelCommand(argv: string[], io: Io): Promise<number> {
     if (record.state === "done" || record.state === "cancelled") {
       throw new UsageError(`${id} is already ${record.state}`);
     }
-    await app.orchestrator.cancel(env.tenantId, id, env.operator);
+    const waitMs = options.waitMs ?? CANCEL_WAIT_MS;
+    const deadline = Date.now() + waitMs;
+    const notStopped = () => {
+      io.err(
+        `${id} did not stop within ${Math.ceil(waitMs / 1000)} seconds; nothing was cancelled. Check: ${commandPrefix(io.env)} runner status, then try again.`,
+      );
+      return EXIT.error;
+    };
+    if (!(await stopHolder(app, io, env.tenantId, id, waitMs))) return notStopped();
+    // A worker releases its lease just before it is killed, so the task lock can stay held for
+    // a moment longer.
+    for (;;) {
+      try {
+        await app.orchestrator.cancel(env.tenantId, id, env.operator);
+        break;
+      } catch (error) {
+        if (!(error instanceof TaskLockedError)) throw error;
+        if (Date.now() >= deadline) return notStopped();
+        await new Promise((resolve) => setTimeout(resolve, CANCEL_POLL_MS));
+      }
+    }
     const after = await app.store.get(env.tenantId, id);
     report(after ?? record, io);
     // The Operator asked for the cancel and it worked, so it is a success (exit code 3 is for

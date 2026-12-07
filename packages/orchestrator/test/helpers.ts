@@ -32,6 +32,7 @@ import {
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
+  SqliteCostLedger,
   SqliteProjectRegistry,
   SqliteTaskStore,
 } from "../../adapters/src/index.js";
@@ -190,6 +191,8 @@ export type Harness = {
   notifier: RecordingNotifier;
   orchestrator: Orchestrator;
   project: Project;
+  /** The spend ledger, when the harness was made with `ledger: true`. */
+  ledger?: SqliteCostLedger;
   /** A fresh orchestrator over the same database, run folder, and repo (a new process). */
   reopen(options?: {
     handlers?: FakeHandlers;
@@ -212,6 +215,10 @@ export async function makeHarness(options: {
   screenshots?: ScreenshotCapturer;
   /** Wire the brain tool server (default true). */
   brainTools?: boolean;
+  /** Wire the spend ledger and the queue (milestone 3 design 8). */
+  ledger?: boolean;
+  /** The orchestrator's clock. */
+  now?: () => Date;
 }): Promise<Harness> {
   const base = tempDir("apptoria-orch-");
   const home = join(base, "home");
@@ -240,6 +247,7 @@ export async function makeHarness(options: {
       ...(options.defaultCostUsd !== undefined ? { defaultCostUsd: options.defaultCostUsd } : {}),
     });
     const notifier = new RecordingNotifier();
+    const ledger = options.ledger ? new SqliteCostLedger({ path: env.dbPath }) : undefined;
     const orchestrator = createOrchestrator({
       store,
       projects,
@@ -254,6 +262,8 @@ export async function makeHarness(options: {
       env,
       ...(options.brainTools !== false ? { brainTools: createBrainToolServer } : {}),
       ...(screenshots ? { screenshots } : {}),
+      ...(ledger ? { ledger, queue: store } : {}),
+      ...(options.now ? { now: options.now } : {}),
     });
     const project: Project = {
       tenantId: env.tenantId,
@@ -276,6 +286,7 @@ export async function makeHarness(options: {
       notifier,
       orchestrator,
       project,
+      ...(ledger ? { ledger } : {}),
       reopen: (o = {}) =>
         build(
           o.handlers ?? handlers,
@@ -286,6 +297,7 @@ export async function makeHarness(options: {
       close: async () => {
         await store.close();
         await projects.close();
+        await ledger?.close();
       },
       dispose: async () => {
         await harness.close();

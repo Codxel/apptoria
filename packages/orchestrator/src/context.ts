@@ -6,6 +6,7 @@ import type {
   BrainReader,
   BrainRoots,
   CommandRunner,
+  CostLedger,
   EngineCatalog,
   FactoryConfig,
   LeakOptions,
@@ -19,6 +20,7 @@ import type {
   ScreenshotCapturer,
   StepMeta,
   Task,
+  TaskQueue,
   TaskRef,
   TaskState,
   TaskStore,
@@ -26,7 +28,16 @@ import type {
 } from "@apptoria/core";
 import { mcpToolName, taskBranchName } from "@apptoria/core";
 import { type MachineCall, type MachineResult, runMachine } from "@apptoria/machines";
-import { checkLimits, computeCost, writeCost } from "./budget.js";
+import {
+  checkLimits,
+  computeCost,
+  dailyCapUsd,
+  dailyGate,
+  nextLocalMidnight,
+  startOfLocalDay,
+  toSpendEntry,
+  writeCost,
+} from "./budget.js";
 import { requireRunState, updateRunState, without, writeRunState } from "./run-state.js";
 import { appendEvent, type EventInput, move } from "./transitions.js";
 
@@ -56,6 +67,13 @@ export type OrchestratorDeps = {
   brainTools?: (input: { reader: BrainReader; roots: BrainRoots }) => AgentToolServer;
   /** UI screenshots for the ui and ux reviewers. Defaults to one that always skips. */
   screenshots?: ScreenshotCapturer;
+  /**
+   * The spend ledger (milestone 3 design 8): every step meta is recorded in it, and the daily
+   * cap reads today's spend from it. Without it there is no daily cap.
+   */
+  ledger?: CostLedger;
+  /** Keeps a task out of the runner's queue until a time (the daily cap defers to midnight). */
+  queue?: Pick<TaskQueue, "defer">;
 };
 
 /** The capturer used when none is given: every capture is skipped as not configured. */
@@ -135,11 +153,24 @@ export async function loadProject(ctx: Ctx): Promise<Project> {
   return project;
 }
 
-/** The task worktree, created on first use and saved in run.json. Idempotent. */
+/**
+ * The task worktree, created on first use and saved in run.json. Idempotent. A saved worktree
+ * whose folder is gone (deleted by hand, or a run folder restored from a backup) is recreated
+ * from the task branch, keeping the recorded base, and run.json is rewritten (self-heal).
+ */
 export async function ensureWorkspace(ctx: Ctx): Promise<{ project: Project; ws: Workspace }> {
   const project = await loadProject(ctx);
   const state = await requireRunState(ctx.d.runLog, ctx.ref);
-  if (state.workspace) return { project, ws: state.workspace };
+  if (state.workspace) {
+    if (ctx.d.pathExists(state.workspace.path)) return { project, ws: state.workspace };
+    const fresh = await ctx.d.host.ensureWorkspace(project, {
+      taskId: ctx.task.id,
+      branch: state.workspace.branch,
+    });
+    const ws: Workspace = { ...state.workspace, path: fresh.path };
+    await writeRunState(ctx.d.runLog, ctx.ref, { ...state, workspace: ws });
+    return { project, ws };
+  }
   const ws = await ctx.d.host.ensureWorkspace(project, {
     taskId: ctx.task.id,
     branch: taskBranchName(ctx.task.id, ctx.task.title),
@@ -170,8 +201,10 @@ export function brainTools(
 }
 
 /**
- * Budget and active-duration gate before an agent step. Blocks the task and returns false when a
- * limit is reached; otherwise returns the money left for the task.
+ * Budget, active-duration, and daily cap gate before an agent step. Blocks the task and returns
+ * false when a task limit is reached. At the daily cap the task is not blocked: it is deferred to
+ * the next local midnight with one notice, and the handler parks (design section 8). Otherwise
+ * returns the money the step may use: the task remainder, never more than what is left today.
  */
 export async function gate(
   ctx: Ctx,
@@ -183,7 +216,25 @@ export async function gate(
     await block(ctx, from, check.note);
     return { ok: false };
   }
-  return { ok: true, remainingUsd: ctx.task.budgetUsd - cost.totalUsd };
+  const taskLeft = ctx.task.budgetUsd - cost.totalUsd;
+  const cap = dailyCapUsd(ctx.d.config, ctx.d.env);
+  if (cap === undefined || !ctx.d.ledger) return { ok: true, remainingUsd: taskLeft };
+  const now = ctx.d.now();
+  const today = await ctx.d.ledger.total({
+    tenantId: ctx.task.tenantId,
+    since: startOfLocalDay(now).toISOString(),
+  });
+  const daily = dailyGate(today, cap);
+  if (daily.ok) return { ok: true, remainingUsd: Math.min(taskLeft, daily.remainingUsd) };
+  const until = nextLocalMidnight(now).toISOString();
+  await ctx.d.queue?.defer(ctx.task.tenantId, ctx.task.id, until, daily.note);
+  await event(ctx, { type: "notice", note: `${daily.note}; waits until ${until}` });
+  await ctx.d.notifier.notify({
+    taskId: ctx.task.id,
+    level: "info",
+    message: `${ctx.task.id} waits until local midnight: ${daily.note}`,
+  });
+  return { ok: false };
 }
 
 type Denial = AgentRunResult["deniedToolCalls"][number];
@@ -266,7 +317,7 @@ export async function finishStep(
   call: { step: string; machine: StepMeta["machine"] },
   result: MachineResult<unknown>,
 ): Promise<void> {
-  await writeStepMetas(ctx.d.runLog, ctx.ref, folder, result.metas);
+  await writeStepMetas(ctx.d.runLog, ctx.ref, folder, result.metas, spendHook(ctx));
   await writeCost(ctx.d.runLog, ctx.ref, ctx.task);
   const last = result.metas.at(-1);
   await event(ctx, {
@@ -279,11 +330,33 @@ export async function finishStep(
   });
 }
 
+/** Where `writeStepMetas` records spend, and how it reports a ledger failure. */
+export type SpendHook = { ledger: CostLedger; onError: (message: string) => Promise<void> };
+
+/** The spend hook of a task being driven, when a ledger is configured. */
+export function spendHook(ctx: Ctx): SpendHook | undefined {
+  const { ledger } = ctx.d;
+  if (!ledger) return undefined;
+  return {
+    ledger,
+    onError: (message) =>
+      event(ctx, { type: "notice", note: `Spend ledger not updated: ${message}` }).catch(
+        () => undefined,
+      ),
+  };
+}
+
+/**
+ * Writes the metas of one step run and then records them in the spend ledger. The meta files
+ * stay the truth: a ledger failure is reported through `spend.onError` and never fails the step
+ * (`factory cost --rebuild` recovers it).
+ */
 export async function writeStepMetas(
   runLog: RunLog,
   ref: TaskRef,
   folder: string,
   metas: StepMeta[],
+  spend?: SpendHook,
 ): Promise<void> {
   if (metas.length === 0) return;
   const existing = await runLog.list(ref, `${folder}/`);
@@ -304,6 +377,12 @@ export async function writeStepMetas(
     next += 1;
   }
   await runLog.writeJson(ref, finalPath, metas.at(-1), "internal");
+  if (!spend) return;
+  try {
+    await spend.ledger.record(metas.map(toSpendEntry));
+  } catch (error) {
+    await spend.onError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** Short text for a note: first errors, bounded length. */

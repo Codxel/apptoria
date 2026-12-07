@@ -118,6 +118,11 @@ describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
     expect((await scripted.run(request)).structuredOutput).toEqual({ title: "x" });
     expect(await scripted.hasStep(request)).toBe(false);
     expect(await scripted.hasStep({ ...request, machine: "approver" })).toBe(false);
+    // Lists are kept per task: another task in the same process starts at the top of the script.
+    const other = { ...request, taskId: "T-0002" };
+    expect(await scripted.hasStep(other)).toBe(true);
+    expect((await scripted.run(other)).structuredOutput).toEqual({ title: "x" });
+    expect(await scripted.hasStep(other)).toBe(false);
     rmSync(base, { recursive: true, force: true });
   });
 
@@ -348,7 +353,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(c.text()).toContain("What should the health check return?");
     expect(c.text()).toContain("approved automatically");
     expect(c.text()).toContain(
-      "T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint",
+      "T-0001 is risk: Approved in round 1. Ready for your review (risk classification arrives in milestone 4). Branch factory/T-0001-add-a-health-endpoint",
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(

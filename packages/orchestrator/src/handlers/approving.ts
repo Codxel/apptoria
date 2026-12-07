@@ -49,9 +49,17 @@ function allFindings(reviews: readonly Review[]): Located[] {
   return reviews.flatMap((r) => r.findings.map((f) => ({ ...f, reviewer: r.reviewer })));
 }
 
-/** The approval note at `risk` (design 8.4 approving step 6). */
+/** The approval note at `risk` (milestone 3 design 3.4). */
 export function approvedNote(round: number, branch: string): string {
-  return `Approved in round ${round}. Ready for risk classification and merge (milestone 4). Branch ${branch}`;
+  return `Approved in round ${round}. Ready for your review (risk classification arrives in milestone 4). Branch ${branch}`;
+}
+
+/**
+ * True when `round` is the last round of its approval cycle (milestone 3 design 3.4): an
+ * Operator change request starts a fresh cycle after `cycleBase`.
+ */
+export function isLastRoundOfCycle(round: number, cycleBase: number | undefined, max: number) {
+  return (round - (cycleBase ?? 0)) % Math.max(1, max) === 0;
 }
 
 async function readRuling(ctx: Ctx, round: number): Promise<ScopeRuling | undefined> {
@@ -270,11 +278,13 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
   const bundle = await readBundle(ctx, round);
   const brain = brainTools(ctx, ws);
   const policy = approverPolicy({ mcpTools: brain.mcpTools });
+  const { cycleBase } = await requireRunState(runLog, ctx.ref);
   const call = approverCall({
     task: ctx.task,
     spec,
     round,
     maxRounds: ctx.d.config.limits.maxApprovalRounds,
+    ...(cycleBase !== undefined ? { cycleBase } : {}),
     reviews,
     ruling,
     bundle: { ci: bundle?.ci ?? [] },
@@ -360,7 +370,7 @@ export async function handleApproving(ctx: Ctx): Promise<Outcome> {
   }
 
   const max = Math.max(1, ctx.d.config.limits.maxApprovalRounds);
-  if (round % max !== 0) {
+  if (!isLastRoundOfCycle(round, state.cycleBase, max)) {
     await writeRunState(runLog, ctx.ref, {
       ...without(state, "lastCiFailure"),
       fixRound: round,

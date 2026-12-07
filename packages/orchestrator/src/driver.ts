@@ -4,6 +4,7 @@ import { handleAnalyzing, handleQueued } from "./handlers/analyzing.js";
 import { handleApproving } from "./handlers/approving.js";
 import { handleAwaitingAnswers } from "./handlers/awaiting-answers.js";
 import { handleBuilding } from "./handlers/building.js";
+import { handleLearning, handleMerged } from "./handlers/closing.js";
 import { handlePlanReady, handlePlanReview } from "./handlers/plan.js";
 import { handleReviewing } from "./handlers/reviewing.js";
 import type { Handler } from "./handlers/types.js";
@@ -21,6 +22,8 @@ export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   verifying: handleVerifying,
   reviewing: handleReviewing,
   approving: handleApproving,
+  merged: handleMerged,
+  learning: handleLearning,
 };
 
 /** Another process holds the task lock. */
@@ -55,16 +58,30 @@ export async function withTaskLock<T>(
   }
 }
 
+export type DriveOptions = {
+  /**
+   * Called with the fresh record before each handler dispatch; false returns the record at once.
+   * Uses (design 5.2): yield at a step boundary, stop after a lost lease, and handle only a human
+   * wait before handing the run off.
+   */
+  shouldContinue?: (record: TaskRecord) => boolean | Promise<boolean>;
+};
+
 /**
  * The loop: read the state from the store, dispatch to its handler, repeat until a handler parks
- * (waiting on a human or blocked) or the state has no handler.
+ * (waiting on a human or blocked), the state has no handler, or `shouldContinue` says stop.
  */
-export async function drive(d: Resolved, ref: TaskRef): Promise<TaskRecord> {
+export async function drive(
+  d: Resolved,
+  ref: TaskRef,
+  options: DriveOptions = {},
+): Promise<TaskRecord> {
   return withTaskLock(d, ref, async (ctx) => {
     for (let step = 0; step < MAX_STEPS; step++) {
       const record = await requireRecord(d, ref);
       const handler = HANDLERS[record.state];
       if (!handler) return record;
+      if (options.shouldContinue && !(await options.shouldContinue(record))) return record;
       const current: Ctx = { ...ctx, task: record.task };
       let outcome: "continue" | "park";
       try {

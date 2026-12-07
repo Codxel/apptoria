@@ -22,6 +22,8 @@ describe("loadRuntimeEnv", () => {
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
       browsersDir: join(data, "browsers"),
+      runnerDir: join(data, "runner"),
+      backupsDir: join(data, "backups"),
     });
   });
 
@@ -38,6 +40,7 @@ describe("loadRuntimeEnv", () => {
         APPTORIA_TENANT_ID: "acme",
         APPTORIA_OPERATOR: "ops",
         APPTORIA_CONFIG: config,
+        APPTORIA_BACKUP_DIR: "~/backups",
       },
       homeDir,
       ROOT,
@@ -55,6 +58,9 @@ describe("loadRuntimeEnv", () => {
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
       browsersDir: join(data, "browsers"),
+      runnerDir: join(data, "runner"),
+      backupsDir: join(data, "backups"),
+      backupTargetDir: join(homeDir, "backups"),
     });
   });
 
@@ -103,6 +109,17 @@ describe("loadRuntimeEnv", () => {
     );
     expect(loadRuntimeEnv({ APPTORIA_AGENT_RUNNER: " " }, "/h", ROOT).agentRunner).toBeUndefined();
     expect(loadRuntimeEnv({}, "/h", ROOT).agentRunner).toBeUndefined();
+  });
+
+  it("reads the daily spend cap override: a number, or 0 or off for none", () => {
+    const cap = (value: string) =>
+      loadRuntimeEnv({ APPTORIA_DAILY_BUDGET_USD: value }, "/h", ROOT).dailyBudgetUsd;
+    expect(cap("12.5")).toBe(12.5);
+    expect(cap("0")).toBe(0);
+    expect(cap("OFF")).toBe(0);
+    expect(loadRuntimeEnv({}, "/h", ROOT).dailyBudgetUsd).toBeUndefined();
+    expect(() => cap("-3")).toThrow("APPTORIA_DAILY_BUDGET_USD must be a number of USD");
+    expect(() => cap("lots")).toThrow("APPTORIA_DAILY_BUDGET_USD");
   });
 
   it("ignores blank values", () => {

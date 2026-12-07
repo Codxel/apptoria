@@ -10,10 +10,18 @@ import { RUN_PATHS, RUN_STATE_PATH } from "@apptoria/orchestrator";
 import type { Composed } from "./compose.js";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
-import { parse, readUserFile, report, requireTaskId, setup, UsageError } from "./task-command.js";
+import {
+  continueAndReport,
+  FOREGROUND_OPTION,
+  parse,
+  readUserFile,
+  requireTaskId,
+  setup,
+  UsageError,
+} from "./task-command.js";
 
 const USAGE =
-  "factory answer T-NNNN --template <file.json>  or  factory answer T-NNNN --answers <file.json> [--no-run]";
+  "factory answer T-NNNN --template <file.json>  or  factory answer T-NNNN --answers <file.json> [--no-run] [--foreground]";
 
 /** The parked task and its current questionnaire. Usage error when it is not awaiting answers. */
 async function currentQuestionnaire(app: Composed, tenantId: string, id: string) {
@@ -120,6 +128,7 @@ export async function answerCommand(argv: string[], io: Io): Promise<number> {
     template: { type: "string" },
     answers: { type: "string" },
     "no-run": { type: "boolean" },
+    ...FOREGROUND_OPTION,
   });
   const id = requireTaskId(positionals, USAGE);
   const template = values.template as string | undefined;
@@ -164,7 +173,9 @@ export async function answerCommand(argv: string[], io: Io): Promise<number> {
       io.out(`${id} is ${after.state}. Continue with: ${prefix} resume ${id}`);
       return 0;
     }
-    return report(await app.orchestrator.run(env.tenantId, id), io);
+    return await continueAndReport(app, io, env.tenantId, id, {
+      foreground: Boolean(values.foreground),
+    });
   } finally {
     await app.close();
   }

@@ -1,13 +1,26 @@
-import { existsSync, realpathSync } from "node:fs";
-import { mkdir, realpath } from "node:fs/promises";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Project, ProjectHost, Workspace } from "@apptoria/core";
-import { git, gitOut } from "./git.js";
+import { ensureNoHooksDir, type GitOptions, type GitResult, git, gitOut } from "./git.js";
+
+/** Per-worktree lock files a killed `git add` or `git commit` leaves behind. */
+const STALE_LOCKS = ["index.lock", "HEAD.lock"] as const;
 
 export type LocalGitProjectHostOptions = {
   /** `<APPTORIA_HOME>/worktrees`, outside every product repo. */
   worktreesDir: string;
+  /**
+   * The empty folder used as `core.hooksPath` for every git command this host runs (design
+   * section 12). Default `<APPTORIA_HOME>/tmp/no-hooks`, next to `worktreesDir`.
+   */
+  noHooksDir?: string;
 };
+
+/** The folder name of the temporary worktree a merge uses when the default branch is free. */
+const MERGE_WORKTREE = "_merge";
+
+type MergeResult = Awaited<ReturnType<ProjectHost["merge"]>>;
 
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
@@ -124,6 +137,13 @@ function parseStatusZ(text: string): string[] {
   return files;
 }
 
+function splitLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+}
+
 function splitZ(text: string): string[] {
   return text.split("\0").filter((s) => s.length > 0);
 }
@@ -135,9 +155,30 @@ function splitZ(text: string): string[] {
  */
 export class LocalGitProjectHost implements ProjectHost {
   private readonly worktreesDir: string;
+  readonly noHooksDir: string;
 
   constructor(options: LocalGitProjectHostOptions) {
     this.worktreesDir = resolve(options.worktreesDir);
+    this.noHooksDir = resolve(
+      options.noHooksDir ?? join(dirname(this.worktreesDir), "tmp", "no-hooks"),
+    );
+  }
+
+  /**
+   * The no-hooks folder, created if missing and emptied if anything was put in it, so a hook
+   * placed there (the folder sits under the agents' temp folder) never runs either.
+   */
+  private hooksOff(): string {
+    return ensureNoHooksDir(this.noHooksDir);
+  }
+
+  /** Every git command of this host runs with the product's hooks off (design section 12). */
+  private git(args: readonly string[], options: GitOptions): Promise<GitResult> {
+    return git(args, { ...options, noHooksDir: this.hooksOff() });
+  }
+
+  private gitOut(args: readonly string[], options: GitOptions): Promise<string> {
+    return gitOut(args, { ...options, noHooksDir: this.hooksOff() });
   }
 
   workspacePath(project: Project, taskId: string): string {
@@ -148,12 +189,12 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   private async defaultBranch(cwd: string): Promise<string> {
-    const main = await git(["show-ref", "--verify", "--quiet", "refs/heads/main"], {
+    const main = await this.git(["show-ref", "--verify", "--quiet", "refs/heads/main"], {
       cwd,
       allowFailure: true,
     });
     if (main.exitCode === 0) return "main";
-    const list = parseWorktreeList(await gitOut(["worktree", "list", "--porcelain"], { cwd }));
+    const list = parseWorktreeList(await this.gitOut(["worktree", "list", "--porcelain"], { cwd }));
     const branch = list[0]?.branch;
     if (!branch) throw new Error(`Cannot determine the default branch of ${cwd}`);
     return branch;
@@ -164,19 +205,22 @@ export class LocalGitProjectHost implements ProjectHost {
     const fail = (detail: string) =>
       new Error(`${cwd} is not a git repository with at least one commit (${detail})`);
     if (!existsSync(cwd)) throw fail("folder not found");
-    const inside = await git(["rev-parse", "--is-inside-work-tree"], { cwd, allowFailure: true });
+    const inside = await this.git(["rev-parse", "--is-inside-work-tree"], {
+      cwd,
+      allowFailure: true,
+    });
     if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") throw fail("not a work tree");
     // A folder inside another repo (for example under the factory's own clone, where the data
     // folder lives) would otherwise resolve to that outer repo. Only a repo's root counts.
-    const top = await gitOut(["rev-parse", "--show-toplevel"], { cwd });
+    const top = await this.gitOut(["rev-parse", "--show-toplevel"], { cwd });
     if (!samePath(top.trim(), cwd)) throw fail(`it is inside the repository at ${top.trim()}`);
-    const head = await git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
+    const head = await this.git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
       cwd,
       allowFailure: true,
     });
     if (head.exitCode !== 0) throw fail("no commits");
     const defaultBranch = await this.defaultBranch(cwd);
-    const headSha = await gitOut(
+    const headSha = await this.gitOut(
       ["rev-parse", "--verify", `refs/heads/${defaultBranch}^{commit}`],
       {
         cwd,
@@ -186,7 +230,7 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   private async findWorktree(cwd: string, path: string): Promise<WorktreeEntry | undefined> {
-    const list = parseWorktreeList(await gitOut(["worktree", "list", "--porcelain"], { cwd }));
+    const list = parseWorktreeList(await this.gitOut(["worktree", "list", "--porcelain"], { cwd }));
     const target = await canonical(path);
     for (const entry of list) {
       if ((await canonical(entry.path)) === target) return entry;
@@ -202,7 +246,7 @@ export class LocalGitProjectHost implements ProjectHost {
     const { defaultBranch } = await this.inspect(project);
     const branch = input.branch;
     checkRef(branch);
-    await gitOut(["check-ref-format", "--branch", branch], { cwd });
+    await this.gitOut(["check-ref-format", "--branch", branch], { cwd });
     if (branch === defaultBranch) {
       throw new Error(`The task branch cannot be the default branch (${defaultBranch})`);
     }
@@ -220,15 +264,27 @@ export class LocalGitProjectHost implements ProjectHost {
         );
       }
     } else {
-      await git(["worktree", "prune"], { cwd });
+      await this.git(["worktree", "prune"], { cwd });
       await mkdir(dirname(path), { recursive: true });
       if (branchExists) {
-        await git(["worktree", "add", path, branch], { cwd });
+        const list = parseWorktreeList(
+          await this.gitOut(["worktree", "list", "--porcelain"], { cwd }),
+        );
+        const holder = list.find((e) => e.branch === branch);
+        if (holder) {
+          throw new Error(
+            `The task branch ${branch} is already checked out in another worktree at ${holder.path}, ` +
+              "probably by another factory data folder that reused this task id. " +
+              `Remove it (git -C "${cwd}" worktree remove "${holder.path}") and delete the branch, ` +
+              "or use a product without factory branches.",
+          );
+        }
+        await this.git(["worktree", "add", path, branch], { cwd });
       } else {
-        await git(["worktree", "add", "-b", branch, path, defaultBranch], { cwd });
+        await this.git(["worktree", "add", "-b", branch, path, defaultBranch], { cwd });
       }
     }
-    const baseSha = await gitOut(
+    const baseSha = await this.gitOut(
       ["merge-base", `refs/heads/${defaultBranch}`, `refs/heads/${branch}`],
       {
         cwd,
@@ -238,8 +294,8 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   async head(ws: Workspace): Promise<{ sha: string; clean: boolean; dirtyFiles: string[] }> {
-    const sha = await gitOut(["rev-parse", "HEAD"], { cwd: ws.path });
-    const status = await git(
+    const sha = await this.gitOut(["rev-parse", "HEAD"], { cwd: ws.path });
+    const status = await this.git(
       ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
       { cwd: ws.path },
     );
@@ -247,9 +303,24 @@ export class LocalGitProjectHost implements ProjectHost {
     return { sha, clean: dirtyFiles.length === 0, dirtyFiles };
   }
 
+  async releaseStaleLocks(ws: Workspace): Promise<string[]> {
+    const gitDir = resolve(
+      ws.path,
+      await this.gitOut(["rev-parse", "--git-dir"], { cwd: ws.path }),
+    );
+    const removed: string[] = [];
+    for (const name of STALE_LOCKS) {
+      const file = join(gitDir, name);
+      if (!existsSync(file)) continue;
+      await rm(file, { force: true });
+      removed.push(name);
+    }
+    return removed;
+  }
+
   async commitsSince(ws: Workspace, sinceSha: string): Promise<{ sha: string; subject: string }[]> {
     checkRef(sinceSha);
-    const out = await git(["log", "--reverse", "--format=%H%x1f%s%x1e", `${sinceSha}..HEAD`], {
+    const out = await this.git(["log", "--reverse", "--format=%H%x1f%s%x1e", `${sinceSha}..HEAD`], {
       cwd: ws.path,
     });
     return out.stdout
@@ -264,7 +335,7 @@ export class LocalGitProjectHost implements ProjectHost {
 
   async changedFiles(ws: Workspace, fromSha: string): Promise<string[]> {
     checkRef(fromSha);
-    const out = await git(
+    const out = await this.git(
       ["-c", "core.quotePath=false", "diff", "--name-only", "-z", fromSha, "HEAD", "--"],
       { cwd: ws.path },
     );
@@ -280,9 +351,9 @@ export class LocalGitProjectHost implements ProjectHost {
     const base = ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-M"];
     const range = [fromSha, "HEAD", "--"];
     const [patch, numstat, nameStatus] = await Promise.all([
-      git([...base, ...range], { cwd: ws.path }),
-      git([...base, "--numstat", "-z", ...range], { cwd: ws.path }),
-      git([...base, "--name-status", "-z", ...range], { cwd: ws.path }),
+      this.git([...base, ...range], { cwd: ws.path }),
+      this.git([...base, "--numstat", "-z", ...range], { cwd: ws.path }),
+      this.git([...base, "--name-status", "-z", ...range], { cwd: ws.path }),
     ]);
     const counts = parseNumstatZ(numstat.stdout);
     const files = parseNameStatusZ(nameStatus.stdout).map((f) => {
@@ -305,17 +376,23 @@ export class LocalGitProjectHost implements ProjectHost {
       throw new Error(`Path must be relative to the repository root: ${JSON.stringify(path)}`);
     }
     const spec = `${ref}:${rel}`;
-    const type = await git(["cat-file", "-t", spec], { cwd: project.location, allowFailure: true });
+    const type = await this.git(["cat-file", "-t", spec], {
+      cwd: project.location,
+      allowFailure: true,
+    });
     if (type.exitCode !== 0 || type.stdout.trim() !== "blob") return undefined;
-    return (await git(["cat-file", "blob", spec], { cwd: project.location })).stdout;
+    return (await this.git(["cat-file", "blob", spec], { cwd: project.location })).stdout;
   }
 
   async branchSha(project: Project, branch: string): Promise<string | undefined> {
     checkRef(branch);
-    const out = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], {
-      cwd: project.location,
-      allowFailure: true,
-    });
+    const out = await this.git(
+      ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`],
+      {
+        cwd: project.location,
+        allowFailure: true,
+      },
+    );
     const sha = out.stdout.trim();
     return out.exitCode === 0 && sha ? sha : undefined;
   }
@@ -323,26 +400,235 @@ export class LocalGitProjectHost implements ProjectHost {
   async removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean },
+    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
   ): Promise<void> {
     const cwd = project.location;
     const entry = existsSync(ws.path) ? await this.findWorktree(cwd, ws.path) : undefined;
     if (entry) {
-      await git(["worktree", "remove", "--force", entry.path], { cwd });
+      await this.git(["worktree", "remove", "--force", entry.path], { cwd });
     }
-    await git(["worktree", "prune"], { cwd });
-    if (!options.deleteBranchIfEmpty) return;
+    await this.git(["worktree", "prune"], { cwd });
+    if (!options.deleteBranchIfEmpty && !options.deleteBranchIfMerged) return;
     const defaultBranch = await this.defaultBranch(cwd);
     if (ws.branch === defaultBranch) return;
     const tip = await this.branchSha(project, ws.branch);
     if (!tip) return;
+    if (options.deleteBranchIfMerged) {
+      // `git branch -d` checks against the main tree's HEAD, which may not be the default
+      // branch; the same rule is checked against the default branch itself.
+      const merged = await this.git(
+        ["merge-base", "--is-ancestor", tip, `refs/heads/${defaultBranch}`],
+        { cwd, allowFailure: true },
+      );
+      if (merged.exitCode === 0) {
+        await this.git(["branch", "-D", ws.branch], { cwd });
+        return;
+      }
+    }
+    if (!options.deleteBranchIfEmpty) return;
     checkRef(ws.baseSha);
-    const count = await gitOut(["rev-list", "--count", `${ws.baseSha}..refs/heads/${ws.branch}`], {
+    const count = await this.gitOut(
+      ["rev-list", "--count", `${ws.baseSha}..refs/heads/${ws.branch}`],
+      {
+        cwd,
+      },
+    );
+    if (count === "0") {
+      await this.git(["branch", "-D", ws.branch], { cwd });
+    }
+  }
+
+  /**
+   * Merges the reviewed head into the default branch with a merge commit (design 4.4 and
+   * section 7, step 3), with the product's hooks off. Where the default branch is checked out,
+   * the merge runs in that tree, which must have no modified tracked files; where it is not, a
+   * temporary worktree `_merge` next to the task worktrees is used and removed. A conflict is
+   * aborted and leaves every tree as it was. A rerun after the merge returns `already_merged`.
+   */
+  async merge(
+    project: Project,
+    input: { branch: string; expectedHeadSha: string; message: string },
+  ): Promise<MergeResult> {
+    const cwd = project.location;
+    checkRef(input.branch);
+    checkRef(input.expectedHeadSha);
+    const head = input.expectedHeadSha;
+    const defaultBranch = await this.defaultBranch(cwd);
+    if (input.branch === defaultBranch) {
+      throw new Error(`The task branch cannot be the default branch (${defaultBranch})`);
+    }
+    const tip = await this.branchSha(project, input.branch);
+    if (tip !== undefined && tip !== head) {
+      return {
+        status: "refused",
+        reason: "branch_moved",
+        detail: `${input.branch} is at ${tip}, not the reviewed ${head}`,
+      };
+    }
+    const known = await this.git(["cat-file", "-e", `${head}^{commit}`], {
+      cwd,
+      allowFailure: true,
+    });
+    if (known.exitCode !== 0) {
+      return {
+        status: "refused",
+        reason: "branch_moved",
+        detail: `${input.branch} is gone and ${head} is not in the repository`,
+      };
+    }
+    const contained = await this.git(
+      ["merge-base", "--is-ancestor", head, `refs/heads/${defaultBranch}`],
+      { cwd, allowFailure: true },
+    );
+    if (contained.exitCode === 0) {
+      return {
+        status: "already_merged",
+        mergeSha: await this.mergeCommitOf(cwd, head, defaultBranch),
+      };
+    }
+    if (tip === undefined) {
+      return {
+        status: "refused",
+        reason: "branch_moved",
+        detail: `${input.branch} no longer exists and ${defaultBranch} does not contain ${head}`,
+      };
+    }
+
+    const list = parseWorktreeList(await this.gitOut(["worktree", "list", "--porcelain"], { cwd }));
+    const checkedOut = list.find((entry) => !entry.bare && entry.branch === defaultBranch);
+    if (checkedOut) {
+      const status = await this.git(
+        ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--untracked-files=no"],
+        { cwd: checkedOut.path },
+      );
+      const modified = parseStatusZ(status.stdout);
+      if (modified.length > 0) {
+        return {
+          status: "refused",
+          reason: "dirty",
+          detail: `${checkedOut.path} has modified tracked files: ${modified.join(", ")}`,
+        };
+      }
+      return this.mergeIn(checkedOut.path, head, input.message);
+    }
+
+    const path = this.workspacePath(project, MERGE_WORKTREE);
+    await this.dropMergeWorktree(cwd, path);
+    await mkdir(dirname(path), { recursive: true });
+    await this.git(["worktree", "add", path, defaultBranch], { cwd });
+    try {
+      return await this.mergeIn(path, head, input.message);
+    } finally {
+      await this.dropMergeWorktree(cwd, path);
+    }
+  }
+
+  /**
+   * `git bundle create <file> --all` in the product repo, then `git bundle verify` (design 9,
+   * step 3), with the product's hooks off. Every branch and tag is included, the task branches
+   * too. A repository with no commits gives `refs: 0` and no file.
+   */
+  async bundle(project: Project, file: string): ReturnType<ProjectHost["bundle"]> {
+    const cwd = project.location;
+    const refs = splitLines(
+      await this.gitOut(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags"], {
+        cwd,
+      }),
+    );
+    const status = await this.git(
+      ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+      { cwd, allowFailure: true },
+    );
+    const dirty = status.exitCode === 0 && status.stdout.length > 0;
+    if (refs.length === 0) return { refs: 0, headSha: "", dirty };
+    const defaultBranch = await this.defaultBranch(cwd);
+    const headSha = await this.gitOut(["rev-parse", "--verify", `refs/heads/${defaultBranch}`], {
       cwd,
     });
-    if (count === "0") {
-      await git(["branch", "-D", ws.branch], { cwd });
+    const target = resolve(file);
+    await mkdir(dirname(target), { recursive: true });
+    await this.git(["bundle", "create", target, "--all"], { cwd });
+    await this.git(["bundle", "verify", target], { cwd });
+    return { refs: refs.length, defaultBranch, headSha, dirty };
+  }
+
+  /**
+   * Recreates a product repository from a bundle in `dir`, which must be missing or empty
+   * (design 9, restore step 1): `git init`, fetch every ref of the bundle, and check out the
+   * default branch. Hooks are off; the new repository has none anyway.
+   */
+  async restoreBundle(file: string, dir: string, defaultBranch: string): Promise<void> {
+    checkRef(defaultBranch);
+    if (existsSync(dir) && readdirSync(dir).length > 0) {
+      throw new Error(`${dir} is not empty`);
     }
+    await mkdir(dir, { recursive: true });
+    await this.git(["init", "--quiet", "-b", defaultBranch], { cwd: dir });
+    await this.git(["fetch", "--quiet", "--update-head-ok", resolve(file), "+refs/*:refs/*"], {
+      cwd: dir,
+    });
+    await this.git(["reset", "--quiet", "--hard", `refs/heads/${defaultBranch}`], { cwd: dir });
+  }
+
+  /** `git merge --no-ff` in one tree; a conflict or a refusal leaves the tree as it was. */
+  private async mergeIn(cwd: string, head: string, message: string): Promise<MergeResult> {
+    const merged = await this.git(["merge", "--no-ff", "--no-edit", "-m", message, head], {
+      cwd,
+      allowFailure: true,
+    });
+    if (merged.exitCode === 0) {
+      return { status: "merged", mergeSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }) };
+    }
+    const unmerged = await this.git(
+      ["-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U", "-z"],
+      { cwd, allowFailure: true },
+    );
+    const conflicts = splitZ(unmerged.stdout).sort();
+    const inProgress = await this.git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], {
+      cwd,
+      allowFailure: true,
+    });
+    if (inProgress.exitCode === 0) await this.git(["merge", "--abort"], { cwd });
+    if (conflicts.length > 0) {
+      return {
+        status: "refused",
+        reason: "conflict",
+        detail: `merge conflict in ${conflicts.join(", ")}`,
+      };
+    }
+    const why = `${merged.stderr}\n${merged.stdout}`.trim();
+    if (/would be overwritten|local changes/i.test(why)) {
+      return { status: "refused", reason: "dirty", detail: why };
+    }
+    return { status: "refused", reason: "conflict", detail: why || "git merge failed" };
+  }
+
+  /** The merge commit that brought `head` into the default branch, else the branch tip. */
+  private async mergeCommitOf(cwd: string, head: string, defaultBranch: string): Promise<string> {
+    const out = await this.gitOut(
+      [
+        "rev-list",
+        "--reverse",
+        "--ancestry-path",
+        "--merges",
+        "--parents",
+        `${head}..refs/heads/${defaultBranch}`,
+      ],
+      { cwd },
+    );
+    for (const line of out.split("\n")) {
+      const [sha, ...parents] = line.trim().split(" ");
+      if (sha && parents.includes(head)) return sha;
+    }
+    return this.gitOut(["rev-parse", `refs/heads/${defaultBranch}`], { cwd });
+  }
+
+  /** Removes the temporary merge worktree, also one left by a crash. */
+  private async dropMergeWorktree(cwd: string, path: string): Promise<void> {
+    const entry = existsSync(path) ? await this.findWorktree(cwd, path) : undefined;
+    if (entry) await this.git(["worktree", "remove", "--force", entry.path], { cwd });
+    if (existsSync(path)) await rm(path, { recursive: true, force: true });
+    await this.git(["worktree", "prune"], { cwd });
   }
 }
 

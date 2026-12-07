@@ -24,6 +24,12 @@ export function nextStepHints(record: TaskRecord, prefix: string): string[] {
         `Run: ${prefix} resume ${id}  (review in the terminal)`,
         `Or: ${prefix} plan ${id} --show, then ${prefix} plan ${id} --approve or --refine "<comments>"`,
       ];
+    case "risk":
+    case "human_review":
+      return [
+        `Run: ${prefix} review ${id}  (the change, its reviews, and the verdicts)`,
+        `Then: ${prefix} approve ${id} to merge it into the default branch, or ${prefix} reject ${id} --comments "<what to change>"`,
+      ];
     case "blocked":
       return [
         `Run: ${prefix} resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>  (or ${prefix} cancel ${id})`,

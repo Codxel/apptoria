@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAUDE_ENGINE,
@@ -14,7 +15,9 @@ import {
   NoScreenshotCapturer,
   PlaywrightScreenshotCapturer,
   type ScriptedSteps,
+  SqliteCostLedger,
   SqliteProjectRegistry,
+  SqliteRunnerRegistry,
   SqliteTaskStore,
   TerminalNotifier,
   TerminalRequesterChannel,
@@ -27,6 +30,7 @@ import type {
   EngineCatalog,
   EngineDescriptor,
   FactoryConfig,
+  Notifier,
   RunLog,
   RuntimeEnv,
   ScreenshotCapturer,
@@ -47,14 +51,20 @@ export type Composed = {
   projects: SqliteProjectRegistry;
   host: LocalGitProjectHost;
   runLog: FsRunLog;
+  /** The runner registry, to find a live runner to hand a run to (design 6.2). */
+  runners: SqliteRunnerRegistry;
+  /** The spend ledger (design section 8). */
+  ledger: SqliteCostLedger;
   env: RuntimeEnv;
+  config: FactoryConfig;
   close(): Promise<void>;
 };
 
 /**
  * Fake runner over a JSON script that survives `factory resume`: each script list starts after
  * the entries earlier processes already used for this task, counted from the task's step metas
- * (every agent call leaves exactly one).
+ * (every agent call leaves exactly one). Lists are kept per task, so one process can run several
+ * fake tasks, each from the start of the script.
  */
 export class ResumableScriptRunner implements AgentEngine, EngineCatalog, ScriptedSteps {
   readonly descriptor = FAKE_ENGINE;
@@ -95,7 +105,8 @@ export class ResumableScriptRunner implements AgentEngine, EngineCatalog, Script
 
   private async list(request: AgentRunRequest) {
     const key = scriptKey(request);
-    let list = this.lists.get(key);
+    const taskKey = `${request.tenantId}/${request.taskId}/${key}`;
+    let list = this.lists.get(taskKey);
     if (!list) {
       const steps = this.script[key];
       if (!Array.isArray(steps)) return undefined;
@@ -108,7 +119,7 @@ export class ResumableScriptRunner implements AgentEngine, EngineCatalog, Script
       ).length;
       const left = steps.slice(used);
       list = { runner: FakeAgentRunner.fromScript({ [key]: left }), left: left.length };
-      this.lists.set(key, list);
+      this.lists.set(taskKey, list);
     }
     return list;
   }
@@ -209,7 +220,7 @@ export function compose(
   envIn: RuntimeEnv,
   config: FactoryConfig,
   io: Io,
-  options: { interactive: boolean },
+  options: { interactive: boolean; notifier?: Notifier },
 ): Composed {
   const env: RuntimeEnv = {
     ...envIn,
@@ -220,7 +231,12 @@ export function compose(
   const output = io.stdout ?? lineWriter(io.out);
   const store = new SqliteTaskStore({ path: env.dbPath });
   const projects = new SqliteProjectRegistry({ path: env.dbPath });
-  const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
+  const runners = new SqliteRunnerRegistry({ path: env.dbPath });
+  const ledger = new SqliteCostLedger({ path: env.dbPath });
+  const host = new LocalGitProjectHost({
+    worktreesDir: env.worktreesDir,
+    noHooksDir: join(env.tempDir, "no-hooks"),
+  });
   const orchestrator = createOrchestrator({
     store,
     projects,
@@ -234,11 +250,13 @@ export function compose(
       output,
       interactive: options.interactive,
     }),
-    notifier: new TerminalNotifier({ output }),
+    notifier: options.notifier ?? new TerminalNotifier({ output }),
     config,
     env,
     brainTools: createBrainToolServer,
     screenshots: createScreenshotCapturer(env),
+    ledger,
+    queue: store,
   });
   return {
     orchestrator,
@@ -246,10 +264,15 @@ export function compose(
     projects,
     host,
     runLog,
+    runners,
+    ledger,
     env,
+    config,
     close: async () => {
       await store.close();
       await projects.close();
+      await runners.close();
+      await ledger.close();
     },
   };
 }

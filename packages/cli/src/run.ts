@@ -1,5 +1,10 @@
 import { parseArgs } from "node:util";
-import { FsRunLog, SqliteTaskStore } from "@apptoria/adapters";
+import {
+  FsRunLog,
+  SqliteCostLedger,
+  SqliteRunnerRegistry,
+  SqliteTaskStore,
+} from "@apptoria/adapters";
 import {
   CostSummarySchema,
   checkEngineAssignments,
@@ -11,21 +16,36 @@ import {
   RunEventSchema,
   type RunLog,
   RunStateSchema,
+  type RuntimeEnv,
   type TaskRecord,
   type TaskRef,
   type Verdict,
   VerdictSchema,
 } from "@apptoria/core";
-import { RUN_PATHS, readMetas } from "@apptoria/orchestrator";
+import { dailyCapUsd, RUN_PATHS, readMetas } from "@apptoria/orchestrator";
 import { answerCommand } from "./answer-command.js";
+import { backupCommand, lastBackupLine } from "./backup-command.js";
 import { describeEngines } from "./compose.js";
+import { costCommand, spentToday, todayLine } from "./cost-command.js";
+import { approveCommand, rejectCommand } from "./decision-command.js";
 import { doctorCommand } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { planCommand } from "./plan-command.js";
-import { mergeDenied, renderStatus, renderTaskDetail, type StatusDetails } from "./status.js";
+import { projectsCommand, publishCommand } from "./publish-command.js";
+import { reviewCommand } from "./review-command.js";
+import { runnerCommand } from "./runner-command.js";
+import { buildId, isRunnerDead, VERSION } from "./runner-process.js";
+import {
+  mergeDenied,
+  type RunnerBoard,
+  renderRunnerLine,
+  renderStatus,
+  renderTaskDetail,
+  type StatusDetails,
+} from "./status.js";
 import {
   cancelCommand,
   parse,
@@ -34,11 +54,10 @@ import {
   taskCommand,
   UsageError,
 } from "./task-command.js";
+import { workerCommand } from "./worker-command.js";
 
 export { apiKeyLine, apiKeyLines, providersInUse } from "./engine-report.js";
 export type { Io } from "./io.js";
-
-const VERSION = "0.1.0";
 
 const HELP = `Usage: corepack pnpm factory <command> [options]
 (from the factory folder; pnpm factory with pnpm on the path, or factory when linked)
@@ -50,28 +69,92 @@ Commands:
       --project <id>                            Project id (default: the repo folder name)
       --budget <usd>                            Spend cap for the task (default from the config)
       --no-input                                Never prompt: park at questions or plan review
+      --queue                                   Hand it to the runner, even when it is not running
+      --foreground                              Run it in this terminal, even when a runner runs
+      --priority low|normal|urgent              Order in the runner's queue (default normal)
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
       --instructions-file <path>                The same, read from a text file
       --force                                   Retry after the same non-retryable failure twice
       --no-input                                Never prompt
+      --foreground                              Run it here, even when a runner runs
+      --add-budget <usd>                        Raise the task budget first (a budget block)
   answer T-NNNN                 Answer the questions of a parked task without prompting
       --template <file.json>                    Write an answers file with the suggestions selected
       --answers <file.json>                     Submit the edited file, then continue the run
       --no-run                                  Only record the answers
+      --foreground                              Continue here, even when a runner runs
   plan T-NNNN                   Review the plan of a parked task without prompting
       --show                                    Print the plan and why it needs approval
       --approve                                 Approve it, then continue the run
       --refine "<comments>"                     Send it back to analysis with comments
       --refine-file <path>                      The same, comments read from a text file
-  cancel T-NNNN                 Cancel a task; its worktree goes away, a branch with commits stays
-  status [T-NNNN]               Show every task and its state, or the details of one task
+      --foreground                              Continue here, even when a runner runs
+  review T-NNNN                 Show an approved change waiting at risk: goal, branch, changed
+                                files, review rounds, verdicts, spend, and the decision commands
+      --diff                                    Also print the full patch
+      --json                                    Machine-readable output
+  approve T-NNNN                Merge the reviewed change into the product's local default branch
+                                (a merge commit; nothing is pushed), then finish the task
+      --comments "<text>"                       A note recorded with your decision (optional)
+      --comments-file <path>                    The same, read from a text file
+  reject T-NNNN                 Send the reviewed change back to the builder; one change per
+                                paragraph of your comments, then a fresh review
+      --comments "<text>"                       What to change (this or --comments-file is required)
+      --comments-file <path>                    The same, read from a text file
+      --foreground                              Continue here, even when a runner runs
+  cancel T-NNNN                 Cancel a task (a running one is stopped first); its worktree goes
+                                away, a branch with commits stays
+  status [T-NNNN]               Show the runner, every task and its state, and what waits for
+                                you; or the details of one task
+  cost [T-NNNN]                 Show spend: today, 7 days, month, all time, top tasks; or one task
+      --by task|project|machine|provider|model|day|month   Group the spend
+      --period today|week|month|all             Time range for --by (default all)
+      --since <date>, --until <date>            Time range by dates (YYYY-MM-DD, both inclusive)
+      --project <id>                            Only one project
+      --json                                    Machine-readable output
+      --rebuild                                 Rescan the run folders into the spend ledger
+  backup                        Back up the database, the run folders, and every product repo
+                                (git bundles) into <home>/backups; copied to APPTORIA_BACKUP_DIR
+      --to <dir>                                Copy it to this folder instead (it must exist)
+      --no-mirror                               Keep it local only
+      --list                                    List the local backups
+      --verify <id>                             Check a backup's files against their hashes
+  backup restore <id|path>      Restore a backup into a new folder (never in place)
+      --into <empty folder>                     Where to restore (required)
+      --keep-locations                          Keep the products' original paths
+  projects                      List the products: location, remote, last publication (--json)
+  publish <project>             Push the product's default branch to its git remote, after a check
+                                and a confirmation; never forced, never factory data
+      --remote <name>                           The remote (default origin)
+      --url <url>                               Add the remote first (an empty repository you made)
+      --branch <name>                           Also push this branch (repeatable)
+      --tags                                    Also push the tags
+      --dry-run                                 Show what would be pushed; push nothing
+      --yes                                     Do not ask (required without a terminal)
+  runner start                  Start the background runner (it keeps running when the terminal closes)
+      --foreground                              Run the runner in this terminal instead
+      --once                                    Exit when nothing is left to run
+      --slots <n>                               Tasks at once (default limits.maxConcurrentTasks)
+  runner stop                   Stop the runner after the current steps
+      --now                                     Stop at once; the steps in flight run again later
+      --wait <seconds>                          How long to wait for it (default 600)
+  runner status                 Show the runner, its running tasks, and the queue (--json)
+  runner logs                   Show the runner log (--task T-NNNN, --notices, --lines <n>, --follow)
+  runner restart                Stop, then start the runner (after updating the factory)
+  runner autostart --print      Print how to start the runner at logon; installs nothing
   config                        Show the provider and model per machine, budgets, and limits
   doctor                        Check keys, engines, git, and screenshots without calling a model
   help                          Show this help
 
-Exit codes for task, resume, answer, and plan: 0 parked or ready for review, 2 blocked,
-3 cancelled. doctor: 0 ready for a real run, 1 not ready. Other commands: 0 success.
+When a runner is running, task, resume, answer, plan, approve, and reject hand the run to it
+and return at once; --foreground keeps it in this terminal. A human wait is always handled here.
+
+Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
+ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
+the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
+or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+running. runner stop: 1 still running after the wait. Other commands: 0 success.
 Any command: 1 usage or internal error.
 
 Environment:
@@ -88,11 +171,15 @@ Environment:
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
   APPTORIA_FAKE_FALLTHROUGH  1: scripted steps first, the real engine after (see
                          examples/planted-flaw)
+  APPTORIA_DAILY_BUDGET_USD  Factory spend cap per local day, over limits.dailyBudgetUsd
+                         (0 or off: no cap)
+  APPTORIA_BACKUP_DIR    Off-machine folder every backup is copied to (it must exist)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
 
 One key variable per provider in use (environment or .env in this folder):
-  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)`;
+  ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)
+  GITHUB_TOKEN           Optional, for factory publish to an https://github.com/ remote only`;
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });
@@ -112,6 +199,21 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
     });
   }
   return details;
+}
+
+/** The live runner and the live leases, for the board of `factory status` (design 6.3). */
+async function runnerBoard(env: RuntimeEnv, store: SqliteTaskStore): Promise<RunnerBoard> {
+  const registry = new SqliteRunnerRegistry({ path: env.dbPath });
+  try {
+    const runner = await registry.live(env.tenantId, isRunnerDead);
+    return {
+      ...(runner ? { runner } : {}),
+      leases: await store.liveLeases(env.tenantId),
+      now: new Date(),
+    };
+  } finally {
+    await registry.close();
+  }
 }
 
 /** Review round extras for the detail view: reviews of the round, the latest verdict, backlog lines. */
@@ -175,6 +277,8 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...(cost.success ? { cost: cost.data } : {}),
           denied: mergeDenied(metas, events),
           ...review,
+          leases: await store.leaseHistory(env.tenantId, id, 3),
+          abandonCount: await store.abandonCount(env.tenantId, id),
         },
         nextStepHints(record, commandPrefix(io.env)),
       ),
@@ -205,14 +309,34 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const store = new SqliteTaskStore({ path: env.dbPath });
       try {
         const records = await store.list(env.tenantId);
+        const prefix = commandPrefix(io.env);
+        const board = await runnerBoard(env, store);
         io.out(`Factory data: ${env.home}  (tenant ${env.tenantId})`);
+        io.out(renderRunnerLine(board, prefix));
+        if (board.runner && board.runner.build !== buildId(io.factoryRoot)) {
+          io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);
+        }
         const catalog = describeEngines(env, io);
         const report = await engineReport(env, catalog);
+        const ledger = new SqliteCostLedger({ path: env.dbPath });
+        try {
+          const cap = report.config ? dailyCapUsd(report.config, env) : undefined;
+          io.out(todayLine(await spentToday(ledger, env.tenantId), cap));
+        } finally {
+          await ledger.close();
+        }
+        io.out(await lastBackupLine(env, prefix, new Date()));
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
         io.out(
-          renderStatus(records, await statusDetails(env.runsDir, records), commandPrefix(io.env)),
+          renderStatus(
+            records,
+            await statusDetails(env.runsDir, records),
+            prefix,
+            board,
+            (record) => nextStepHints(record, prefix),
+          ),
         );
       } finally {
         await store.close();
@@ -223,8 +347,26 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return answerCommand(rest, io);
     case "plan":
       return planCommand(rest, io);
+    case "review":
+      return reviewCommand(rest, io);
+    case "approve":
+      return approveCommand(rest, io);
+    case "reject":
+      return rejectCommand(rest, io);
     case "doctor":
       return doctorCommand(rest, io);
+    case "cost":
+      return costCommand(rest, io);
+    case "runner":
+      return runnerCommand(rest, io);
+    case "backup":
+      return backupCommand(rest, io);
+    case "publish":
+      return publishCommand(rest, io);
+    case "projects":
+      return projectsCommand(rest, io);
+    case "worker":
+      return workerCommand(rest, io);
     case "config": {
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const config = await loadFactoryConfig(env.configPath);

@@ -23,7 +23,7 @@ describe("SqliteProjectRegistry", () => {
 
   it("migrates a fresh database to version 2", async () => {
     const registry = new SqliteProjectRegistry({ path: ":memory:", now });
-    expect(registry.schemaVersion).toBe(2);
+    expect(registry.schemaVersion).toBe(3);
     await registry.close();
   });
 
@@ -36,7 +36,7 @@ describe("SqliteProjectRegistry", () => {
     raw.close();
 
     const registry = new SqliteProjectRegistry({ path, now });
-    expect(registry.schemaVersion).toBe(2);
+    expect(registry.schemaVersion).toBe(3);
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });
     await registry.close();
 
@@ -72,6 +72,40 @@ describe("SqliteProjectRegistry", () => {
     await registry.close();
   });
 
+  it("lists the products of one tenant by id", async () => {
+    const registry = new SqliteProjectRegistry({ path: ":memory:", now });
+    await registry.upsert({ tenantId: "local", projectId: "zeta", location: "/repos/zeta" });
+    await registry.upsert({ tenantId: "local", projectId: "alpha", location: "/repos/alpha" });
+    await registry.upsert({ tenantId: "acme", projectId: "other", location: "/repos/other" });
+    expect((await registry.list("local")).map((p) => p.projectId)).toEqual(["alpha", "zeta"]);
+    expect(await registry.list("nobody")).toEqual([]);
+    await registry.close();
+  });
+
+  it("records publications and returns them newest first", async () => {
+    const registry = new SqliteProjectRegistry({ path: ":memory:", now });
+    const row = {
+      tenantId: "local",
+      projectId: "demo",
+      remoteName: "origin",
+      remoteUrl: "https://github.com/acme/demo.git",
+      ref: "refs/heads/main",
+      sha: "abc",
+      at: "2026-12-07T10:00:00.000Z",
+      by: "operator",
+      result: "pushed" as const,
+    };
+    await registry.recordPublication(row);
+    await registry.recordPublication({ ...row, sha: "def", result: "rejected" });
+    const ref = { tenantId: "local", projectId: "demo" };
+    expect((await registry.publications(ref)).map((p) => p.sha)).toEqual(["def", "abc"]);
+    expect(await registry.publications(ref, 1)).toEqual([
+      { ...row, sha: "def", result: "rejected" },
+    ]);
+    expect(await registry.publications({ tenantId: "local", projectId: "other" })).toEqual([]);
+    await registry.close();
+  });
+
   it("rejects the same id with another location", async () => {
     const registry = new SqliteProjectRegistry({ path: ":memory:", now });
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });
@@ -85,8 +119,8 @@ describe("SqliteProjectRegistry", () => {
     const path = tempDb();
     const store = new SqliteTaskStore({ path, now });
     const registry = new SqliteProjectRegistry({ path, now });
-    expect(store.schemaVersion).toBe(2);
-    expect(registry.schemaVersion).toBe(2);
+    expect(store.schemaVersion).toBe(3);
+    expect(registry.schemaVersion).toBe(3);
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });
     await registry.close();
     const reopened = new SqliteProjectRegistry({ path, now });

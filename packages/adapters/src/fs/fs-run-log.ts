@@ -1,16 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import {
-  appendFile,
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ArtifactEntry, Audience, RunLog, TaskRef } from "@apptoria/core";
+import { acquirePidLock } from "./pid-lock.js";
+
+export { parseLockHolder } from "./pid-lock.js";
 
 export type FsRunLogOptions = {
   /** `<APPTORIA_HOME>/runs`. */
@@ -27,17 +21,6 @@ function errorCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error
     ? String((error as { code: unknown }).code)
     : undefined;
-}
-
-/** True if a process with this pid exists (EPERM means it exists but belongs to someone else). */
-function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return errorCode(error) === "EPERM";
-  }
 }
 
 /**
@@ -196,38 +179,6 @@ export class FsRunLog implements RunLog {
   async acquireLock(ref: TaskRef): Promise<{ release(): Promise<void> } | undefined> {
     const root = this.runDir(ref);
     await mkdir(root, { recursive: true });
-    const lockPath = join(root, LOCK);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        await writeFile(lockPath, String(process.pid), { flag: "wx" });
-        let released = false;
-        return {
-          release: async () => {
-            if (released) return;
-            released = true;
-            await rm(lockPath, { force: true });
-          },
-        };
-      } catch (error) {
-        if (errorCode(error) !== "EEXIST") throw error;
-      }
-      let holder: number;
-      try {
-        holder = Number.parseInt((await readFile(lockPath, "utf8")).trim(), 10);
-      } catch (error) {
-        if (errorCode(error) === "ENOENT") continue;
-        throw error;
-      }
-      if (Number.isNaN(holder)) {
-        // Another process may have just created the file and not written its pid yet.
-        const age = Date.now() - (await stat(lockPath).catch(() => ({ mtimeMs: 0 }))).mtimeMs;
-        if (age < 10_000) return undefined;
-      } else if (isAlive(holder)) {
-        return undefined;
-      }
-      // Stale lock: its process is gone.
-      await rm(lockPath, { force: true });
-    }
-    return undefined;
+    return acquirePidLock(join(root, LOCK));
   }
 }

@@ -66,19 +66,25 @@ Every milestone closes with a mandatory review: does what we built force a redes
 
 **Done when:** a task with a deliberately planted security flaw is rejected by the reviewer and fixed by the builder.
 
-### Milestone 3. Background runner and parallel tasks (3 to 4 days)
+### Milestone 3. Background runner and parallel tasks (delivered)
 
-- A local background process that picks up queued tasks and runs up to 3 in parallel, each in its own worktree. Only states with a handler count as active (a task parked at `risk` does not).
-- `factory review`, `factory approve`, `factory reject` (with milestone 4), `factory cost`. `factory status` and `factory answer` arrived in milestones 0 and 2.
-- Tasks survive a restart: state in SQLite, resumable from the last completed step.
-- `factory backup` (daily and on demand) and `factory publish <project>` (optional push to GitHub).
+As built (design: [docs/design/milestone-3.md](design/milestone-3.md); day-to-day use: [docs/operations.md](operations.md)):
+
+- A local background runner (`factory runner start|stop|status|logs|restart`) that picks up tasks handed to it and runs up to 3 at once, each in its own worker process and worktree, and keeps running when the terminal closes. Only states with a handler count as active; waits for the Operator (`awaiting_answers`, `plan_review`, `risk`, `blocked`) take no slot. When a runner runs, `task`, `resume`, `answer`, `plan`, `approve`, and `reject` hand the run to it; `--foreground` keeps it in the terminal. Autostart at logon is printed by `factory runner autostart --print`, never installed (decision 0019).
+- Tasks survive a restart: state in SQLite, every run under a heartbeated lease, a reaper for dead leases, a crash limit (`runner.maxAbandons`), a task lock that survives pid reuse after a reboot, and resume from the last completed step by running the driver again.
+- `factory status` shows the runner, today's spend, the last backup, and a `Waiting for you` block with the next command per task.
+- Moved here from milestone 4: `factory review`, `factory approve` (merges into the product's local default branch with a merge commit, on the Operator's command only; no push), and `factory reject` (comments become the next fix list). The new states `human_review`, `merged`, and `learning` run as pass-through steps (decision 0021).
+- Spend: a spend ledger and `factory cost` (by task, project, machine, provider, model, day, month), `resume --add-budget`, and a factory daily cap `limits.dailyBudgetUsd` ($30) that defers tasks to the next local midnight instead of blocking them (decision 0021).
+- Housekeeping in the runner: reminders and blocks for stale answer waits, log rotation, and the daily backup.
+- `factory backup` (daily from the runner and on demand, mirrored to `APPTORIA_BACKUP_DIR`, with `--list`, `--verify`, and `backup restore --into`) and `factory publish <project>` (the default branch only, to a remote that already exists or that `--url` adds, never forced; `GITHUB_TOKEN` optional), plus `factory projects` (decision 0020).
+- No new dependency. Smoke: [examples/runner-smoke](../examples/runner-smoke/README.md).
 
 **Done when:** you queue three tasks for two local products, close the terminal, come back, and find them finished or waiting for you, with nothing on GitHub until you run `factory publish`.
 
 ### Milestone 4. Risk and auto-merge (2 to 3 days)
 
 - `risk-rules.ts` + Opus 5.5 classifier, with the result as the `risk-gate` check.
-- Local merge gate: automatic merge into the product's local `main` for low risk; `factory review` and `factory approve` for medium or high, plus the `pre-merge-commit` hook in every product repo.
+- Local merge gate: automatic merge into the product's local `main` for low risk; medium or high keeps the `factory review`, `factory approve`, and `factory reject` commands delivered in milestone 3, now behind the classifier, plus the `pre-merge-commit` hook in every product repo.
 - Classifier tests against a set of sample diffs (anything touching migrations, auth, or payments must be marked high).
 
 **Done when:** a copy change merges on its own into local `main` and a schema change waits for `factory approve`.

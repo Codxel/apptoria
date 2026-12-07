@@ -66,7 +66,33 @@ export const FactoryConfigSchema = z
       answerBlockDays: z.number().int().min(1),
       /** Reviewers that run at the same time (default 4). */
       maxParallelReviews: z.number().int().min(1).max(4).optional(),
+      /**
+       * Factory spend cap per local day, all tasks together (milestone 3 design 8). Unset means
+       * no cap; `APPTORIA_DAILY_BUDGET_USD` overrides it.
+       */
+      dailyBudgetUsd: z.number().positive().optional(),
     }),
+    /** Background runner settings (milestone 3 design 3.3); defaults in `RUNNER_DEFAULTS`. */
+    runner: z
+      .strictObject({
+        pollMs: z.number().int().min(10).optional(),
+        leaseSeconds: z.number().int().min(10).optional(),
+        maxAbandons: z.number().int().min(1).optional(),
+        /** A crashed run is retried after this many seconds times the abandon count. */
+        crashRetrySeconds: z.number().min(0).optional(),
+      })
+      .optional(),
+    /** Backup retention and the daily backup (milestone 3 design 9). */
+    backup: z
+      .strictObject({
+        /** Complete local backups kept (default 7). */
+        keep: z.number().int().min(1).optional(),
+        /** Backups kept in the off-machine folder (default 30). */
+        keepOffMachine: z.number().int().min(1).optional(),
+        /** Hours between daily backups from the runner (default 24). */
+        intervalHours: z.number().positive().optional(),
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

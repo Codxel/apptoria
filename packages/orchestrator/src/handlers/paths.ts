@@ -32,5 +32,7 @@ export const paths = {
   scope: (n: number) => `05-approve/round-${n}/scope`,
   scopeInput: (n: number) => `05-approve/round-${n}/scope/input.json`,
   scopeRuling: (n: number) => `05-approve/round-${n}/scope-ruling.json`,
+  decision: "06-risk/decision.json",
+  decisions: "06-risk/decisions.jsonl",
   backlog: "backlog.jsonl",
 };

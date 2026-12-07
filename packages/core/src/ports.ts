@@ -1,8 +1,10 @@
 import type { BrainLayer } from "./analysis.js";
 import type { Audience } from "./audience.js";
+import type { CostFilter, CostQuery, CostRow, SpendEntry } from "./cost.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
+import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
 import type { Task, TaskRecord, TaskState } from "./task.js";
 
 /** Data needed to create a task. The store assigns the ID. */
@@ -41,15 +43,125 @@ export interface TaskStore {
     note?: string,
   ): Promise<TaskRecord | undefined>;
   events(tenantId: string, id: string): Promise<TaskEvent[]>;
+  /**
+   * Changes a created task's fields without a transition: the budget (`resume --add-budget`) and
+   * the state note (a refused `factory approve` records why).
+   */
+  patchTask(
+    tenantId: string,
+    id: string,
+    patch: { budgetUsd?: number; note?: string },
+  ): Promise<TaskRecord>;
   close(): Promise<void>;
 }
 
-/** Hands queued tasks to the orchestrator. One task is never claimed twice. */
+/** Who claims a lease. `pid` is set later by `adopt` when another process does the work. */
+export type ClaimOwner = { kind: "runner" | "cli"; runnerId?: string; host: string; pid?: number };
+export type Claim = { lease: Lease; record: TaskRecord };
+
+/**
+ * Hands tasks to working processes with leases (design 4.1). A task is never leased twice, and
+ * the number of live leases is the only definition of "active". Claiming never changes the task
+ * state: the handlers do that.
+ */
 export interface TaskQueue {
-  /** Atomically moves the oldest queued task (urgent first) to `analyzing` and returns it. */
-  claimNext(tenantId: string): Promise<TaskRecord | undefined>;
-  /** Number of tasks currently taking factory capacity (not waiting on a human). */
+  /** Hands the task to the runner (dispatch = runner) and clears notBefore. */
+  enqueue(tenantId: string, taskId: string): Promise<void>;
+  /** Takes the task back from the runner (dispatch = manual). */
+  hold(tenantId: string, taskId: string): Promise<void>;
+  /** Keeps the task out of the queue until a time, with the reason shown in status. */
+  defer(tenantId: string, taskId: string, notBefore: string, reason: string): Promise<void>;
+  /**
+   * In one transaction: if fewer than maxActive leases are live, lease the first task with
+   * dispatch = runner, a state in runnableStates, no live lease, and notBefore not in the future
+   * (urgent first, then oldest). Does not change the task state.
+   */
+  claimNext(input: {
+    tenantId: string;
+    owner: ClaimOwner;
+    leaseMs: number;
+    runnableStates: readonly TaskState[];
+    maxActive: number;
+  }): Promise<Claim | undefined>;
+  /** Leases one named task for a foreground run. Capacity is not checked: the Operator asked. */
+  claimTask(input: {
+    tenantId: string;
+    taskId: string;
+    owner: ClaimOwner;
+    leaseMs: number;
+  }): Promise<Claim | { refused: "leased"; lease: Lease } | { refused: "not_found" }>;
+  /** The working process records its pid on the lease. False when the lease is gone. */
+  adopt(leaseId: string, pid: number): Promise<boolean>;
+  /** Extends the lease. alive is false when it was released or reaped. */
+  heartbeat(
+    leaseId: string,
+    leaseMs: number,
+  ): Promise<{ alive: boolean; request?: "yield" | "kill" }>;
+  /** Asks the holder to stop at the next step boundary (yield) or at once (kill). */
+  request(tenantId: string, taskId: string, request: "yield" | "kill"): Promise<Lease | undefined>;
+  /** Ends a lease. crashed and expired add one to abandon_count; settled resets it. Idempotent. */
+  release(leaseId: string, outcome: LeaseOutcome, note?: string): Promise<{ abandonCount: number }>;
+  /** Ends every live lease the predicate calls dead and returns them with the new abandon count. */
+  reap(
+    tenantId: string,
+    isDead: (lease: Lease) => boolean,
+  ): Promise<(Lease & { abandonCount: number })[]>;
+  liveLeases(tenantId: string): Promise<Lease[]>;
+  /** Number of live leases: the only definition of "active". */
   activeCount(tenantId: string): Promise<number>;
+}
+
+/** One started worker (design 4.2). `exit` never rejects. */
+export interface RunningTask {
+  readonly pid?: number;
+  readonly exit: Promise<WorkerExit>;
+  /** Kills the worker and everything it started. */
+  kill(): Promise<void>;
+}
+
+/**
+ * Starts the work for a claimed lease: a `factory worker` child process in phase 1, the
+ * orchestrator in this process for tests and a one-slot container (the `Runner` of architecture
+ * 8.1).
+ */
+export interface TaskRunner {
+  start(claim: Claim): RunningTask;
+}
+
+/** The runners serving each tenant (design 4.3). Phase 1 allows one live runner per tenant. */
+export interface RunnerRegistry {
+  /** Registers a runner unless a live one exists for the tenant; returns the live one instead. */
+  register(
+    input: Omit<RunnerInfo, "heartbeatAt" | "startedAt" | "stoppedAt" | "stopRequest">,
+    isDead: (runner: RunnerInfo) => boolean,
+  ): Promise<{ registered: true; runner: RunnerInfo } | { registered: false; live: RunnerInfo }>;
+  /**
+   * Records that the runner is alive and returns its stop request. A runner whose row is gone or
+   * was marked stopped gets "now".
+   */
+  heartbeat(runnerId: string, statusNote?: string): Promise<{ stopRequest?: "drain" | "now" }>;
+  /** Asks the running runner to stop; "now" is never weakened to "drain". */
+  requestStop(tenantId: string, mode: "drain" | "now"): Promise<RunnerInfo | undefined>;
+  markStopped(runnerId: string, reason: string): Promise<void>;
+  live(tenantId: string, isDead: (runner: RunnerInfo) => boolean): Promise<RunnerInfo | undefined>;
+}
+
+/** The spend ledger (design 4.4). Rows come from the step metas, which stay the truth. */
+export interface CostLedger {
+  /** Inserts entries, ignoring ones already present. */
+  record(entries: SpendEntry[]): Promise<void>;
+  /** Spend in USD that matches the filter. */
+  total(q: CostFilter): Promise<number>;
+  /** Spend grouped by task, project, machine, provider, model, day, or month, largest first. */
+  summarize(q: CostQuery): Promise<CostRow[]>;
+}
+
+/** Time, injectable so the runner loop and the daily cap can be tested with a fake clock. */
+export interface Clock {
+  now(): Date;
+  sleep(ms: number): Promise<void>;
+  /** Local midnight at the start of the day that contains `d`. */
+  startOfLocalDay(d: Date): Date;
 }
 
 // Milestone 1 ports.
@@ -63,6 +175,8 @@ export interface ProjectRegistry {
   /** Throws if the ID is already registered with another location. */
   upsert(project: Omit<Project, "createdAt">): Promise<Project>;
   get(ref: ProjectRef): Promise<Project | undefined>;
+  /** Every product of the tenant, by project id. */
+  list(tenantId: string): Promise<Project[]>;
 }
 
 export type Workspace = { path: string; branch: string; baseRef: string; baseSha: string };
@@ -74,6 +188,12 @@ export interface ProjectHost {
   /** Creates the task worktree and branch, or returns them if they exist. */
   ensureWorkspace(project: Project, input: { taskId: string; branch: string }): Promise<Workspace>;
   head(ws: Workspace): Promise<{ sha: string; clean: boolean; dirtyFiles: string[] }>;
+  /**
+   * Removes lock files that a git process of this workspace left behind when it was killed (a
+   * crashed or stopped worker, milestone 3), so the next step can commit. Call it only while no
+   * other step of the task runs. Returns the files removed.
+   */
+  releaseStaleLocks?(ws: Workspace): Promise<string[]>;
   commitsSince(ws: Workspace, sinceSha: string): Promise<{ sha: string; subject: string }[]>;
   changedFiles(ws: Workspace, fromSha: string): Promise<string[]>;
   readFileAt(project: Project, ref: string, path: string): Promise<string | undefined>;
@@ -92,12 +212,81 @@ export interface ProjectHost {
       binary: boolean;
     }[];
   }>;
+  /**
+   * Removes the task worktree. `deleteBranchIfEmpty` deletes the branch when it has no commits
+   * past the base; `deleteBranchIfMerged` deletes it when the default branch contains its tip
+   * (after `factory approve`, like `git branch -d`).
+   */
   removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean },
+    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
   ): Promise<void>;
+  /**
+   * Merges the reviewed head of a task branch into the default branch with a merge commit
+   * (design 4.4). Refuses when the branch moved past `expectedHeadSha`, when the tree that has
+   * the default branch checked out has modified tracked files, or on a conflict (aborted).
+   * `already_merged` when the default branch already contains the head (a rerun after a crash).
+   * On a GitHub host this maps to a PR merge.
+   */
+  merge(
+    project: Project,
+    input: { branch: string; expectedHeadSha: string; message: string },
+  ): Promise<
+    | { status: "merged"; mergeSha: string }
+    | { status: "already_merged"; mergeSha: string }
+    | { status: "refused"; reason: "dirty" | "branch_moved" | "conflict"; detail: string }
+  >;
+  /**
+   * Writes every branch and tag of the product to a git bundle file and verifies it (design 9).
+   * `refs` is 0, and no file is written, for a repository with no commits. `dirty` reports
+   * uncommitted changes, which a bundle does not hold. A local-phase tool: on GitHub the product
+   * is already off the machine.
+   */
+  bundle(
+    project: Project,
+    file: string,
+  ): Promise<{ refs: number; defaultBranch?: string; headSha: string; dirty: boolean }>;
 }
+
+/** The result of pushing one ref (design 10). */
+export type PushResult = {
+  ref: string;
+  result: "pushed" | "up_to_date" | "rejected" | "failed";
+  detail?: string;
+};
+
+/**
+ * Pushes a product's refs to a remote that already exists (design 4.4 and section 10). Only
+ * `factory publish`, the Operator's foreground command, uses it: never the runner, a worker, or
+ * a housekeeping job. A local-phase tool.
+ */
+export interface ProjectPublisher {
+  /** `remote` is a remote name or a URL. `url` is undefined for a name with no remote. */
+  inspect(
+    project: Project,
+    remote: string,
+  ): Promise<{ url?: string; defaultBranch: string; headSha: string }>;
+  /** Pushes each full ref (`refs/heads/main`) to the same name, never forced. */
+  push(
+    project: Project,
+    input: { remote: string; refs: string[]; token?: string; dryRun: boolean },
+  ): Promise<PushResult[]>;
+}
+
+/** One `factory publish` push of one ref, as recorded in `publications`. */
+export type Publication = {
+  tenantId: string;
+  projectId: string;
+  remoteName: string;
+  /** Masked: credentials are never stored. */
+  remoteUrl: string;
+  ref: string;
+  sha: string;
+  at: string;
+  by: string;
+  result: PushResult["result"];
+};
 
 export type TaskRef = { tenantId: string; taskId: string };
 

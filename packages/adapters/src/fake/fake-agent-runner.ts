@@ -241,7 +241,13 @@ const SCRIPT_KEYS = [
   "supervisor:scope",
 ];
 
-type BuilderStep = { files: Record<string, string>; commit?: string; output?: unknown };
+type BuilderStep = {
+  files: Record<string, string>;
+  commit?: string;
+  output?: unknown;
+  /** Waits this long before writing, to simulate a long step (runner crash tests). */
+  delayMs?: number;
+};
 
 function parseBuilderStep(step: unknown, index: number): BuilderStep {
   const where = `builder[${index}]`;
@@ -250,7 +256,7 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
   }
   const record = step as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!["files", "commit", "output"].includes(key)) {
+    if (!["files", "commit", "output", "delayMs"].includes(key)) {
       throw new Error(`${where} has unknown key ${JSON.stringify(key)}`);
     }
   }
@@ -267,8 +273,13 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
   if (record.commit !== undefined && typeof record.commit !== "string") {
     throw new Error(`${where}.commit must be a string`);
   }
+  const delay = record.delayMs;
+  if (delay !== undefined && (typeof delay !== "number" || !Number.isFinite(delay) || delay < 0)) {
+    throw new Error(`${where}.delayMs must be a number of milliseconds`);
+  }
   return {
     files,
+    ...(typeof delay === "number" ? { delayMs: delay } : {}),
     ...(typeof record.commit === "string" ? { commit: record.commit } : {}),
     ...("output" in record ? { output: record.output } : {}),
   };
@@ -289,6 +300,7 @@ function insideCwd(cwd: string, rel: string): string {
 
 function builderHandler(step: BuilderStep): FakeHandler {
   return async (request) => {
+    if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
     const writes = Object.entries(step.files).map(
       ([rel, content]) => [insideCwd(request.cwd, rel), content] as const,
     );

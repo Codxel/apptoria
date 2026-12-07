@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ArtifactEntrySchema } from "@apptoria/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FsRunLog } from "../src/fs/fs-run-log.js";
+import { FsRunLog, parseLockHolder } from "../src/fs/fs-run-log.js";
 
 const ref = { tenantId: "local", taskId: "T-0001" };
 const now = () => new Date(Date.UTC(2026, 11, 6, 12, 0, 0));
@@ -100,7 +100,9 @@ describe("FsRunLog", () => {
   it("acquires the lock once and releases it", async () => {
     const lock = await log.acquireLock(ref);
     expect(lock).toBeDefined();
-    expect(readFileSync(join(runsDir, "T-0001", ".lock"), "utf8")).toBe(String(process.pid));
+    const holder = JSON.parse(readFileSync(join(runsDir, "T-0001", ".lock"), "utf8"));
+    expect(holder.pid).toBe(process.pid);
+    expect(Date.now() - Date.parse(holder.createdAt)).toBeLessThan(60_000);
     expect(await log.acquireLock(ref)).toBeUndefined();
     await lock?.release();
     const again = await log.acquireLock(ref);
@@ -115,8 +117,52 @@ describe("FsRunLog", () => {
     writeFileSync(join(runsDir, "T-0001", ".lock"), "2147483646");
     const lock = await log.acquireLock(ref);
     expect(lock).toBeDefined();
-    expect(readFileSync(join(runsDir, "T-0001", ".lock"), "utf8")).toBe(String(process.pid));
+    expect(JSON.parse(readFileSync(join(runsDir, "T-0001", ".lock"), "utf8")).pid).toBe(
+      process.pid,
+    );
     await lock?.release();
+  });
+
+  it("treats a lock created before this boot as stale, even with a live pid (L1)", async () => {
+    mkdirSync(join(runsDir, "T-0001"), { recursive: true });
+    const lockPath = join(runsDir, "T-0001", ".lock");
+    // The pid is alive (this process), but the lock is older than any boot of this machine.
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: process.pid, createdAt: "2000-01-01T00:00:00Z" }),
+    );
+    const lock = await log.acquireLock(ref);
+    expect(lock).toBeDefined();
+    await lock?.release();
+  });
+
+  it("keeps a lock with a live pid created after boot, in both file formats (L1)", async () => {
+    mkdirSync(join(runsDir, "T-0001"), { recursive: true });
+    const lockPath = join(runsDir, "T-0001", ".lock");
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }),
+    );
+    expect(await log.acquireLock(ref)).toBeUndefined();
+    // A bare number from an older build still parses and still holds while the pid lives.
+    writeFileSync(lockPath, String(process.pid));
+    expect(await log.acquireLock(ref)).toBeUndefined();
+    writeFileSync(lockPath, "2147483646\n");
+    const lock = await log.acquireLock(ref);
+    expect(lock).toBeDefined();
+    await lock?.release();
+  });
+
+  it("parses lock files", () => {
+    expect(parseLockHolder("1234")).toEqual({ pid: 1234 });
+    expect(parseLockHolder('{"pid":5,"createdAt":"2026-12-07T00:00:00.000Z"}')).toEqual({
+      pid: 5,
+      createdAt: "2026-12-07T00:00:00.000Z",
+    });
+    expect(parseLockHolder('{"pid":5}')).toEqual({ pid: 5 });
+    expect(parseLockHolder("")).toBeUndefined();
+    expect(parseLockHolder('{"pid":"x"}')).toBeUndefined();
+    expect(parseLockHolder("{")).toBeUndefined();
   });
 
   it("writes bytes atomically and records them in the manifest", async () => {

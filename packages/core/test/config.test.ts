@@ -67,4 +67,37 @@ describe("factory.config.ts", () => {
     expect(FactoryConfigSchema.safeParse(withLimit(5)).success).toBe(false);
     expect(FactoryConfigSchema.safeParse(withLimit(0)).success).toBe(false);
   });
+
+  it("accepts a positive limits.dailyBudgetUsd only", () => {
+    const withCap = (n: number) => ({
+      ...factoryConfig,
+      limits: { ...factoryConfig.limits, dailyBudgetUsd: n },
+    });
+    expect(FactoryConfigSchema.safeParse(withCap(30)).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withCap(0)).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withCap(-1)).success).toBe(false);
+  });
+
+  it("accepts an optional runner block and rejects unknown keys in it", () => {
+    const withRunner = (runner: unknown) => ({ ...factoryConfig, runner });
+    expect(
+      FactoryConfigSchema.safeParse(
+        withRunner({ pollMs: 500, leaseSeconds: 60, maxAbandons: 3, crashRetrySeconds: 1 }),
+      ).success,
+    ).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withRunner({})).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withRunner({ slots: 2 })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withRunner({ maxAbandons: 0 })).success).toBe(false);
+  });
+
+  it("accepts an optional backup block and rejects unknown keys in it", () => {
+    const withBackup = (backup: unknown) => ({ ...factoryConfig, backup });
+    expect(
+      FactoryConfigSchema.safeParse(withBackup({ keep: 7, keepOffMachine: 30, intervalHours: 24 }))
+        .success,
+    ).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withBackup({})).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withBackup({ keep: 0 })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withBackup({ target: "D:/x" })).success).toBe(false);
+  });
 });
