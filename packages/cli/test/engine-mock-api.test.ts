@@ -408,6 +408,7 @@ describe.skipIf(bin === undefined)(
           core: [{ layer: "factory", path: "brain/security.md", text: "# Security\n" }],
           decisions: [],
           others: [],
+          lessons: [],
         },
         cwd: worktree,
         guard: guardFor(riskClassifierPolicy()),

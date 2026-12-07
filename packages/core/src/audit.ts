@@ -13,6 +13,7 @@ export const StepSchema = z.enum([
   "approve",
   "scope",
   "risk",
+  "learn",
 ]);
 export type Step = z.infer<typeof StepSchema>;
 

@@ -37,7 +37,8 @@ export const MACHINE_REQUIREMENTS: Readonly<Record<Machine, readonly EngineCapab
   approver: ["structuredOutput", "toolHooks", "mcpTools"],
   previewNote: ["structuredOutput"],
   riskClassifier: ["structuredOutput"],
-  brainWriter: ["structuredOutput", "toolHooks", "permissions", "fileEdit"],
+  // Milestone 5 design 3.6: the writer edits no file; it reads the brain through its tools.
+  brainWriter: ["structuredOutput", "toolHooks", "mcpTools"],
 };
 
 export type EngineDescriptor = {

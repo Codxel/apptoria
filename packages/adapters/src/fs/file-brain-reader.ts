@@ -1,14 +1,16 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type {
-  BrainDecision,
-  BrainEntry,
-  BrainLayer,
-  BrainReader,
-  BrainRoots,
-  BrainSnapshot,
+import {
+  type BrainEntry,
+  type BrainLayer,
+  type BrainReader,
+  type BrainRoots,
+  type BrainSnapshot,
+  parseDecision,
 } from "@apptoria/core";
+
+export { parseDecision };
 
 /** Files every agent reads, in this order. Missing ones are skipped. */
 export const CORE_BRAIN_FILES = [
@@ -58,59 +60,6 @@ async function listMarkdown(dir: string): Promise<string[]> {
 }
 
 /**
- * Parses a decision record header: `# NNNN. Title`, `- Status: ...`, `- Tags: a, b`, and the first
- * paragraph under `## Decision`. Returns undefined when the title line does not match.
- */
-export function parseDecision(
-  text: string,
-  layer: BrainLayer,
-  path: string,
-): BrainDecision | undefined {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  let id: string | undefined;
-  let title = "";
-  let status = "";
-  let tags: string[] = [];
-  let decision = "";
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] as string).trim();
-    const heading = /^#\s+(\d{4})\.\s+(.+)$/.exec(line);
-    if (heading && id === undefined) {
-      id = heading[1] as string;
-      title = (heading[2] as string).trim();
-      continue;
-    }
-    const field = /^-\s+(Status|Tags):\s*(.*)$/i.exec(line);
-    if (field) {
-      const value = (field[2] as string).trim();
-      if ((field[1] as string).toLowerCase() === "status") {
-        if (!status) status = value;
-      } else if (tags.length === 0) {
-        tags = value
-          .split(",")
-          .map((t) => t.trim())
-          .filter((t) => t.length > 0);
-      }
-      continue;
-    }
-    if (/^##\s+Decision\s*$/i.test(line) && !decision) {
-      const paragraph: string[] = [];
-      let j = i + 1;
-      while (j < lines.length && (lines[j] as string).trim() === "") j++;
-      for (; j < lines.length; j++) {
-        const next = (lines[j] as string).trim();
-        if (next === "" || next.startsWith("#")) break;
-        paragraph.push(next);
-      }
-      decision = paragraph.join(" ");
-      i = j - 1;
-    }
-  }
-  if (id === undefined) return undefined;
-  return { layer, path, id, title, status, tags, decision };
-}
-
-/**
  * `BrainReader` over two `brain/` folders: the factory layer (`roots.factoryBrainDir`, which is
  * itself a `brain/` folder) and the project layer (`<roots.projectRoot>/brain`). Paths are
  * reported as `brain/<relative>` with forward slashes.
@@ -146,7 +95,7 @@ export class FileBrainReader implements BrainReader {
   }
 
   async snapshot(roots: BrainRoots): Promise<BrainSnapshot> {
-    const snapshot: BrainSnapshot = { core: [], decisions: [], others: [] };
+    const snapshot: BrainSnapshot = { core: [], decisions: [], others: [], lessons: [] };
     await this.readLayer(this.layerDir(roots, "factory"), "factory", snapshot);
     await this.readLayer(this.layerDir(roots, "project"), "project", snapshot);
     return snapshot;

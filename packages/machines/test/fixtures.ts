@@ -120,6 +120,7 @@ export const brain: BrainSnapshot = {
     },
   ],
   others: [{ layer: "project", path: "brain/product.md" }],
+  lessons: [],
 };
 
 export const spec: Spec = {

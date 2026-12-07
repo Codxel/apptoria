@@ -1,11 +1,13 @@
 import type { BrainLayer } from "./analysis.js";
 import type { Audience } from "./audience.js";
+import type { EntryKind, EntryLevel, EntryStatus } from "./brain-change.js";
 import type { CostFilter, CostQuery, CostRow, SpendEntry } from "./cost.js";
+import type { FailureClass, FailureRecord } from "./failure-record.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
 import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
-import type { Task, TaskRecord, TaskState } from "./task.js";
+import type { Task, TaskRecord, TaskSource, TaskState } from "./task.js";
 
 /** Data needed to create a task. The store assigns the ID. */
 export type NewTask = Omit<Task, "id" | "createdAt">;
@@ -251,7 +253,15 @@ export interface ProjectHost {
   removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
+    options: {
+      deleteBranchIfEmpty: boolean;
+      deleteBranchIfMerged?: boolean;
+      /**
+       * Deletes the branch even when it is not merged (milestone 5 design 4.1). Only ever passed
+       * for a `factory/brain/` branch.
+       */
+      deleteBranch?: boolean;
+    },
   ): Promise<void>;
   /**
    * Merges the reviewed head of a task branch into the default branch with a merge commit
@@ -363,12 +373,46 @@ export type BrainDecision = {
   tags: string[];
   decision: string;
 };
+/** A lesson file under `brain/lessons/` (milestone 5 design 3.5 and 4.3). */
+export type BrainLesson = {
+  layer: BrainLayer;
+  path: string;
+  title: string;
+  /** `active`, `superseded by <file name>`, or `retired`. */
+  status: string;
+  /** `YYYY-MM-DD`, or "" when the file has none. */
+  date: string;
+  /** `all`, `supervisor`, `builder`, `reviewers`, `approver`. */
+  appliesTo: string[];
+  tags: string[];
+  /** The failure signature the lesson answers. */
+  trigger?: string;
+  /** The first paragraph under `## Guidance`. */
+  guidance: string;
+};
+/** One line of the guidance block (milestone 5 design 8.1). */
+export type BrainGuidanceLine = { layer: BrainLayer; path: string; text: string };
 export type BrainSnapshot = {
   core: BrainDoc[];
   decisions: BrainDecision[];
+  /** Every entry that is neither a core file, a decision, nor a lesson. */
   others: { layer: BrainLayer; path: string }[];
+  /** Lessons of both layers (milestone 5). */
+  lessons: BrainLesson[];
+  /** Set by the brain view of the orchestrator: lines chosen for one machine and task. */
+  guidance?: BrainGuidanceLine[];
+  /** Set by the brain view: how many current decisions and other paths were left out. */
+  omitted?: { decisions: number; others: number };
 };
-export type BrainRoots = { factoryBrainDir: string; projectRoot: string };
+export type BrainRoots = {
+  factoryBrainDir: string;
+  projectRoot: string;
+  /**
+   * `<home>/learned/brain`: factory-scope entries the factory learned (milestone 5 design 4.3).
+   * Read as part of the factory layer; on the same path the tracked file wins.
+   */
+  factoryLearnedDir?: string;
+};
 /** One Markdown entry of either brain layer, for the brain tools. */
 export type BrainEntry = {
   layer: BrainLayer;
@@ -448,4 +492,91 @@ export interface ScreenshotCapturer {
 
 export interface Notifier {
   notify(n: { taskId: string; level: "info" | "warn" | "blocked"; message: string }): Promise<void>;
+}
+
+// Milestone 5 ports (design 4.2).
+
+/** A failure record as listed from the store, with what learning did with it. */
+export type StoredFailureRecord = FailureRecord & { learnedBy?: string; lessonPath?: string };
+
+/**
+ * Failure records indexed across tasks (milestone 5 design 4.2). The run folder
+ * (`failures.jsonl`) stays the truth; the index can be rebuilt from it.
+ */
+export interface FailureStore {
+  /** Idempotent by id. */
+  record(records: FailureRecord[]): Promise<void>;
+  /** Records of one product with class guidance that no learning step consumed yet, oldest first. */
+  pendingGuidance(ref: ProjectRef, limit: number): Promise<FailureRecord[]>;
+  countBySignature(
+    tenantId: string,
+    signature: string,
+    since?: string,
+  ): Promise<{ records: number; tasks: number; projects: number }>;
+  markLearned(tenantId: string, ids: string[], by: string, lessonPath?: string): Promise<void>;
+  /** Newest first. */
+  list(
+    tenantId: string,
+    filter: { class?: FailureClass; projectId?: string; since?: string; limit?: number },
+  ): Promise<StoredFailureRecord[]>;
+}
+
+/** One proposed brain entry in the index (milestone 5 design 3.1). */
+export type BrainEntryRow = {
+  tenantId: string;
+  taskId: string;
+  /** "E1", "E2", ... */
+  entryId: string;
+  projectId: string;
+  layer: BrainLayer;
+  kind: EntryKind;
+  level: EntryLevel;
+  status: EntryStatus;
+  title: string;
+  path?: string;
+  updatedAt: string;
+};
+
+/** Index of proposed brain entries; `proposal.json` in the run folder stays the truth. */
+export interface BrainEntryIndex {
+  /** Inserts or replaces by (tenant, task, entry). */
+  upsert(rows: BrainEntryRow[]): Promise<void>;
+  /** By project, task, then entry id. */
+  list(
+    tenantId: string,
+    filter: { projectId?: string; statuses?: EntryStatus[]; taskId?: string },
+  ): Promise<BrainEntryRow[]>;
+}
+
+/** One holder per product and name at a time. Phase 1: a pid lock file. Phase 2: an advisory lock. */
+export interface ProjectLocks {
+  /** Undefined when another live holder kept it for `waitMs`. */
+  acquire(
+    ref: ProjectRef,
+    name: "brain",
+    waitMs: number,
+  ): Promise<{ release(): Promise<void> } | undefined>;
+}
+
+/** Factory-scope entries the factory learned, outside the tracked brain (milestone 5 design 7.6). */
+export interface LearnedBrainStore {
+  /** The folder read as part of the factory layer (`<home>/learned/brain`). */
+  dir(): string;
+  /** `path` is `brain/lessons/<name>.md`. */
+  put(path: string, text: string): Promise<void>;
+  /** Moves the file to `learned/removed/`. */
+  remove(path: string): Promise<void>;
+}
+
+/** Which task an external request became, so it is created once (milestone 5 design 10). */
+export interface IntakeLedger {
+  /** The task already created for this item, if any. */
+  find(tenantId: string, source: TaskSource, externalId: string): Promise<string | undefined>;
+  link(
+    tenantId: string,
+    source: TaskSource,
+    externalId: string,
+    taskId: string,
+    receivedAt: string,
+  ): Promise<void>;
 }

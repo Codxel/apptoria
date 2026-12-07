@@ -7,7 +7,7 @@ const roots: BrainRoots = { factoryBrainDir: "/f/brain", projectRoot: "/p" };
 function reader(entries: BrainEntry[]): BrainReader & { calls: number } {
   const r = {
     calls: 0,
-    snapshot: async () => ({ core: [], decisions: [], others: [] }),
+    snapshot: async () => ({ core: [], decisions: [], others: [], lessons: [] }),
     exists: async () => false,
     entries: async () => {
       r.calls++;

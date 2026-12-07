@@ -22,6 +22,7 @@ describe("loadRuntimeEnv", () => {
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
       autoMergeOff: false,
+      learningOff: false,
       browsersDir: join(data, "browsers"),
       runnerDir: join(data, "runner"),
       backupsDir: join(data, "backups"),
@@ -59,6 +60,7 @@ describe("loadRuntimeEnv", () => {
       tempDir: join(data, "tmp"),
       fakeFallthrough: false,
       autoMergeOff: false,
+      learningOff: false,
       browsersDir: join(data, "browsers"),
       runnerDir: join(data, "runner"),
       backupsDir: join(data, "backups"),
@@ -132,6 +134,14 @@ describe("loadRuntimeEnv", () => {
     const off = (value: string) =>
       loadRuntimeEnv({ APPTORIA_AUTO_MERGE: value }, "/h", ROOT).autoMergeOff;
     expect(loadRuntimeEnv({}, "/h", ROOT).autoMergeOff).toBe(false);
+    for (const value of ["0", "off", "false", "OFF", " False "]) expect(off(value)).toBe(true);
+    for (const value of ["1", "on", "true", "", "no"]) expect(off(value)).toBe(false);
+  });
+
+  it("turns learning off with APPTORIA_LEARNING 0, off, or false only (milestone 5 K10)", () => {
+    const off = (value: string) =>
+      loadRuntimeEnv({ APPTORIA_LEARNING: value }, "/h", ROOT).learningOff;
+    expect(loadRuntimeEnv({}, "/h", ROOT).learningOff).toBe(false);
     for (const value of ["0", "off", "false", "OFF", " False "]) expect(off(value)).toBe(true);
     for (const value of ["1", "on", "true", "", "no"]) expect(off(value)).toBe(false);
   });

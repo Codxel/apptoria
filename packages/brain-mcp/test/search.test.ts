@@ -100,3 +100,42 @@ describe("paths", () => {
     expect(closestPaths("brain/securty.md", known)).toHaveLength(3);
   });
 });
+
+describe("lessons and inactive entries (M1)", () => {
+  const lessons: BrainEntry[] = [
+    entry({
+      layer: "project",
+      path: "brain/lessons/2026-12-07-T-0001-run-tests.md",
+      title: "Run the tests with the test script",
+      tags: ["tests", "commands"],
+      status: "active",
+      text: "Run the tests with npm test.",
+    }),
+    entry({
+      layer: "project",
+      path: "brain/lessons/2026-11-01-T-0001-old-tests.md",
+      title: "Run the tests with the test script",
+      tags: ["tests", "commands"],
+      status: "superseded by 2026-12-07-T-0001-run-tests.md",
+      text: "Run the tests with npm test.",
+    }),
+  ];
+
+  it("finds a lesson by tag and shows its status", () => {
+    const { results } = searchEntries(lessons, { query: "tests", tags: ["commands"] });
+    expect(results[0]).toMatchObject({
+      path: "brain/lessons/2026-12-07-T-0001-run-tests.md",
+      status: "active",
+      tags: ["tests", "commands"],
+    });
+  });
+
+  it("ranks an inactive entry below an active one with the same words, and keeps it findable", () => {
+    const { results } = searchEntries(lessons, { query: "run tests script" });
+    expect(results.map((r) => r.path)).toEqual([
+      "brain/lessons/2026-12-07-T-0001-run-tests.md",
+      "brain/lessons/2026-11-01-T-0001-old-tests.md",
+    ]);
+    expect((results[1]?.score ?? 0) * 4).toBeLessThanOrEqual(results[0]?.score ?? 0);
+  });
+});

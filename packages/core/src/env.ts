@@ -59,6 +59,11 @@ export type RuntimeEnv = {
    * turns automatic merge off; it cannot turn it on against the config.
    */
   autoMergeOff: boolean;
+  /**
+   * `APPTORIA_LEARNING` is `0`, `off`, or `false`: no learning step after a merge in this session
+   * (milestone 5 design 3.6). It only turns the step off.
+   */
+  learningOff: boolean;
 };
 
 type Env = Record<string, string | undefined>;
@@ -111,6 +116,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     ...(runner ? { agentRunner: runner } : {}),
     fakeFallthrough: value("APPTORIA_FAKE_FALLTHROUGH") === "1",
     autoMergeOff: ["0", "off", "false"].includes(value("APPTORIA_AUTO_MERGE")?.toLowerCase() ?? ""),
+    learningOff: ["0", "off", "false"].includes(value("APPTORIA_LEARNING")?.toLowerCase() ?? ""),
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),

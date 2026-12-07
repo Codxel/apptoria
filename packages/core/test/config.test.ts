@@ -122,4 +122,31 @@ describe("factory.config.ts", () => {
     expect(FactoryConfigSchema.safeParse(withRisk({ mediumFiles: 1.5 })).success).toBe(false);
     expect(FactoryConfigSchema.safeParse(withRisk({ autoMerge: "yes" })).success).toBe(false);
   });
+
+  it("accepts an optional learning block and rejects unknown keys in it (milestone 5 K10)", () => {
+    const withLearning = (learning: unknown) => ({ ...factoryConfig, learning });
+    expect(
+      FactoryConfigSchema.safeParse(
+        withLearning({
+          enabled: true,
+          autoApply: false,
+          maxLessonsPerTask: 3,
+          maxDecisionsPerTask: 2,
+          maxActiveLessons: 60,
+          maxPendingEntries: 20,
+          maxPatchChars: 30_000,
+          decisionIndexLines: 40,
+          guidanceLines: 6,
+          guidanceChars: 1500,
+          guidanceRepeat: 2,
+          defectRepeatTasks: 3,
+        }),
+      ).success,
+    ).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withLearning({})).success).toBe(true);
+    expect(FactoryConfigSchema.safeParse(withLearning({ enable: true })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withLearning({ autoApply: "yes" })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withLearning({ maxPatchChars: 10 })).success).toBe(false);
+    expect(FactoryConfigSchema.safeParse(withLearning({ guidanceLines: 1.5 })).success).toBe(false);
+  });
 });
