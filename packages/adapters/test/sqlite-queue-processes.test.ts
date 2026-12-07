@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { openDatabase, schemaVersionOf } from "../src/sqlite/open.js";
+import { MIGRATIONS } from "../src/sqlite/schema.js";
 import { SqliteTaskStore } from "../src/sqlite/sqlite-task-store.js";
 
 // Q5 (design 13): real processes contend for one database file. Needs the built package.
@@ -123,6 +125,52 @@ describe.skipIf(!built)("SQLite queue across processes (Q5)", () => {
       for (const record of await store.list("local")) expect(record.state).toBe("queued");
     } finally {
       await store.close();
+    }
+  });
+});
+
+/** Takes the write lock on a new database, says so, and holds it for HOLD_MS. */
+const HOLDER = `
+const { DatabaseSync } = await import("node:sqlite");
+const db = new DatabaseSync(process.env.DB_PATH);
+db.exec("BEGIN EXCLUSIVE; CREATE TABLE held (x);");
+process.stdout.write("locked\\n");
+setTimeout(() => { db.exec("COMMIT"); db.close(); }, Number(process.env.HOLD_MS));
+`;
+
+describe("opening the database while another process holds a lock", () => {
+  it("waits for the lock instead of failing with database is locked", async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), "apptoria-open-")), "factory.db");
+    const holder = spawn(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", HOLDER],
+      {
+        env: { ...process.env, DB_PATH: dbPath, HOLD_MS: "500" },
+        stdio: ["ignore", "pipe", "inherit"],
+        windowsHide: true,
+      },
+    );
+    const exited = new Promise<number | null>((resolve) => holder.on("close", resolve));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.stdout.on("data", (chunk: Buffer) => {
+          if (chunk.toString().includes("locked")) resolve();
+        });
+        holder.on("error", reject);
+        holder.on("close", () => reject(new Error("the lock holder exited early")));
+      });
+      // Switching to WAL needs the lock the holder has: the busy timeout must already apply.
+      const db = openDatabase(dbPath);
+      try {
+        expect(schemaVersionOf(db)).toBe(MIGRATIONS.length);
+        const mode = db.prepare("PRAGMA journal_mode").get() as { journal_mode: string };
+        expect(mode.journal_mode).toBe("wal");
+      } finally {
+        db.close();
+      }
+      expect(await exited).toBe(0);
+    } finally {
+      holder.kill();
     }
   });
 });

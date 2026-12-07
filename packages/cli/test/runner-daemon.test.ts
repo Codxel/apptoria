@@ -167,14 +167,28 @@ function query<T>(f: Fixture, sql: string, ...params: string[]): T[] {
 const stateOf = (f: Fixture, id: string) =>
   query<{ state: string }>(f, "SELECT state FROM tasks WHERE id = ?", id)[0]?.state;
 
-async function waitFor(what: string, check: () => boolean, timeoutMs = 60_000): Promise<void> {
+async function waitFor(
+  what: string,
+  check: () => boolean,
+  timeoutMs = 60_000,
+  detail?: () => string,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (check()) return;
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error(`Timed out waiting for ${what}`);
+  throw new Error(`Timed out waiting for ${what}${detail ? ` (${detail()})` : ""}`);
 }
+
+/** Each task's state and note, for a timeout message. */
+const statesOf = (f: Fixture) =>
+  query<{ id: string; state: string; note: string | null }>(
+    f,
+    "SELECT id, state, note FROM tasks ORDER BY id",
+  )
+    .map((r) => `${r.id} ${r.state}${r.note ? `: ${r.note}` : ""}`)
+    .join("; ");
 
 /** Every pid the runner and its workers recorded that is still alive. */
 function factoryPids(f: Fixture): number[] {
@@ -317,7 +331,8 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
   it("D4: after the daemon and its workers are killed mid-step, a new runner finishes the tasks", async () => {
     f = fixture(5000);
     const fx = f;
-    expect(cli(fx, ["runner", "start"]).status).toBe(0);
+    const started = cli(fx, ["runner", "start"]);
+    expect(started.status, started.out).toBe(0);
     const ids = await queue(fx, fx.repos[0] as string, "one", 2);
     await waitFor("both builders running", () => {
       const leases = query<{ task_id: string; pid: number | null }>(
@@ -333,8 +348,14 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     await killAll(fx);
     expect(ids.every((id) => stateOf(fx, id) === "building")).toBe(true);
 
-    expect(cli(fx, ["runner", "start"]).status).toBe(0);
-    await waitFor("both tasks at risk", () => ids.every((id) => stateOf(fx, id) === "risk"));
+    const restarted = cli(fx, ["runner", "start"]);
+    expect(restarted.status, restarted.out).toBe(0);
+    await waitFor(
+      "both tasks at risk",
+      () => ids.every((id) => stateOf(fx, id) === "risk"),
+      60_000,
+      () => statesOf(fx),
+    );
     const repeated = query(
       fx,
       `SELECT task_id, from_state, to_state, COUNT(*) AS n FROM task_events
@@ -352,7 +373,8 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
   it("D5: stop --now during a step, then start: the step runs again and no abandon is counted", async () => {
     f = fixture(4000);
     const fx = f;
-    expect(cli(fx, ["runner", "start"]).status).toBe(0);
+    const started = cli(fx, ["runner", "start"]);
+    expect(started.status, started.out).toBe(0);
     const [id] = await queue(fx, fx.repos[0] as string, "one", 1);
     await waitFor("the builder running", () => {
       const lease = query<{ pid: number | null }>(
@@ -366,7 +388,8 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     expect(query(fx, "SELECT outcome FROM task_leases")).toEqual([{ outcome: "stopped" }]);
     await waitFor("the workers to end", () => factoryPids(fx).length === 0, 20_000);
 
-    expect(cli(fx, ["runner", "start"]).status).toBe(0);
+    const restarted = cli(fx, ["runner", "start"]);
+    expect(restarted.status, restarted.out).toBe(0);
     await waitFor("the task at risk", () => stateOf(fx, id as string) === "risk");
     const outcomes = query<{ outcome: string }>(
       fx,

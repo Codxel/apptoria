@@ -65,7 +65,11 @@ export function openDatabase(path: string): DatabaseSync {
   }
   const db = new DatabaseSync(path);
   try {
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    // The busy timeout comes first: `journal_mode = WAL` takes a lock, and it fails at once with
+    // "database is locked" while another process holds one (a connection closing and
+    // checkpointing, or the WAL recovery after a killed process), unless the timeout is set.
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     migrate(db);
   } catch (error) {
     db.close();
