@@ -26,6 +26,20 @@ export const ReviewBundleSchema = z.strictObject({
   ),
   /** Empty in round 1. */
   changedSinceLastReview: z.array(z.string()),
+  /**
+   * Set for the round after an integration (milestone 7 design 6.7): the bundle holds only the
+   * files that changed since the reviewed head.
+   */
+  scope: z
+    .strictObject({
+      kind: z.literal("since_reviewed"),
+      reviewedHeadSha: z.string(),
+      reviewedRound: z.number().int().min(1),
+      defaultSha: z.string(),
+      /** Files of the change that the reviewers are not asked to read again. */
+      unchangedFiles: z.number().int().min(0),
+    })
+    .optional(),
   /** "04-review/round-N/diff.patch". */
   diffPath: z.string(),
   /** The final CI report of every unit. */

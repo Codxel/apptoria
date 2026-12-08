@@ -1,10 +1,44 @@
 import { z } from "zod";
+import { SharedFileRuleNameSchema } from "./shared-files.js";
+import { STACK_ID_PATTERN } from "./stack.js";
 
 /**
  * Optional `brain/factory.json` in a product repo. The Operator controls it; the builder cannot
  * write under `brain/`.
  */
 export const ProjectVerifyConfigSchema = z.strictObject({
+  /**
+   * The stack profile of the product (`apptoria new --stack`). Picks the default shared files
+   * (milestone 7 design 3.6).
+   */
+  stack: z.string().regex(STACK_ID_PATTERN).optional(),
+  /**
+   * File turns and syncing (milestone 7 design 3.6). Read at the default branch tip when it is
+   * used (the turn check, the sync).
+   */
+  files: z
+    .strictObject({
+      /** Added to the profile's defaults; an entry for a default path replaces its rule. */
+      shared: z
+        .array(
+          z.strictObject({
+            /** Exact path from the repository root. */
+            path: z.string().min(1).max(200),
+            rule: SharedFileRuleNameSchema,
+          }),
+        )
+        .max(20)
+        .optional(),
+      /** `false` drops the profile's defaults, so only `shared` applies. */
+      sharedDefaults: z.boolean().optional(),
+      /** `false`: tasks of this product never wait for a turn. */
+      turns: z.boolean().optional(),
+      /** `false`: a moved default branch waits for the Operator, as before milestone 7. */
+      sync: z.boolean().optional(),
+      /** Replaces the command that regenerates the lockfile (design 7.3). */
+      regenerate: z.string().min(1).optional(),
+    })
+    .optional(),
   verify: z
     .strictObject({
       install: z.string().min(1).optional(),

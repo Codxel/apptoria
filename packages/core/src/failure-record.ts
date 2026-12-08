@@ -16,6 +16,8 @@ export const FAILURE_KINDS = [
   "leak_blocked",
   "crash_limit",
   "preview_failed",
+  /** Milestone 7 design 3.5: a sync that needed the builder; `code` holds the reason. */
+  "sync_integrate",
 ] as const;
 export const FailureKindSchema = z.enum(FAILURE_KINDS);
 export type FailureKind = z.infer<typeof FailureKindSchema>;
@@ -54,7 +56,10 @@ export const FailureRecordSchema = z.strictObject({
       }),
     )
     .max(20),
-  /** preview_failed only: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). */
+  /**
+   * preview_failed: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). sync_integrate:
+   * the `SYNC_INTEGRATE_REASONS` value (milestone 7 design 3.5).
+   */
   code: z.string().optional(),
   /** One sentence, at most 300 characters, scrubbed (design 5.4). */
   summary: z.string().max(MAX_FAILURE_SUMMARY),
@@ -184,6 +189,8 @@ const previewCode = (r: ClassifyInput, codes: readonly string[]) =>
 
 /** Design 5.2, in order. The first matching row wins. */
 const CLASS_RULES: readonly ClassRule[] = [
+  // Milestone 7 design 3.5: an overlap of two tasks is not a mistake of an agent.
+  { rule: "N2", class: "none", when: (r) => r.kind === "sync_integrate" },
   { rule: "D1", class: "defect", when: (r) => hasDenial(r, ENGINE_PERMISSION_RULE) },
   { rule: "D2", class: "defect", when: (r) => r.cause === "engine_config" },
   { rule: "D3", class: "defect", when: (r) => r.cause === "tool_refused" },

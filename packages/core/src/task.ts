@@ -9,6 +9,8 @@ export const TASK_STATES = [
   "awaiting_answers",
   "plan_ready",
   "plan_review",
+  /** Milestone 7: the plan is approved and waits for files another task holds; no handler. */
+  "awaiting_turn",
   "building",
   "verifying",
   "previewing",

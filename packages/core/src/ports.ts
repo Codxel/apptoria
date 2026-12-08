@@ -17,6 +17,7 @@ import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
 import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
 import type { Task, TaskRecord, TaskSource, TaskState } from "./task.js";
+import type { ClaimBlocker, ClaimEntry, ClaimStatus, FileClaim } from "./turns.js";
 
 /** Data needed to create a task. The store assigns the ID. */
 export type NewTask = Omit<Task, "id" | "createdAt">;
@@ -620,12 +621,18 @@ export interface BrainEntryIndex {
   ): Promise<BrainEntryRow[]>;
 }
 
-/** One holder per product and name at a time. Phase 1: a pid lock file. Phase 2: an advisory lock. */
+/** The names of the product locks: brain changes, and the last check and merge (milestone 7 6.11). */
+export type ProjectLockName = "brain" | "merge";
+
+/**
+ * One holder per product and name at a time. Phase 1: a pid lock file. Phase 2: an advisory lock.
+ * Lock order is always `brain` then `merge`.
+ */
 export interface ProjectLocks {
   /** Undefined when another live holder kept it for `waitMs`. */
   acquire(
     ref: ProjectRef,
-    name: "brain",
+    name: ProjectLockName,
     waitMs: number,
   ): Promise<{ release(): Promise<void> } | undefined>;
 }
@@ -780,4 +787,32 @@ export interface PreviewHost {
 /** Opens a URL in the Operator's browser. Only `apptoria preview --open` calls it. */
 export interface UrlOpener {
   open(url: string): Promise<{ ok: true } | { ok: false; detail: string }>;
+}
+
+// Milestone 7 ports (design 8.1).
+
+/** Who holds which files of a product, and the line of tasks that wait. Phase 1: SQLite. */
+export interface FileClaimStore {
+  /** The turn check in one transaction (design 5.4 step 4). */
+  enter(input: {
+    ref: TaskRef;
+    projectId: string;
+    planVersion: number;
+    entries: ClaimEntry[];
+  }): Promise<{ claim: FileClaim; blockers: ClaimBlocker[] }>;
+  get(ref: TaskRef): Promise<FileClaim | undefined>;
+  /** Open rows by default, in line order. */
+  list(
+    tenantId: string,
+    filter?: { projectId?: string; statuses?: ClaimStatus[] },
+  ): Promise<FileClaim[]>;
+  /** The blockers of a task now (status, the CLI). Empty for a holding or released row. */
+  blockers(ref: TaskRef): Promise<ClaimBlocker[]>;
+  /** Adds entries to a holding row (built files, a new plan); returns the open claims they overlap. */
+  addEntries(ref: TaskRef, entries: ClaimEntry[], planVersion?: number): Promise<ClaimBlocker[]>;
+  skip(ref: TaskRef, by: string): Promise<FileClaim | undefined>;
+  release(ref: TaskRef, reason: "merged" | "cancelled"): Promise<boolean>;
+  /** Promotes every waiting row of the product that nothing ahead blocks; returns them. */
+  promote(ref: ProjectRef): Promise<FileClaim[]>;
+  markStaleNotified(ref: TaskRef): Promise<void>;
 }

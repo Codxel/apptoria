@@ -69,6 +69,16 @@ export type RuntimeEnv = {
    * session (milestone 6 design 3.6). It only turns previews off.
    */
   previewsOff: boolean;
+  /**
+   * `APPTORIA_TURNS` is `0`, `off`, or `false`: no turn check in this session (milestone 7 design
+   * 3.6). Every plan builds at once; existing claims are still released.
+   */
+  turnsOff: boolean;
+  /**
+   * `APPTORIA_SYNC` is `0`, `off`, or `false`: a moved default branch waits for the Operator, as
+   * before milestone 7, in this session.
+   */
+  syncOff: boolean;
 };
 
 type Env = Record<string, string | undefined>;
@@ -123,6 +133,8 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     autoMergeOff: ["0", "off", "false"].includes(value("APPTORIA_AUTO_MERGE")?.toLowerCase() ?? ""),
     learningOff: ["0", "off", "false"].includes(value("APPTORIA_LEARNING")?.toLowerCase() ?? ""),
     previewsOff: ["0", "off", "false"].includes(value("APPTORIA_PREVIEWS")?.toLowerCase() ?? ""),
+    turnsOff: ["0", "off", "false"].includes(value("APPTORIA_TURNS")?.toLowerCase() ?? ""),
+    syncOff: ["0", "off", "false"].includes(value("APPTORIA_SYNC")?.toLowerCase() ?? ""),
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),

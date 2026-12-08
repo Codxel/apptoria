@@ -42,6 +42,16 @@ export const RiskGateCheckSchema = z
     /** Code-generated, client-safe. */
     summary: z.string(),
     completedAt: z.iso.datetime(),
+    /** The sync that made this head (milestone 7 design 3.5), when it is a synced head. */
+    sync: z
+      .strictObject({
+        n: z.number().int().min(1),
+        round: z.number().int().min(2),
+        kind: z.enum(["clean", "shared", "integrate"]),
+        defaultSha: z.string(),
+        reviewedHeadSha: z.string(),
+      })
+      .optional(),
   })
   .refine((c) => (c.conclusion === "success") === (c.blockers.length === 0), {
     message: "the conclusion is success exactly when there is no blocker",

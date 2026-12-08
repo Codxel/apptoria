@@ -30,6 +30,11 @@ export const MergeDecisionSchema = z
     /** The reviewed head of the task branch the decision is about. */
     headSha: z.string(),
     comments: z.string().optional(),
+    /**
+     * The head the Operator approved, when the merged head is its sync (milestone 7 design 6.8):
+     * `headSha` is then the synced head.
+     */
+    carriedFromHeadSha: z.string().optional(),
     /** Null only in milestone 3 records. */
     risk: DecisionRiskSchema.nullable(),
     merge: z
