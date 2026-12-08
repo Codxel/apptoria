@@ -71,8 +71,9 @@ function write(req: AgentRunRequest, rel: string, text: string): void {
   writeFileSync(join(req.cwd, ...rel.split("/")), text);
 }
 
+/** The text of a worktree file with LF line endings (git may check out CRLF on Windows). */
 function read(req: AgentRunRequest, rel: string): string {
-  return readFileSync(join(req.cwd, ...rel.split("/")), "utf8");
+  return readFileSync(join(req.cwd, ...rel.split("/")), "utf8").replace(/\r\n/g, "\n");
 }
 
 /** A builder that runs `steps[i]` on its i-th call (the last repeats). */
