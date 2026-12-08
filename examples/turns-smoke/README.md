@@ -47,6 +47,8 @@ Sync: on (a change whose default branch moved is synced before it merges, at mos
 
 and `Ready: a real run can start.` at the end. (`runner stop` prints `The runner is not running.` when none was running.)
 
+These two commands open your real data folder, and a newer build upgrades its database the first time it opens it. After that an older build refuses the data folder (`This database was written by a newer factory build`), so stay on this build or a newer one afterwards. The upgrade only adds tables; the daily backups in `.apptoria\backups` hold the earlier state.
+
 ## 2. A test product and the runner
 
 If `..\testing-ground\turns-app` exists from an earlier run, delete it first (see the cleanup at the end). Git needs your name and email configured, as for any commit.
@@ -62,6 +64,8 @@ git -C ..\testing-ground\turns-app add -A
 git -C ..\testing-ground\turns-app commit -m "chore: start"
 corepack pnpm apptoria runner start
 ```
+
+On Windows `git add -A` prints `LF will be replaced by CRLF` warnings; they are harmless here. Commands that queue a task or merge one also print `... is queued for the runner` and a `Follow it:` line, left out below. Notices in `runner logs` carry UTC times, `status` shows local time.
 
 Expected: git's usual lines (`Initialized empty Git repository ...`, `[main (root-commit) ...] chore: start` with 14 files), then `Runner started (pid <n>). Log: <factory folder>\.apptoria\turns-dry\runner\runner.log`.
 
