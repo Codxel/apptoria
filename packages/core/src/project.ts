@@ -49,6 +49,39 @@ export const ProjectVerifyConfigSchema = z.strictObject({
     })
     .optional(),
   /**
+   * Preview settings of the product (milestone 6 design 3.6). `mode` and `n` are read at the
+   * default branch tip when a task is created; the commands at the pinned commit when a preview
+   * starts.
+   */
+  preview: z
+    .strictObject({
+      /** Default mode for tasks of this product. */
+      mode: z.enum(["off", "per_milestone", "every_n_tasks", "daily", "on_demand"]).optional(),
+      n: z.number().int().min(1).optional(),
+      /** For example "npm run preview". */
+      start: z.string().min(1).optional(),
+      /** For example "npm run seed:preview". */
+      seed: z.string().min(1).optional(),
+      install: z.string().min(1).optional(),
+      /** Page opened by --open, for example "/login". */
+      path: z
+        .string()
+        .startsWith("/")
+        .regex(/^\/[\w\-./]*$/)
+        .optional(),
+      readyTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
+      /** Copies of the APP_PREVIEW variables under these prefixes, for bundlers that only expose prefixed names. */
+      publicEnvPrefixes: z
+        .array(z.string().regex(/^[A-Z][A-Z0-9_]*_$/))
+        .max(3)
+        .optional(),
+    })
+    .refine((p) => p.mode !== "every_n_tasks" || p.n !== undefined, {
+      message: "preview mode every_n_tasks needs n",
+      path: ["n"],
+    })
+    .optional(),
+  /**
    * Learning settings of the product (milestone 5 design 3.6). Read at the default branch tip
    * when the learning step runs.
    */

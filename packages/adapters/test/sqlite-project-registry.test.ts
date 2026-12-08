@@ -23,7 +23,7 @@ describe("SqliteProjectRegistry", () => {
 
   it("migrates a fresh database to version 2", async () => {
     const registry = new SqliteProjectRegistry({ path: ":memory:", now });
-    expect(registry.schemaVersion).toBe(5);
+    expect(registry.schemaVersion).toBe(6);
     await registry.close();
   });
 
@@ -36,7 +36,7 @@ describe("SqliteProjectRegistry", () => {
     raw.close();
 
     const registry = new SqliteProjectRegistry({ path, now });
-    expect(registry.schemaVersion).toBe(5);
+    expect(registry.schemaVersion).toBe(6);
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });
     await registry.close();
 
@@ -119,8 +119,8 @@ describe("SqliteProjectRegistry", () => {
     const path = tempDb();
     const store = new SqliteTaskStore({ path, now });
     const registry = new SqliteProjectRegistry({ path, now });
-    expect(store.schemaVersion).toBe(5);
-    expect(registry.schemaVersion).toBe(5);
+    expect(store.schemaVersion).toBe(6);
+    expect(registry.schemaVersion).toBe(6);
     await registry.upsert({ tenantId: "local", projectId: "demo", location: "/repos/demo" });
     await registry.close();
     const reopened = new SqliteProjectRegistry({ path, now });

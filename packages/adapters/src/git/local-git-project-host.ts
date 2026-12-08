@@ -779,6 +779,85 @@ export class LocalGitProjectHost implements ProjectHost {
     return this.gitOut(["rev-parse", `refs/heads/${defaultBranch}`], { cwd });
   }
 
+  /**
+   * A detached worktree at `sha` in `<worktreesDir>/<tenant>/<project>/<name>`, or the existing
+   * one when it is at `sha` (milestone 6 design 6.2). It holds no branch, so the task branch can
+   * still be deleted after a merge. Throws when `sha` is not a commit of the repository.
+   */
+  async ensureSnapshot(
+    project: Project,
+    input: { name: string; sha: string; baseSha: string },
+  ): Promise<Workspace> {
+    const cwd = project.location;
+    checkRef(input.sha);
+    const resolved = await this.git(["rev-parse", "--verify", "--quiet", `${input.sha}^{commit}`], {
+      cwd,
+      allowFailure: true,
+    });
+    const sha = resolved.stdout.trim();
+    if (resolved.exitCode !== 0 || sha === "") {
+      throw new Error(`${input.sha} is not a commit of ${cwd}`);
+    }
+    const path = this.workspacePath(project, input.name);
+    const baseRef = await this.defaultBranch(cwd);
+    if (existsSync(path)) {
+      const entry = await this.findWorktree(cwd, path);
+      if (entry && entry.branch === undefined) {
+        const at = await this.git(["rev-parse", "HEAD"], { cwd: path, allowFailure: true });
+        if (at.exitCode === 0 && at.stdout.trim() === sha) {
+          return { path, branch: "", baseRef, baseSha: input.baseSha };
+        }
+      }
+      if (entry && entry.branch !== undefined) {
+        throw new Error(`${path} is a worktree on ${entry.branch}, not a snapshot`);
+      }
+      // Another commit, or a folder left without its worktree entry: build it again.
+      if (entry) await this.git(["worktree", "remove", "--force", entry.path], { cwd });
+      if (existsSync(path)) await rm(path, { recursive: true, force: true });
+    }
+    await this.git(["worktree", "prune"], { cwd });
+    await mkdir(dirname(path), { recursive: true });
+    await this.git(["worktree", "add", "--detach", path, sha], { cwd });
+    return { path, branch: "", baseRef, baseSha: input.baseSha };
+  }
+
+  /**
+   * Removes a snapshot worktree and prunes. On Windows a folder with files still open cannot be
+   * deleted: three tries, one second apart, then false.
+   */
+  async removeSnapshot(project: Project, name: string): Promise<boolean> {
+    const cwd = project.location;
+    const path = this.workspacePath(project, name);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (existsSync(path)) {
+        const entry = await this.findWorktree(cwd, path);
+        if (entry) {
+          await this.git(["worktree", "remove", "--force", entry.path], {
+            cwd,
+            allowFailure: true,
+          });
+        }
+        try {
+          await rm(path, { recursive: true, force: true });
+        } catch {
+          // Files still in use; tried again below.
+        }
+      }
+      if (!existsSync(path)) {
+        await this.git(["worktree", "prune"], { cwd, allowFailure: true });
+        return true;
+      }
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1000));
+    }
+    return false;
+  }
+
+  /** Tracked files of a workspace, with forward slashes. */
+  async listFiles(ws: Workspace): Promise<string[]> {
+    const out = await this.git(["-c", "core.quotePath=false", "ls-files", "-z"], { cwd: ws.path });
+    return splitZ(out.stdout).map((f) => f.replaceAll("\\", "/"));
+  }
+
   /** Removes the temporary merge worktree, also one left by a crash. */
   private async dropMergeWorktree(cwd: string, path: string): Promise<void> {
     const entry = existsSync(path) ? await this.findWorktree(cwd, path) : undefined;

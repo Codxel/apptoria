@@ -1,5 +1,6 @@
 import {
   type ApprovalReason,
+  feedbackPlanReasons,
   SENSITIVE_PATH_PATTERNS,
   type SensitiveArea,
   type Spec,
@@ -9,7 +10,8 @@ import {
 } from "@apptoria/core";
 
 /** Moved to core (milestone 4 design 5.1); re-exported for existing importers. */
-export { SENSITIVE_PATH_PATTERNS };
+/** Pure, in core (milestone 6 design 9.3); re-exported beside `planApprovalReasons`. */
+export { feedbackPlanReasons, SENSITIVE_PATH_PATTERNS };
 
 const ORDER: ApprovalReason[] = [
   "new_project",

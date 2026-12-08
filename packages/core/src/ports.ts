@@ -5,6 +5,14 @@ import type { CostFilter, CostQuery, CostRow, SpendEntry } from "./cost.js";
 import type { FailureClass, FailureRecord } from "./failure-record.js";
 import type { IntakeItem, IntakeUpdate } from "./intake.js";
 import type { ApprovalReason } from "./plan.js";
+import type {
+  NewPreview,
+  PreviewDesired,
+  PreviewFailureReason,
+  PreviewPatch,
+  PreviewRow,
+  PreviewStatus,
+} from "./preview.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
 import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
@@ -313,6 +321,19 @@ export interface ProjectHost {
     project: Project,
     file: string,
   ): Promise<{ refs: number; defaultBranch?: string; headSha: string; dirty: boolean }>;
+  /**
+   * A detached worktree at `sha` in `<worktreesDir>/<tenant>/<project>/<name>`, or the existing
+   * one when it is at `sha` (milestone 6 design 6.2). `Workspace.branch` is "". Throws when `sha`
+   * is not a commit of the repository.
+   */
+  ensureSnapshot(
+    project: Project,
+    input: { name: string; sha: string; baseSha: string },
+  ): Promise<Workspace>;
+  /** Removes that worktree and prunes. False when the folder could not be deleted (files in use). */
+  removeSnapshot(project: Project, name: string): Promise<boolean>;
+  /** Tracked files of a workspace, with forward slashes (`git ls-files`). */
+  listFiles(ws: Workspace): Promise<string[]>;
 }
 
 /** The result of pushing one ref (design 10). */
@@ -652,4 +673,111 @@ export interface IntakeLedger {
     taskId: string,
     receivedAt: string,
   ): Promise<void>;
+}
+
+// Milestone 6 ports (design 6.2).
+
+/** Live state of previews, shared by the worker, the runner, and the CLI. Phase 1: SQLite. */
+export interface PreviewStore {
+  /** Allocates the next id of the task ("P1", "P2", ...) in one transaction. */
+  create(input: NewPreview): Promise<PreviewRow>;
+  get(ref: TaskRef, previewId: string): Promise<PreviewRow | undefined>;
+  find(ref: TaskRef, unitId: string, commitSha: string): Promise<PreviewRow | undefined>;
+  /** By task, then preview number. */
+  list(
+    tenantId: string,
+    filter?: {
+      taskId?: string;
+      projectId?: string;
+      statuses?: PreviewStatus[];
+      desired?: PreviewDesired;
+    },
+  ): Promise<PreviewRow[]>;
+  /** Compare and set on `expect.status`; undefined when another process changed it first. */
+  update(
+    ref: TaskRef,
+    previewId: string,
+    expect: { status: PreviewStatus },
+    patch: PreviewPatch,
+  ): Promise<PreviewRow | undefined>;
+  /** Sets what should happen; the supervisor acts on it. Never changes `removed`. */
+  setDesired(
+    ref: TaskRef,
+    previewId: string,
+    desired: PreviewDesired,
+    reason?: string,
+  ): Promise<void>;
+  /**
+   * The same for every preview of a task that is not removed; `stopped` does not undo a removal
+   * that was asked for. Returns the number of rows changed.
+   */
+  setDesiredForTask(ref: TaskRef, desired: "stopped" | "removed", reason: string): Promise<number>;
+  /** The every_n_tasks counter of a product: adds one and returns it. */
+  bumpProjectCounter(ref: ProjectRef): Promise<number>;
+  /** Sets that counter to 0. */
+  resetProjectCounter(ref: ProjectRef): Promise<void>;
+}
+
+/** A started preview app. `exited` never rejects. */
+export type PreviewHandle = {
+  pid: number;
+  port: number;
+  url: string;
+  exited: Promise<{ code: number | null }>;
+};
+
+export type PreviewStartInput = {
+  workspace: Workspace;
+  commands: { install?: string; seed?: string; start: string };
+  /** Skip install and seed: they already ran in this workspace. */
+  prepared: boolean;
+  /** Extra variables for the app, on top of the scrubbed environment (design 10.1). `PORT` and the URL are added by the host. */
+  env: Record<string, string>;
+  publicEnvPrefixes: string[];
+  portRange: [number, number];
+  takenPorts: number[];
+  preferredPort?: number;
+  startPath?: string;
+  readyTimeoutMs: number;
+  installTimeoutMs: number;
+  seedTimeoutMs: number;
+  requireLoopback: boolean;
+  logFile: string;
+};
+
+export type PreviewStartResult =
+  | { ok: true; handle: PreviewHandle; prepared: true; loopback: "passed" | "skipped" }
+  | { ok: false; reason: PreviewFailureReason; detail: string; prepared: boolean };
+
+/**
+ * Where a preview runs. Phase 1: this machine (`LocalPreviewHost`). Phase 2: a hosting provider,
+ * where `prepare` uploads the source, `start` deploys and returns a protected URL, `stop` scales
+ * it down, and `remove` deletes the deployment. No method throws for a product or environment
+ * problem.
+ */
+export interface PreviewHost {
+  /** "local" in phase 1. */
+  readonly kind: string;
+  prepare(input: {
+    project: Project;
+    taskId: string;
+    previewId: string;
+    commitSha: string;
+    baseSha: string;
+  }): Promise<
+    | { ok: true; workspace: Workspace }
+    | { ok: false; reason: "commit_missing" | "worktree_failed"; detail: string }
+  >;
+  start(input: PreviewStartInput): Promise<PreviewStartResult>;
+  /** Stops the app and everything it started, and waits until the port is free or 10 seconds passed. */
+  stop(handle: PreviewHandle): Promise<void>;
+  /** Stops a process left by a dead runner, by pid. */
+  stopLeftover(input: { pid: number; startedAt: string }): Promise<void>;
+  /** Deletes the prepared source. False when files were still in use; the caller retries later. */
+  remove(input: { project: Project; taskId: string; previewId: string }): Promise<boolean>;
+}
+
+/** Opens a URL in the Operator's browser. Only `apptoria preview --open` calls it. */
+export interface UrlOpener {
+  open(url: string): Promise<{ ok: true } | { ok: false; detail: string }>;
 }

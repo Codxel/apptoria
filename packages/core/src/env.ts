@@ -64,6 +64,11 @@ export type RuntimeEnv = {
    * (milestone 5 design 3.6). It only turns the step off.
    */
   learningOff: boolean;
+  /**
+   * `APPTORIA_PREVIEWS` is `0`, `off`, or `false`: no preview is recorded or started in this
+   * session (milestone 6 design 3.6). It only turns previews off.
+   */
+  previewsOff: boolean;
 };
 
 type Env = Record<string, string | undefined>;
@@ -117,6 +122,7 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     fakeFallthrough: value("APPTORIA_FAKE_FALLTHROUGH") === "1",
     autoMergeOff: ["0", "off", "false"].includes(value("APPTORIA_AUTO_MERGE")?.toLowerCase() ?? ""),
     learningOff: ["0", "off", "false"].includes(value("APPTORIA_LEARNING")?.toLowerCase() ?? ""),
+    previewsOff: ["0", "off", "false"].includes(value("APPTORIA_PREVIEWS")?.toLowerCase() ?? ""),
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),
     agentConfigDir: join(home, "claude"),
     tempDir: join(home, "tmp"),

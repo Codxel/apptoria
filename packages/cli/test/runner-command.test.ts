@@ -191,6 +191,7 @@ describe("the daemon's environment", () => {
       fakeFallthrough: false,
       autoMergeOff: false,
       learningOff: false,
+      previewsOff: false,
       fakeScriptPath: "/abs/script.json",
       agentConfigDir: "/abs/home/claude",
       tempDir: "/abs/home/tmp",

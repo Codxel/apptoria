@@ -4,7 +4,8 @@
  * older build keeps working against a newer schema it knows; see docs/design/milestone-3.md 3.1
  * for the meaning of the milestone 3 columns (leases, runners, spend, publications) and
  * docs/design/milestone-4.md 3.1 for migration 4 (a data statement only), and
- * docs/design/milestone-5.md 3.1 for migration 5 (three new tables, nothing else changes).
+ * docs/design/milestone-5.md 3.1 for migration 5 (three new tables, nothing else changes), and
+ * docs/design/milestone-6.md 3.1 for migration 6 (the previews table).
  */
 export const MIGRATIONS: readonly string[] = [
   `
@@ -189,5 +190,44 @@ export const MIGRATIONS: readonly string[] = [
     received_at TEXT NOT NULL,
     PRIMARY KEY (tenant_id, source, external_id)
   );
+  `,
+  // Migration 6 (docs/design/milestone-6.md 3.1): one table, the live state of previews that
+  // the worker, the runner, and the CLI share. Additive; no task is touched (`previewing` had no
+  // handler). The every_n_tasks counter lives in `factory_meta`.
+  `
+  CREATE TABLE previews (
+    tenant_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    preview_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    unit_id TEXT NOT NULL,
+    increment_id TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    base_sha TEXT NOT NULL,
+    trigger TEXT NOT NULL,
+    status TEXT NOT NULL,
+    desired TEXT NOT NULL,
+    reason TEXT,
+    detail TEXT,
+    port INTEGER,
+    url TEXT,
+    pid INTEGER,
+    runner_id TEXT,
+    host TEXT,
+    worktree INTEGER NOT NULL DEFAULT 0,
+    prepared INTEGER NOT NULL DEFAULT 0,
+    notified INTEGER NOT NULL DEFAULT 0,
+    failure_recorded INTEGER NOT NULL DEFAULT 0,
+    requested_by TEXT NOT NULL,
+    requested_at TEXT NOT NULL,
+    started_at TEXT,
+    stopped_at TEXT,
+    removed_at TEXT,
+    last_opened_at TEXT,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, task_id, preview_id)
+  );
+  CREATE INDEX previews_by_status ON previews (tenant_id, status, desired);
+  CREATE INDEX previews_by_project ON previews (tenant_id, project_id, requested_at);
   `,
 ];
