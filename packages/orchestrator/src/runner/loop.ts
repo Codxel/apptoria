@@ -65,6 +65,8 @@ export type LoopDeps = Omit<ExitDeps, "queue" | "settings"> & {
   dailyCapUsd?: number;
   /** Periodic jobs (design 5.8), at most one running at a time. */
   housekeeping?: Pick<Housekeeping, "tick" | "idle">;
+  /** The preview supervisor (milestone 6 design 6.7): ticked after housekeeping, shut down before the runner is marked stopped. */
+  previews?: { tick(): Promise<void>; shutdown(): Promise<unknown> };
 };
 
 type Running = { lease: Lease; task: RunningTask; exit?: WorkerExit; yieldAsked?: boolean };
@@ -265,6 +267,15 @@ export async function runnerTick(
   // 7. Housekeeping: start one due job when none runs.
   await deps.housekeeping?.tick();
 
+  // 7b. Previews (milestone 6 design 6.7): a failure is logged and never leaves the tick.
+  if (deps.previews) {
+    try {
+      await deps.previews.tick();
+    } catch (error) {
+      log(deps, `Preview tick failed: ${(error as Error).message}`);
+    }
+  }
+
   // 8. --once: exit when idle.
   if (options.once && state.running.size === 0 && !claimed) return { exit: true, reason: "idle" };
   return { exit: false };
@@ -296,6 +307,17 @@ export async function runLoop(
   }
   // A housekeeping job in flight finishes before the runner is marked stopped.
   await deps.housekeeping?.idle();
+  // Every preview of this runner stops with it (milestone 6 design 6.5).
+  if (deps.previews) {
+    try {
+      const stopped = await deps.previews.shutdown();
+      if (typeof stopped === "number" && stopped > 0) {
+        log(deps, `${stopped === 1 ? "1 preview" : `${stopped} previews`} stopped with the runner`);
+      }
+    } catch (error) {
+      log(deps, `Could not stop the previews: ${(error as Error).message}`);
+    }
+  }
   try {
     await deps.registry.markStopped(deps.runnerId, reason);
   } catch (error) {

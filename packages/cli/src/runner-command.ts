@@ -7,6 +7,7 @@ import {
   CompositeNotifier,
   FileNotifier,
   follow,
+  LocalPreviewHost,
   lastLine,
   localLiveness,
   makeScrubber,
@@ -16,12 +17,14 @@ import {
   SqliteRunnerRegistry,
   SqliteTaskStore,
   SystemClock,
+  secretNeedles,
   tailLines,
 } from "@apptoria/adapters";
 import {
   type Lease,
   loadRuntimeEnv,
   type Notifier,
+  previewSettings,
   type RunnerInfo,
   type RuntimeEnv,
   type TaskRecord,
@@ -36,6 +39,7 @@ import {
   type HousekeepingJob,
   intakePollJob,
   isRunnable,
+  PreviewSupervisor,
   runLoop,
   runnerSettings,
   type StopMode,
@@ -267,6 +271,32 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
       ],
       { clock, log },
     );
+    // Previews are child processes of this runner (milestone 6 design 6.7).
+    const previewConfig = previewSettings(config);
+    const previews = new PreviewSupervisor({
+      tenantId: env.tenantId,
+      previews: app.previews,
+      host: new LocalPreviewHost({ projectHost: app.host, tempDir: env.tempDir }),
+      projectHost: app.host,
+      projects: app.projects,
+      store: app.store,
+      runLog: app.runLog,
+      notifier,
+      clock,
+      settings: previewConfig,
+      runnerId,
+      hostName: host,
+      secrets: secretNeedles(io.env),
+      prefix: commandPrefix(io.env),
+      liveness: (now) => localLiveness(now),
+      enabled: previewConfig.enabled && !env.previewsOff,
+      log,
+    });
+    try {
+      await previews.startup();
+    } catch (error) {
+      log(`Could not check the previews of an earlier runner: ${(error as Error).message}`);
+    }
     let localStop: StopMode | undefined;
     const onSignal = () => {
       localStop = "now";
@@ -299,6 +329,7 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
           ledger: app.ledger,
           ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
           housekeeping,
+          previews,
         },
         { once: options.once, localStop: () => localStop },
       );

@@ -592,6 +592,15 @@ Steps 1 to 4 are quick (a kill and a folder delete). Only one start runs at a ti
 - `runner-command.ts` builds the supervisor for `runner start --foreground` (the daemon) and calls `startup()` once after the runner registered. `--once` runs shut previews down when the loop ends, like any stop.
 - Previews take no task slot and hold no lease.
 
+As built (WP6):
+- `startup()` marks every `starting` or `running` row that another runner left, whatever its host (this covers a restored backup, section 13); it kills a recorded pid only when the row's host is this machine, the pid is alive, and `started_at` is not from before the boot.
+- A stop or an exit keeps a removal that was already asked for (desired `removed` and its reason stay).
+- A failed row whose failure is not recorded yet (`failure_recorded` 0) on a task that is not finished keeps its code in `reason` when the hourly pass expires it; the removal deletes its worktree but leaves the row `failed` until the task's learning step records it. Rows of a finished task are removed at once (their failures were recorded by the merge or cancel path).
+- `shutdown()` waits for a start in flight before it stops everything, so a stop during an install waits for the install.
+- The ready notice joins the first three step titles of `what-to-test.md` with `; `. The runner log gets `N previews stopped with the runner` after the shutdown.
+- `--once` runners also tick the supervisor and shut it down when the loop ends.
+- `compose()` wires `SqlitePreviewStore` and `runnerLive` (a live runner in the registry) and exposes `previews` on `Composed`.
+
 ---
 
 ## 7. `LocalPreviewHost` and the code checks

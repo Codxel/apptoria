@@ -122,6 +122,7 @@ export {
   publishPreview,
 } from "./preview/publish.js";
 export { latestVerified, type PreviewRequestResult } from "./preview/request.js";
+export { PreviewSupervisor, type PreviewSupervisorDeps } from "./preview/supervisor.js";
 export { leakNote, writeClientArtifact } from "./publish.js";
 export { CLIENT_LABELS, clientLabels } from "./render/i18n.js";
 export { renderPlanClient } from "./render/plan-client.js";
