@@ -776,6 +776,15 @@ Feedback is taken only when an increment unit is verified. After the last increm
 - `apptoria review T-NNNN` lists the waiting entries and prints the command that turns them into a fix list: `<prefix> reject T-NNNN --comments-file <path to feedback.json text>`; the CLI writes the texts to `previews/feedback-pending.txt` for that purpose. `apptoria approve` prints one line that feedback was not used and merges as asked: the Operator decides.
 - Why not a new analysis here: after the last increment the task is in the review rounds, whose cursor (`reviewRound`, `fixRound`, `cycleBase`) cannot be left and re-entered safely in the time this milestone has. The reject path already feeds the Operator's text to the builder.
 
+As built (WP7):
+- `addFeedback` (`Orchestrator.addPreviewFeedback`) throws for an empty text or one over 4,000 characters, and answers `{ status: "recorded", previewId, entryId, ref, state, when: "next_increment" | "past_last", nextIncrementId? }` or `{ status: "refused", reason: "finished" | "no_preview", state }`; `past_last` means the run state has a review round, `nextIncrementId` is set while the task builds or verifies. The CLI of WP8 turns them into the lines of 11.1.
+- Feedback is read whenever a preview store is wired, also with previews off, so an entry recorded earlier is not lost.
+- `approvedBefore` comes from the approval records of plan versions up to the one the feedback was given on (the version of the newest `spec.v<N>.json`), so the approval of the updated plan never counts. The previous spec for `specScopeChanged` and the frozen increments is that same copy.
+- `resumeAfterPlan` removes `feedbackResume` only after the move, so a crash in between repeats the same move instead of starting the build at I1. A crash between the run state of `sendFeedbackToAnalysis` and its move is caught by `advance`: `feedbackResume` with `pendingFeedback` set moves to `analyzing` again.
+- `01-spec/input.json` records `builtIncrements` for a feedback round.
+- `resolvePreviewCommands` takes `hasDependencies` (from `readPreviewFacts`): a package with no dependencies gets no install command, as `discoverVerification` decides (7.1 says the install is built "as discoverVerification builds it"; WP1 always added one).
+- In O1 step 9 P4 may take the port P1 freed, so the test checks that P1's server is gone, not that its old port is closed.
+
 The preview of the last increment is removed when the task merges (the Operator's decision). With automatic merge and a low-risk change that can be minutes after the notice; open point 2 names the alternative.
 
 ---

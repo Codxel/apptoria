@@ -296,6 +296,14 @@ describe("resolvePreviewCommands (K4)", () => {
       install: "npm ci",
       sources: { install: "package manager" },
     });
+    // A package without dependencies installs nothing, as verification decides.
+    expect(
+      resolvePreviewCommands({
+        ...base,
+        packageJson: { scripts: onlyStart },
+        hasDependencies: false,
+      }).install,
+    ).toBeUndefined();
     const { packageJson: _pkg, ...noPackage } = base;
     const none = resolvePreviewCommands(noPackage);
     expect(none.start).toBeUndefined();

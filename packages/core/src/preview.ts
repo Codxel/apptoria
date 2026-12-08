@@ -343,6 +343,11 @@ export function resolvePreviewCommands(input: {
   packageManager: PackageManagerName;
   hasLockfile: boolean;
   hasPreviewMd: boolean;
+  /**
+   * The package declares dependencies. False means no install, as verification's discovery
+   * decides; undefined counts as true.
+   */
+  hasDependencies?: boolean;
 }): PreviewCommands {
   const { factoryJson, packageJson, packageManager: pm } = input;
   const sources: Record<string, string> = {};
@@ -375,7 +380,12 @@ export function resolvePreviewCommands(input: {
   const install = first("install", [
     ["preview.install", factoryJson?.preview?.install],
     ["verify.install", factoryJson?.verify?.install],
-    ["package manager", packageJson ? packageInstallCommand(pm, input.hasLockfile) : undefined],
+    [
+      "package manager",
+      packageJson && input.hasDependencies !== false
+        ? packageInstallCommand(pm, input.hasLockfile)
+        : undefined,
+    ],
   ]);
   const sampleData: PreviewSampleData = seed
     ? "seed_script"

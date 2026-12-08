@@ -11,6 +11,7 @@ import { type Ctx, event, moveTask } from "../context.js";
 import type { Outcome } from "../handlers/types.js";
 import type { BuildUnit } from "../handlers/unit.js";
 import { requireRunState, updateRunState, without, writeRunState } from "../run-state.js";
+import { moveToAnalysis, pendingFeedback, sendFeedbackToAnalysis } from "./feedback.js";
 import { markRequestUsed, pendingRequest, previewsEnabled } from "./publish.js";
 
 /** Note of the move into review round 1 after the last increment is verified. */
@@ -138,6 +139,18 @@ export async function advance(
       `Fix for round ${unit.round} verified. Review round ${next}`,
     );
     return "continue";
+  }
+  // Feedback waiting (design 4.2 step 2), also at the last increment (open point 3).
+  if (state.feedbackResume && state.pendingFeedback !== undefined) {
+    // A crash after the run state was written and before the move: move again.
+    return moveToAnalysis(ctx, from, state.round + 1, state.consumedFeedback?.slice(-1) ?? []);
+  }
+  // Read whenever a preview store is wired: an entry recorded while previews were on still counts.
+  if (ctx.d.previews) {
+    const pending = await pendingFeedback(ctx, state);
+    if (pending.length > 0) {
+      return sendFeedbackToAnalysis(ctx, from, { state, spec, unit, pending });
+    }
   }
   if (unit.index + 1 < spec.increments.length) {
     await writeRunState(runLog, ctx.ref, {

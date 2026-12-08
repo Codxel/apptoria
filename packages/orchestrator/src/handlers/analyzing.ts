@@ -9,7 +9,6 @@ import {
 } from "@apptoria/core";
 import { guardFor, supervisorPolicy } from "@apptoria/hooks";
 import { analyzeCall, planCall, validateAnalysis, validatePlan } from "@apptoria/machines";
-import { planApprovalReasons } from "../approval-rules.js";
 import { computeCost } from "../budget.js";
 import {
   block,
@@ -27,6 +26,7 @@ import {
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
+import { frozenIncrements, planReasons } from "../preview/feedback.js";
 import { writeClientArtifact } from "../publish.js";
 import { renderPlanClient } from "../render/plan-client.js";
 import { renderPlanInternal } from "../render/plan-internal.js";
@@ -239,6 +239,8 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
     if (!allowed.ok) return undefined;
     const roots = brainRoots(ctx, ws);
     const history = await loadHistory(ctx, round);
+    // Milestone 6 design 9.3: a plan updated by preview feedback keeps the built increments.
+    const frozen = await frozenIncrements(ctx, state);
     await runLog.writeJson(
       ctx.ref,
       paths.specInput,
@@ -248,6 +250,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
         round,
         planVersion,
         analysis: paths.analysis(round),
+        ...(frozen ? { builtIncrements: frozen.increments.map((i) => i.id) } : {}),
       },
       "internal",
     );
@@ -260,10 +263,12 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
         cwd: ws.path,
         factoryBrainDir: ctx.d.factoryBrainDir,
         ...supervisorTools(ctx, ws),
+        ...(frozen ? { built: frozen } : {}),
         validate: (output) =>
           validatePlan(output, {
             brainExists: (layer, path) => ctx.d.brain.exists(roots, layer, path),
             leakOptions: leakOptions(ctx),
+            ...(frozen ? { frozen } : {}),
           }),
       }),
       round,
@@ -293,7 +298,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
   }
 
   const spec = SpecSchema.parse(await runLog.readJson(ctx.ref, paths.spec));
-  const reasons = planApprovalReasons(ctx.task, analysis, spec, ctx.d.env.operator);
+  const reasons = await planReasons(ctx, state, analysis, spec);
   const cost = await computeCost(runLog, ctx.ref, ctx.task);
   await writeClientArtifact(
     ctx.d,

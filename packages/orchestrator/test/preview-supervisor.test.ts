@@ -148,8 +148,8 @@ describe("preview supervisor (milestone 6 WP6)", { timeout: 120_000 }, () => {
     expect(w.host.prepares).toEqual(["P1"]);
     expect(w.host.starts).toHaveLength(1);
     const input = w.host.starts[0]?.input;
+    // No dependencies: no install, as verification decides.
     expect(input?.commands).toEqual({
-      install: "npm install",
       seed: "npm run seed:preview",
       start: "npm run preview",
     });

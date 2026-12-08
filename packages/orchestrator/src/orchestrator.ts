@@ -37,6 +37,7 @@ import { recordFailure } from "./learning/failures.js";
 import { type IntakeResult, intakeItem, type PollSummary, pollIntake } from "./learning/intake.js";
 import { learningSwitches } from "./learning/switches.js";
 import { markTaskPreviewsRemoved } from "./preview/cleanup.js";
+import { type AddFeedbackInput, type AddFeedbackResult, addFeedback } from "./preview/feedback.js";
 import { type PreviewRequestResult, requestPreviewImpl } from "./preview/request.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
 
@@ -146,6 +147,16 @@ export type Orchestrator = {
    * the newest verified commit. Otherwise the preview is made at the next verified unit.
    */
   requestPreview(tenantId: string, taskId: string, by: string): Promise<PreviewRequestResult>;
+  /**
+   * `apptoria preview T-NNNN --feedback` (milestone 6 design 9.1): records one feedback entry on
+   * a preview of the task, without the task lock. It goes into the analysis when the next
+   * increment is verified. Throws for an empty text or one over 4,000 characters.
+   */
+  addPreviewFeedback(
+    tenantId: string,
+    taskId: string,
+    input: AddFeedbackInput,
+  ): Promise<AddFeedbackResult>;
 };
 
 /** `apptoria brain approve|apply` (milestone 5 design 7.2 and section 11). */
@@ -352,6 +363,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     intakeChannels: deps.intakeChannels ?? [],
 
     requestPreview: (tenantId, taskId, by) => requestPreviewImpl(d, ref(tenantId, taskId), by),
+
+    addPreviewFeedback: (tenantId, taskId, input) => addFeedback(d, ref(tenantId, taskId), input),
 
     revertBrain: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx) => {

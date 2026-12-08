@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { type PlanApproval, PlanApprovalSchema, type RunState } from "@apptoria/core";
-import { planApprovalReasons } from "../approval-rules.js";
 import { type Ctx, moveTask } from "../context.js";
+import { reviewingNote } from "../preview/advance.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
+import { planReasons } from "../preview/feedback.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { readApproval, readSpec, requireAnalysis } from "./load.js";
 import { paths } from "./paths.js";
@@ -21,7 +22,7 @@ async function currentPlan(ctx: Ctx) {
   const spec = await readSpec(ctx);
   const md = await ctx.d.runLog.readText(ctx.ref, paths.planInternal);
   if (md === undefined) throw new Error(`${ctx.task.id} has no plan.internal.md`);
-  const reasons = planApprovalReasons(ctx.task, analysis, spec, ctx.d.env.operator);
+  const reasons = await planReasons(ctx, state, analysis, spec);
   return { state, md, reasons, sha: createHash("sha256").update(md).digest("hex") };
 }
 
@@ -33,6 +34,41 @@ async function recordApproval(ctx: Ctx, approval: PlanApproval): Promise<void> {
 
 function resetBuildCursor(state: RunState): RunState {
   return { ...without(state, "lastCiFailure", "blockedFrom"), incrementIndex: 0, attempt: 1 };
+}
+
+/**
+ * After a plan approval (milestone 6 design 9.3): without `feedbackResume` the build starts at the
+ * first increment, as before. With it, the built increments are kept: the build goes on at the
+ * first increment not built, or to review round 1 when every increment is built. `feedbackResume`
+ * is removed only after the move, so a crash in between repeats the same move.
+ */
+async function resumeAfterPlan(
+  ctx: Ctx,
+  state: RunState,
+  from: "plan_ready" | "plan_review",
+  note: string,
+): Promise<void> {
+  if (!state.feedbackResume) {
+    await writeRunState(ctx.d.runLog, ctx.ref, resetBuildCursor(state));
+    await moveTask(ctx, from, "building", note);
+    return;
+  }
+  const spec = await readSpec(ctx);
+  const builtCount = state.feedbackResume.builtCount;
+  const next: RunState = {
+    ...without(state, "lastCiFailure", "blockedFrom"),
+    incrementIndex: builtCount,
+    attempt: 1,
+  };
+  if (builtCount < spec.increments.length) {
+    await writeRunState(ctx.d.runLog, ctx.ref, next);
+    await moveTask(ctx, from, "building", `${note}; ${builtCount} increment(s) already built`);
+  } else {
+    await writeRunState(ctx.d.runLog, ctx.ref, { ...next, reviewRound: 1 });
+    await moveTask(ctx, from, "reviewing", reviewingNote(state.workspace?.branch ?? ""));
+  }
+  const after = await requireRunState(ctx.d.runLog, ctx.ref);
+  await writeRunState(ctx.d.runLog, ctx.ref, without(after, "feedbackResume"));
 }
 
 /** plan_ready: approval rules in code; no reason means automatic approval. */
@@ -65,8 +101,7 @@ export async function handlePlanReady(ctx: Ctx): Promise<Outcome> {
       message: `Plan v${state.planVersion} approved automatically (no approval rule applies): ${spec.goal} See ${paths.planInternal} in the run folder.`,
     });
   }
-  await writeRunState(ctx.d.runLog, ctx.ref, resetBuildCursor(state));
-  await moveTask(ctx, "plan_ready", "building", "plan approved automatically");
+  await resumeAfterPlan(ctx, state, "plan_ready", "plan approved automatically");
   return "continue";
 }
 
@@ -132,11 +167,10 @@ async function applyDecision(
   switch (decision) {
     case "approved":
     case "auto":
-      await writeRunState(ctx.d.runLog, ctx.ref, resetBuildCursor(state));
-      await moveTask(
+      await resumeAfterPlan(
         ctx,
+        state,
         "plan_review",
-        "building",
         `plan v${state.planVersion} approved by ${decidedBy}`,
       );
       return;

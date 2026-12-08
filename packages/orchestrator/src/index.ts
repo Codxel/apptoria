@@ -112,6 +112,16 @@ export {
 } from "./preview/cleanup.js";
 export { type PreviewFacts, readPreviewFacts } from "./preview/facts.js";
 export {
+  type AddFeedbackInput,
+  type AddFeedbackResult,
+  addFeedback,
+  type PendingFeedbackEntry,
+  pendingFeedback,
+  planReasons,
+  sendFeedbackToAnalysis,
+  specBeforeFeedback,
+} from "./preview/feedback.js";
+export {
   LOCAL_PREVIEW_HOST,
   localDate,
   markRequestUsed,

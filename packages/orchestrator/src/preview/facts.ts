@@ -58,12 +58,16 @@ export async function readPreviewFacts(
   else if (await exists("yarn.lock")) packageManager = "yarn";
   else if ((await exists("bun.lockb")) || (await exists("bun.lock"))) packageManager = "bun";
   const hasLockfile = packageManager !== "npm" || (await exists("package-lock.json"));
+  const hasDependencies = [pkg?.dependencies, pkg?.devDependencies, pkg?.optionalDependencies].some(
+    (deps) => typeof deps === "object" && deps !== null && Object.keys(deps).length > 0,
+  );
   const commands = resolvePreviewCommands({
     ...(factoryJson ? { factoryJson } : {}),
     ...(packageJson ? { packageJson } : {}),
     packageManager,
     hasLockfile,
     hasPreviewMd: previewMd !== undefined,
+    hasDependencies,
   });
   return {
     ...(factoryJson ? { factoryJson } : {}),
