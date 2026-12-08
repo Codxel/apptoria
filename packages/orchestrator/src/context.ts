@@ -231,7 +231,7 @@ export function mergeGateNote(status: MergeGateStatus): string {
   switch (status.status) {
     case "foreign_hooks_path":
     case "foreign_hook":
-      return `Merge hooks not installed${why}. Hand merges of factory branches are not checked; run "factory hooks install --print" for the line to add to the product's own hook`;
+      return `Merge hooks not installed${why}. Hand merges of factory branches are not checked; run "apptoria hooks install --print" for the line to add to the product's own hook`;
     default:
       return `Merge hooks not installed (${status.status})${why}. Hand merges of factory branches are not checked`;
   }
@@ -464,7 +464,7 @@ export function spendHook(ctx: Ctx): SpendHook | undefined {
 /**
  * Writes the metas of one step run and then records them in the spend ledger. The meta files
  * stay the truth: a ledger failure is reported through `spend.onError` and never fails the step
- * (`factory cost --rebuild` recovers it).
+ * (`apptoria cost --rebuild` recovers it).
  */
 export async function writeStepMetas(
   runLog: RunLog,

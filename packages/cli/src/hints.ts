@@ -9,13 +9,29 @@ import {
 } from "@apptoria/core";
 
 /**
- * How to write a factory command so the Operator can paste it back (design 8.7):
- * `corepack pnpm factory` when started through a pnpm script under Corepack, `pnpm factory` under
- * plain pnpm, else `factory` (linked or run in the image).
+ * How to write a command so the Operator can paste it back (design 8.7, decision 0024):
+ * `corepack pnpm apptoria` when started through a pnpm script under Corepack, `pnpm apptoria` under
+ * plain pnpm, else `apptoria` (linked or run in the image). Hints always use the `apptoria` name,
+ * also when the CLI was started through the old `factory` alias.
  */
 export function commandPrefix(env: Record<string, string | undefined>): string {
-  if (!env.npm_lifecycle_event) return "factory";
-  return env.COREPACK_ROOT ? "corepack pnpm factory" : "pnpm factory";
+  if (!env.npm_lifecycle_event) return "apptoria";
+  return env.COREPACK_ROOT ? "corepack pnpm apptoria" : "pnpm apptoria";
+}
+
+/**
+ * The notice printed on stderr when the CLI was started through the old `factory` name
+ * (decision 0024), undefined otherwise. `script` is the pnpm script name and `bin` the base name
+ * of the started file.
+ */
+export function aliasNotice(
+  script: string | undefined,
+  bin: string | undefined,
+): string | undefined {
+  const old = script === "factory" || /^factory(\.(cmd|ps1|exe))?$/i.test(bin ?? "");
+  return old
+    ? "Note: the command is now called apptoria; factory still works for now and will be removed later."
+    : undefined;
 }
 
 /** What the recorded `risk-gate` check says about a task (milestone 4 design section 9). */

@@ -15,7 +15,7 @@ type PreviewConfig = {
     | "per_milestone"    // one per usable increment in the plan (default for new_project)
     | "every_n_tasks"    // every N completed tasks in the project
     | "daily"            // one per day if there was progress
-    | "on_demand";       // only when the requester asks ("factory preview T-0042")
+    | "on_demand";       // only when the requester asks ("apptoria preview T-0042")
   n?: number;            // for every_n_tasks
   notify: boolean;       // notify the requester with the URL and what to test
 };
@@ -55,7 +55,7 @@ flowchart LR
 
 | Phase | How |
 |---|---|
-| 1 (personal tool) | Local: the orchestrator starts the app from the task's worktree on a free port (for example `http://localhost:4317`) with a local database seeded with sample data, and stops it when the task merges. `factory preview T-NNNN` opens it. Nothing is deployed to the internet. |
+| 1 (personal tool) | Local: the orchestrator starts the app from the task's worktree on a free port (for example `http://localhost:4317`) with a local database seeded with sample data, and stops it when the task merges. `apptoria preview T-NNNN` opens it. Nothing is deployed to the internet. |
 | 2 (clients) | Hosted preview deployments (provider decided in phase 2, behind the `PreviewHost` interface). The URL and the "what to test" note go to the Operator, who decides whether and when to share them with the Client and enters the Client's feedback in the task. |
 | 3 (self-service) | The preview is shown inside the platform, next to the chat with the User, who comments directly. |
 

@@ -158,7 +158,7 @@ describe.skipIf(!built)("merge hooks with the real CLI (X1)", { timeout: 180_000
     expect(refused.status, refused.out).not.toBe(0);
     expect(refused.out).toContain("ApptorIA risk gate: this merge is refused.");
     expect(refused.out).toContain(`T-0001 (${one.branch}): risk medium, not approved.`);
-    expect(refused.out).toContain("factory approve T-0001");
+    expect(refused.out).toContain("apptoria approve T-0001");
     gitRun(repo, "merge", "--abort");
     expect(git(repo, "rev-parse", "main")).toBe(mainTip);
 

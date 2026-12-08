@@ -23,14 +23,14 @@ import { loadFactoryConfig } from "./load-config.js";
 import { parse, UsageError } from "./task-command.js";
 
 /**
- * `factory new <project> [--stack web] [--name "<display name>"] [--lang es|en] [--dir <path>]`
- * and `factory new --list-stacks` (milestone 5 design 9.3): a new local product repo from a
+ * `apptoria new <project> [--stack web] [--name "<display name>"] [--lang es|en] [--dir <path>]`
+ * and `apptoria new --list-stacks` (milestone 5 design 9.3): a new local product repo from a
  * stack profile's template brain, one commit, registered, with the merge hooks. Calls no model,
  * needs no key, uses no network, and installs nothing.
  */
 
-const USAGE = `Usage: factory new <project> [--stack web] [--name "<display name>"] [--lang es|en] [--dir <path>]
-       factory new --list-stacks`;
+const USAGE = `Usage: apptoria new <project> [--stack web] [--name "<display name>"] [--lang es|en] [--dir <path>]
+       apptoria new --list-stacks`;
 
 export const DEFAULT_STACK = "web";
 

@@ -18,15 +18,15 @@ import { loadFactoryConfig } from "./load-config.js";
 import { parse, UsageError } from "./task-command.js";
 
 /**
- * `factory hooks status [<project>]`, `factory hooks install [<project> | --all] [--print]`, and
- * `factory hooks remove [<project> | --all]` (milestone 4 design section 9): the merge hooks of
+ * `apptoria hooks status [<project>]`, `apptoria hooks install [<project> | --all] [--print]`, and
+ * `apptoria hooks remove [<project> | --all]` (milestone 4 design section 9): the merge hooks of
  * design section 8 in each product repo. `status` exit 0; `install` exit 2 when a product could
  * not be protected; `remove` deletes only the factory's own files.
  */
 
-const USAGE = `Usage: factory hooks status [<project>]
-       factory hooks install [<project> | --all] [--print]
-       factory hooks remove [<project> | --all]`;
+const USAGE = `Usage: apptoria hooks status [<project>]
+       apptoria hooks install [<project> | --all] [--print]
+       apptoria hooks remove [<project> | --all]`;
 
 /** How each merge hook state reads in `hooks status` and `doctor`. */
 export const GATE_HOOK_STATE_TEXT: Readonly<Record<GateHookState, string>> = {

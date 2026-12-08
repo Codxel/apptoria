@@ -140,7 +140,7 @@ export type Orchestrator = {
   readonly intakeChannels: readonly IntakeChannel[];
 };
 
-/** `factory brain approve|apply` (milestone 5 design 7.2 and section 11). */
+/** `apptoria brain approve|apply` (milestone 5 design 7.2 and section 11). */
 export type BrainApplyInput = {
   decidedBy: string;
   /** Default: every waiting entry. */
@@ -150,7 +150,7 @@ export type BrainApplyInput = {
   only?: "pending_apply";
 };
 
-/** `factory brain learn` (milestone 5 design 6.5). */
+/** `apptoria brain learn` (milestone 5 design 6.5). */
 export type LearnInput = { by: string; addBudgetUsd?: number };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */

@@ -20,7 +20,7 @@ export type Io = {
   stdin?: NodeJS.ReadableStream;
   /** Whether `stdin` is an interactive terminal. Default `process.stdin.isTTY`. */
   isTTY?: boolean;
-  /** The working folder, for `factory gate` run by a git hook. Default `process.cwd()`. */
+  /** The working folder, for `apptoria gate` run by a git hook. Default `process.cwd()`. */
   cwd?: string;
   /** Raw output for prompts. Defaults to a stream that forwards whole lines to `out`. */
   stdout?: NodeJS.WritableStream;

@@ -26,12 +26,12 @@ function home() {
   return { base, env: { APPTORIA_HOME: join(base, "home") } };
 }
 
-describe("factory runner (in process)", () => {
+describe("apptoria runner (in process)", () => {
   it("runner status exits 4 when no runner is running", async () => {
     const { base, env } = home();
     const t = io(env, base);
     expect(await run(["runner", "status"], t.io)).toBe(4);
-    expect(t.out[0]).toBe("Runner: not running. Start it with: factory runner start");
+    expect(t.out[0]).toBe("Runner: not running. Start it with: apptoria runner start");
     const json = io(env, base);
     expect(await run(["runner", "status", "--json"], json.io)).toBe(4);
     expect(JSON.parse(json.out.join("\n"))).toMatchObject({ running: false, slotsInUse: 0 });
@@ -94,7 +94,7 @@ describe("factory runner (in process)", () => {
       expect(text).toContain(`${deferred}  waits until`);
       expect(text).toContain("the last run stopped unexpectedly");
       expect(text).toContain(
-        "The runner is running an older build. Restart it: factory runner restart",
+        "The runner is running an older build. Restart it: apptoria runner restart",
       );
     } finally {
       await store.close();
@@ -139,7 +139,7 @@ describe("factory runner (in process)", () => {
     expect(await run(["runner", "autostart", "--print"], t.io)).toBe(0);
     const text = t.out.join("\n");
     expect(text).toContain(`cd /d "${base}"`);
-    expect(text).toContain("corepack pnpm factory runner start");
+    expect(text).toContain("corepack pnpm apptoria runner start");
     expect(text).toContain("[Service]");
     expect(text).toContain("Nothing was written.");
     expect(readdirSync(base)).toEqual(before);
@@ -154,7 +154,7 @@ describe("factory runner (in process)", () => {
     expect(await run(["runner", "start", "--slots", "0"], io(env, base).io)).toBe(1);
   });
 
-  it("factory worker needs a task id and a lease", async () => {
+  it("apptoria worker needs a task id and a lease", async () => {
     const { base, env } = home();
     const t = io(env, base);
     expect(await run(["worker", "T-0001"], t.io)).toBe(1);

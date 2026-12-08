@@ -2,7 +2,7 @@ import { z } from "zod";
 import { BRAIN_PATH_PATTERN } from "./analysis.js";
 
 /**
- * `brain/templates/<id>/stack.json`: a stack profile that `factory new` copies (milestone 5
+ * `brain/templates/<id>/stack.json`: a stack profile that `apptoria new` copies (milestone 5
  * design 9.1). The files to copy are in `brain/templates/<id>/files/`.
  */
 export const StackProfileSchema = z.strictObject({

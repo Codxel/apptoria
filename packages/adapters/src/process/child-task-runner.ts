@@ -33,7 +33,7 @@ const BY_CODE = new Map<number, WorkerExit["kind"]>([
 ]);
 
 /**
- * The phase 1 `TaskRunner` (design 4.2): one `factory worker T-NNNN --lease <id>` process per
+ * The phase 1 `TaskRunner` (design 4.2): one `apptoria worker T-NNNN --lease <id>` process per
  * task, in the factory folder, hidden, stdin ignored, output appended to the task log. The
  * worker writes the log itself, so it keeps working if the runner dies. `detached` on POSIX
  * only, so `killTree` reaches its process group.

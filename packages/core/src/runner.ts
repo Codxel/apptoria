@@ -25,7 +25,7 @@ export type Lease = {
 /** How a lease ended. `crashed` and `expired` count as an abandon; `settled` resets the count. */
 export type LeaseOutcome = "settled" | "yielded" | "stopped" | "locked" | "crashed" | "expired";
 
-/** A lease with how it ended, for the history in `factory status T-NNNN` (design 6.3). */
+/** A lease with how it ended, for the history in `apptoria status T-NNNN` (design 6.3). */
 export type LeaseHistoryEntry = Lease & {
   releasedAt?: string;
   outcome?: LeaseOutcome;
@@ -54,7 +54,7 @@ export const RUNNER_DEFAULTS = {
   crashRetrySeconds: 60,
 } as const;
 
-/** Exit codes of `factory worker`. */
+/** Exit codes of `apptoria worker`. */
 export const WORKER_EXIT = {
   settled: 0,
   crashed: 1,

@@ -30,7 +30,7 @@ function isTaskLocked(error: unknown): boolean {
 
 /**
  * A `TaskRunner` that drives the task in this process (design 4.2), with the same lease keeper
- * and exit rules as `factory worker` (design 5.4). Used by the loop tests and usable by a
+ * and exit rules as `apptoria worker` (design 5.4). Used by the loop tests and usable by a
  * one-slot container worker. `kill()` cannot stop a step in flight here: it ends the lease and
  * stops the drive at the next step boundary.
  */

@@ -75,7 +75,7 @@ export type Composed = {
 };
 
 /**
- * Fake runner over a JSON script that survives `factory resume`: each script list starts after
+ * Fake runner over a JSON script that survives `apptoria resume`: each script list starts after
  * the entries earlier processes already used for this task, counted from the task's step metas
  * (every agent call leaves exactly one). Lists are kept per task, so one process can run several
  * fake tasks, each from the start of the script.

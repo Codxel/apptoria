@@ -184,7 +184,7 @@ export async function recordFailure(ctx: Ctx, input: FailureInput): Promise<Fail
     }
   }
   if (record.class === "defect" && !seenBefore) {
-    const message = `Factory defect ${signature}: ${record.summary}. See factory failures`;
+    const message = `Factory defect ${signature}: ${record.summary}. See apptoria failures`;
     await event(ctx, {
       type: "notice",
       note: message,

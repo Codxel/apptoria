@@ -29,7 +29,7 @@ import { loadFactoryConfig } from "./load-config.js";
 import { askLine, EXIT, parse, UsageError } from "./task-command.js";
 
 const USAGE =
-  'factory publish <project> [--remote <name>] [--url <url>] [--message "<text>"] [--tag <name>] [--dry-run] [--yes]';
+  'apptoria publish <project> [--remote <name>] [--url <url>] [--message "<text>"] [--tag <name>] [--dry-run] [--yes]';
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -99,7 +99,7 @@ function validTag(name: string): boolean {
 const sha7 = (sha: string) => sha.slice(0, 7);
 
 /**
- * `factory publish <project>` (design 10, decision 0020 as amended on 2026-12-07): the only code
+ * `apptoria publish <project>` (design 10, decision 0020 as amended on 2026-12-07): the only code
  * path that pushes, and only from the Operator's foreground command. It delivers the product only:
  * one commit whose tree is the default branch's tree without the factory-internal paths
  * (`brain/`), authored by the Operator, with a neutral message, on top of the remote branch tip
@@ -450,10 +450,10 @@ function adviceFor(r: PushResult, defaultBranch: string): string {
     : `    Check that ${name} can be pushed, then publish again.`;
 }
 
-/** `factory projects`: each product with its location, remote, and last publication (design 10). */
+/** `apptoria projects`: each product with its location, remote, and last publication (design 10). */
 export async function projectsCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, { json: { type: "boolean" } });
-  if (positionals.length > 0) throw new UsageError("Usage: factory projects [--json]");
+  if (positionals.length > 0) throw new UsageError("Usage: apptoria projects [--json]");
   const env = envOf(io);
   const registry = new SqliteProjectRegistry({ path: env.dbPath });
   const publisher = publisherFor(env);

@@ -90,7 +90,7 @@ function cli(f: Fixture, args: string[], script?: string) {
   return { status: result.status, out: `${result.stdout}${result.stderr}` };
 }
 
-/** `factory new learn-app` in the data folder, plus a package.json with a test script. */
+/** `apptoria new learn-app` in the data folder, plus a package.json with a test script. */
 function newProduct(f: Fixture): string {
   const created = cli(f, ["new", "learn-app"]);
   expect(created.status, created.out).toBe(0);
@@ -188,10 +188,10 @@ describe.skipIf(!built)("learning through the CLI (child processes)", { timeout:
     const answered = cli(fx, ["answer", "T-0001", "--answers", answers, "--foreground"], task1);
     expect(answered.status, answered.out).toBe(0);
     expect(answered.out).toContain(
-      "T-0001 is done: Merged; 1 decision waits for your approval: factory brain show T-0001",
+      "T-0001 is done: Merged; 1 decision waits for your approval: apptoria brain show T-0001",
     );
-    // The command prefix depends on how the CLI was started (for example "pnpm factory" on CI).
-    expect(answered.out).toMatch(/Run: .*factory brain show T-0001 {2}\(the brain entries/);
+    // The command prefix depends on how the CLI was started (for example "pnpm apptoria" on CI).
+    expect(answered.out).toMatch(/Run: .*apptoria brain show T-0001 {2}\(the brain entries/);
     expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
       "Merge T-0001: Add notes to the app",
     );

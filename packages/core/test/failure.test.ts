@@ -14,7 +14,7 @@ describe("failure causes", () => {
       "Not retried: a tool the step needs was refused. Retrying cannot succeed until the factory is updated.",
     );
     expect(failureHint("auth")).toBe(
-      "Not retried: the provider rejected the key. Run factory status to see which variable is used.",
+      "Not retried: the provider rejected the key. Run apptoria status to see which variable is used.",
     );
   });
 

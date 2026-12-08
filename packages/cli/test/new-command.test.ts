@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 
-/** `factory new` in process (milestone 5 design 9.3). */
+/** `apptoria new` in process (milestone 5 design 9.3). */
 
 const MACHINES = [
   "normalizer",
@@ -48,7 +48,7 @@ function committed(repo: string, path: string): string {
   return git(repo, "show", `HEAD:${path}`);
 }
 
-describe("factory new (in process)", { timeout: 120_000 }, () => {
+describe("apptoria new (in process)", { timeout: 120_000 }, () => {
   let base: string;
   let factoryRoot: string;
   let env: Record<string, string>;
@@ -66,7 +66,7 @@ describe("factory new (in process)", { timeout: 120_000 }, () => {
       APPTORIA_HOME: join(factoryRoot, ".apptoria"),
       APPTORIA_CONFIG: configPath,
       APPTORIA_OPERATOR: "Operator One",
-      npm_lifecycle_event: "factory",
+      npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",
     };
   });
@@ -119,7 +119,7 @@ describe("factory new (in process)", { timeout: 120_000 }, () => {
     expect(text).toContain(`Created notes-app at ${repo}`);
     expect(text).toContain("Stack: web (Web app); profile brain/stacks/web.md");
     expect(text).toContain(
-      `corepack pnpm factory task "a home page that lists the main things a user keeps, with tests" --repo "${repo}" --kind new_project`,
+      `corepack pnpm apptoria task "a home page that lists the main things a user keeps, with tests" --repo "${repo}" --kind new_project`,
     );
     expect(git(repo, "log", "--format=%s|%an")).toBe("Start Notes|ApptorIA Factory");
     expect(git(repo, "status", "--porcelain")).toBe("");

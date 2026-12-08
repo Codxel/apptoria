@@ -95,7 +95,7 @@ const remoteMain = () => {
   }
 };
 
-describe("factory publish", () => {
+describe("apptoria publish", () => {
   it("no remote: exit 1 with the command to add one, and nothing changes", async () => {
     const c = io();
     expect(await run(["publish", "demo-app"], c.io)).toBe(1);
@@ -103,7 +103,7 @@ describe("factory publish", () => {
       "Product demo-app has no remote named origin. Create an empty repository",
     );
     expect(c.text()).toContain(
-      "factory publish demo-app --url https://github.com/<owner>/<repo>.git",
+      "apptoria publish demo-app --url https://github.com/<owner>/<repo>.git",
     );
     const unknown = io();
     expect(await run(["publish", "nope"], unknown.io)).toBe(1);

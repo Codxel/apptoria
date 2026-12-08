@@ -48,7 +48,7 @@ export interface TaskStore {
   events(tenantId: string, id: string): Promise<TaskEvent[]>;
   /**
    * Changes a created task's fields without a transition: the budget (`resume --add-budget`) and
-   * the state note (a refused `factory approve` records why).
+   * the state note (a refused `apptoria approve` records why).
    */
   patchTask(
     tenantId: string,
@@ -123,7 +123,7 @@ export interface RunningTask {
 }
 
 /**
- * Starts the work for a claimed lease: a `factory worker` child process in phase 1, the
+ * Starts the work for a claimed lease: a `apptoria worker` child process in phase 1, the
  * orchestrator in this process for tests and a one-slot container (the `Runner` of architecture
  * 8.1).
  */
@@ -249,7 +249,7 @@ export interface ProjectHost {
   /**
    * Removes the task worktree. `deleteBranchIfEmpty` deletes the branch when it has no commits
    * past the base; `deleteBranchIfMerged` deletes it when the default branch contains its tip
-   * (after `factory approve`, like `git branch -d`).
+   * (after `apptoria approve`, like `git branch -d`).
    */
   removeWorkspace(
     project: Project,
@@ -350,7 +350,7 @@ export type PushUpdate = { ref: string; source?: string };
 
 /**
  * Delivers a product to a remote that already exists (design 4.4 and section 10, decision 0020).
- * Only `factory publish`, the Operator's foreground command, uses it: never the runner, a worker,
+ * Only `apptoria publish`, the Operator's foreground command, uses it: never the runner, a worker,
  * or a housekeeping job. A local-phase tool.
  */
 export interface ProjectPublisher {
@@ -379,7 +379,7 @@ export interface ProjectPublisher {
   ): Promise<PushResult[]>;
 }
 
-/** One `factory publish` push of one ref, as recorded in `publications` (`sha`: the delivery). */
+/** One `apptoria publish` push of one ref, as recorded in `publications` (`sha`: the delivery). */
 export type Publication = {
   tenantId: string;
   projectId: string;

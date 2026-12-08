@@ -109,7 +109,7 @@ describe("the web stack profile", () => {
       status: "accepted",
       tags: ["stack", "web"],
     });
-    expect(decision).toContain("- Author: Operator (factory new)");
+    expect(decision).toContain("- Author: Operator (apptoria new)");
     expect(renderTemplate(read("brain/conventions.md"), VALUES)).toContain(
       "## Learned conventions",
     );

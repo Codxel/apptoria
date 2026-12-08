@@ -115,7 +115,7 @@ export class SqliteCostLedger implements CostLedger {
     }));
   }
 
-  /** Every row of one task, in the order the steps started (`factory cost T-NNNN`). */
+  /** Every row of one task, in the order the steps started (`apptoria cost T-NNNN`). */
   async entries(tenantId: string, taskId: string): Promise<SpendRow[]> {
     const rows = this.db
       .prepare(

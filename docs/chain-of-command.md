@@ -65,7 +65,7 @@ The intake questionnaire exists in every phase. The Product Supervisor always wr
 
 | Phase | Who answers | Version they see | How it arrives |
 |---|---|---|---|
-| 1. Personal tool | Operator | Internal, with the source of each point | In the terminal (`factory answer`) or a Markdown file |
+| 1. Personal tool | Operator | Internal, with the source of each point | In the terminal (`apptoria answer`) or a Markdown file |
 | 2. Services | Client, through the Operator | The Operator sees the internal version; the Client gets the client version, with no sources | The Operator forwards it through their own channel (email, WhatsApp, or a call) and enters the answers |
 | 3. Self-service | User, directly | Client version only, with no sources | Form in the platform, with options and a free-text field |
 
@@ -104,7 +104,7 @@ sequenceDiagram
     K-->>O: Level and reasons
     O->>O: Low, up to date, automatic merge on: merge into local main through the gate (never pushed)
     O-->>R: Otherwise: review request with the level and the reason
-    R->>O: factory approve or reject (phase 2+: PR approval)
+    R->>O: apptoria approve or reject (phase 2+: PR approval)
 ```
 
 ## Escalation paths
@@ -117,11 +117,11 @@ sequenceDiagram
 | CI fails 3 times, or 3 review rounds without approval | Operator | Task goes to `blocked` with the last error or findings |
 | Budget or time limit reached | Operator | The orchestrator stops the current machine; task `blocked` |
 | A hook blocks an action | Orchestrator, then Operator | The step fails; repeated blocks put the task in `blocked` |
-| Medium or high risk, a classifier that cannot answer, or a low-risk change that is behind the default branch | Operator | The merge waits for `factory approve` (a PR approval in phase 2+); `risk-gate` enforces it. A low-risk change that passes the gate is merged by the orchestrator on its own |
+| Medium or high risk, a classifier that cannot answer, or a low-risk change that is behind the default branch | Operator | The merge waits for `apptoria approve` (a PR approval in phase 2+); `risk-gate` enforces it. A low-risk change that passes the gate is merged by the orchestrator on its own |
 | The automatic merge is refused (modified files, a conflict, a moved branch) | Operator | The task waits at `human_review`; nothing is lost and nothing is retried on its own |
-| The brain writer proposes a decision, a convention, a superseding entry, or a factory-wide lesson | Operator | The task ends `done` with the entries waiting; `factory brain approve` applies them, `factory brain reject` drops them. The next task does not see them until then |
-| A brain change is refused (modified files, a conflict, another brain change in progress) | Operator | The entries keep waiting with the reason; `factory brain apply` or `approve` later. Nothing changed |
-| A failure is a factory defect (for example a tool the engine refused) | Operator | One notice; `factory failures` lists it. It is fixed in code, never turned into guidance for agents |
+| The brain writer proposes a decision, a convention, a superseding entry, or a factory-wide lesson | Operator | The task ends `done` with the entries waiting; `apptoria brain approve` applies them, `apptoria brain reject` drops them. The next task does not see them until then |
+| A brain change is refused (modified files, a conflict, another brain change in progress) | Operator | The entries keep waiting with the reason; `apptoria brain apply` or `approve` later. Nothing changed |
+| A failure is a factory defect (for example a tool the engine refused) | Operator | One notice; `apptoria failures` lists it. It is fixed in code, never turned into guidance for agents |
 | Questionnaire unanswered for 14 days | Operator | Task goes to `blocked` |
 | The Supervisor's request is refused by the model | Orchestrator | Automatic fallback to Opus 5.5 |
 

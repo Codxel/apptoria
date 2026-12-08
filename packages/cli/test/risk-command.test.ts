@@ -51,7 +51,7 @@ const CONFIG = {
   },
 };
 
-const PREFIX = "corepack pnpm factory";
+const PREFIX = "corepack pnpm apptoria";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -72,7 +72,7 @@ function makeRepo(dir: string): string {
   return dir;
 }
 
-describe("factory review, approve, status, and task with risk (fake engine)", {
+describe("apptoria review, approve, status, and task with risk (fake engine)", {
   timeout: 120_000,
 }, () => {
   let base: string;
@@ -86,7 +86,7 @@ describe("factory review, approve, status, and task with risk (fake engine)", {
       APPTORIA_HOME: join(base, "home"),
       APPTORIA_CONFIG: configPath,
       APPTORIA_AGENT_RUNNER: "fake",
-      npm_lifecycle_event: "factory",
+      npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",
     };
   });

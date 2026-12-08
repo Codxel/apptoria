@@ -14,7 +14,7 @@ import {
 import { paths } from "../handlers/paths.js";
 
 /**
- * What `factory gate` answers for one task branch a hand merge brings in (milestone 4 design
+ * What `apptoria gate` answers for one task branch a hand merge brings in (milestone 4 design
  * 8.4). Read-only: it reads the task store and the run folder and asks `gateClearsHead`, the
  * same rule every merge path uses.
  */

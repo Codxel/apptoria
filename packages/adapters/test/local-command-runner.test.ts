@@ -32,7 +32,15 @@ describe("LocalCommandRunner", () => {
 
   afterEach(() => {
     // On Windows a killed process tree can hold the folder for a moment after the kill returns.
-    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    // The kill test checks every process it started is gone; a handle that Windows itself keeps
+    // on the folder a little longer (seen on CI after both pids were gone) must not fail it, so
+    // there the folder is left in the temp dir instead.
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (error) {
+      if (process.platform !== "win32" || (error as { code?: string }).code !== "EBUSY")
+        throw error;
+    }
   });
 
   it("captures stdout and stderr with the exit code in the given cwd", async () => {

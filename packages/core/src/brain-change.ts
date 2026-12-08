@@ -378,7 +378,7 @@ export function withdrawnStatus(taskId: string): string {
 }
 
 /**
- * The two commands `factory brain promote <path>` prints (design 7.6): a branch in the factory
+ * The two commands `apptoria brain promote <path>` prints (design 7.6): a branch in the factory
  * clone, and a copy of the learned lesson into its tracked `brain/lessons/`. Writes nothing; the
  * Operator commits and opens a normal pull request. `windows` picks PowerShell's `Copy-Item`.
  */

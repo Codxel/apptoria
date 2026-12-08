@@ -9,7 +9,7 @@ import { parseDateFlag, periodStart, todayLine } from "../src/cost-command.js";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 
-/** `factory cost`, `resume --add-budget`, and the daily cap in the CLI (design section 8). */
+/** `apptoria cost`, `resume --add-budget`, and the daily cap in the CLI (design section 8). */
 
 const EXAMPLE_SCRIPT = fileURLToPath(
   new URL("../../../examples/fake-run/script.json", import.meta.url),
@@ -67,7 +67,7 @@ describe("cost helpers", () => {
   });
 });
 
-describe("factory cost, resume --add-budget, and the daily cap (in process)", {
+describe("apptoria cost, resume --add-budget, and the daily cap (in process)", {
   timeout: 120_000,
 }, () => {
   let base: string;
@@ -248,7 +248,7 @@ describe("factory cost, resume --add-budget, and the daily cap (in process)", {
       /It waits until \d{4}-\d\d-\d\d 00:00: Daily spend cap reached: \$\d+\.\d\d of \$0\.01\./,
     );
     expect(c.text()).toContain(
-      `Run: factory resume ${id} after that, or raise limits.dailyBudgetUsd (or APPTORIA_DAILY_BUDGET_USD) and resume now.`,
+      `Run: apptoria resume ${id} after that, or raise limits.dailyBudgetUsd (or APPTORIA_DAILY_BUDGET_USD) and resume now.`,
     );
     const s = io(capEnv);
     expect(await run(["status"], s.io)).toBe(0);

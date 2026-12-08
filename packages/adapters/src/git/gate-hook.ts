@@ -7,7 +7,7 @@ import { git } from "./git.js";
 /**
  * The merge hooks of milestone 4 design section 8: `pre-merge-commit` refuses a true merge of a
  * task branch without a passing gate, `post-merge` warns after a fast-forward of one. Both are
- * five-line scripts that ask the factory (`factory gate`); they hold no state and no rule.
+ * five-line scripts that ask the factory (`apptoria gate`); they hold no state and no rule.
  */
 export const GATE_HOOK_NAMES = ["pre-merge-commit", "post-merge"] as const;
 export type GateHookName = (typeof GATE_HOOK_NAMES)[number];
@@ -32,7 +32,7 @@ export type GateHookOptions = {
   dbPath?: string;
   tenantId: string;
   projectId: string;
-  /** How the Operator starts the factory, for the hook's messages (`corepack pnpm factory`). */
+  /** How the Operator starts the CLI, for the hook's messages (`corepack pnpm apptoria`). */
   prefix?: string;
 };
 
@@ -64,7 +64,7 @@ function quotedValues(options: GateHookOptions): Record<string, string> {
   };
 }
 
-/** The call of `factory gate` with its environment, running `entry` (a shell word). */
+/** The call of `apptoria gate` with its environment, running `entry` (a shell word). */
 function gateCall(name: GateHookName, options: GateHookOptions, entry: string): string {
   const env = [
     `APPTORIA_HOME=${quote(hookPath(options.home))}`,
@@ -101,7 +101,7 @@ export function renderGateHook(name: GateHookName, options: GateHookOptions): st
     `entry=${quote(hookPath(options.cliEntry))}`,
     'if [ ! -f "$entry" ]; then',
     '  echo "ApptorIA risk gate: the factory was not found at $entry. This merge was not checked." >&2',
-    `  echo "Reinstall with 'factory hooks install' or delete this hook." >&2`,
+    `  echo "Reinstall with 'apptoria hooks install' or delete this hook." >&2`,
     "  exit 0",
     "fi",
     gateCall(name, options, '"$entry"'),
@@ -139,7 +139,7 @@ function atLeast(version: [number, number], min: readonly [number, number]): boo
   return version[0] > min[0] || (version[0] === min[0] && version[1] >= min[1]);
 }
 
-/** What `factory hooks status` shows, and what an install would do. */
+/** What `apptoria hooks status` shows, and what an install would do. */
 export type GateHookState =
   | "current"
   | "outdated"

@@ -89,7 +89,7 @@ async function recordedRisk(ctx: Ctx, headSha: string): Promise<DecisionRisk | n
 }
 
 /**
- * `factory approve` (milestone 3 design section 7, milestone 4 7.3): checks the verdict, the
+ * `apptoria approve` (milestone 3 design section 7, milestone 4 7.3): checks the verdict, the
  * branch tip, and the worktree, records the decision with the risk, and merges through
  * `mergeAndClose`. A task at `risk` that was not classified yet is classified by the rules
  * only (7.4), so the record always names a risk. An Operator approval merges at any level. A
@@ -178,7 +178,7 @@ export function commentParagraphs(comments: string): string[] {
 }
 
 /**
- * `factory reject --comments` (design section 7): records the decision with the risk of the head
+ * `apptoria reject --comments` (design section 7): records the decision with the risk of the head
  * when one was classified, writes the Operator's
  * change request as `verdict-<N+1>.json`, starts a fresh approval cycle, and moves
  * `risk -> human_review -> building`. The builder runs fix unit `R<N+1>`; review round `N+2`

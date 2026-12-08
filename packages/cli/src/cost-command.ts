@@ -98,7 +98,7 @@ function taskLabel(tasks: Map<string, Task>, id: string): string {
 }
 
 /**
- * `factory cost [T-NNNN] [--by ...] [--project <id>] [--period ...] [--since] [--until] [--json]
+ * `apptoria cost [T-NNNN] [--by ...] [--project <id>] [--period ...] [--since] [--until] [--json]
  * [--rebuild]` (design section 8): spend from the ledger, Operator-only output. Spends nothing.
  */
 export async function costCommand(argv: string[], io: Io): Promise<number> {
@@ -112,7 +112,7 @@ export async function costCommand(argv: string[], io: Io): Promise<number> {
     rebuild: { type: "boolean" },
   });
   const taskId =
-    positionals.length > 0 ? requireTaskId(positionals, "factory cost [T-NNNN]") : undefined;
+    positionals.length > 0 ? requireTaskId(positionals, "apptoria cost [T-NNNN]") : undefined;
   let by: CostGrouping | undefined;
   if (values.by !== undefined) {
     if (!(COST_GROUPINGS as readonly string[]).includes(String(values.by))) {

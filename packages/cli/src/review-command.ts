@@ -11,7 +11,7 @@ import type { Io } from "./io.js";
 import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
 import { parse, requireTaskId, setup, UsageError } from "./task-command.js";
 
-const USAGE = "factory review T-NNNN [--diff] [--json]";
+const USAGE = "apptoria review T-NNNN [--diff] [--json]";
 
 const short = (sha: string | undefined) => (sha ? sha.slice(0, 12) : "unknown");
 
@@ -23,7 +23,7 @@ function severities(by: Partial<Record<string, number>>): string {
 }
 
 /**
- * The `Risk:` block of `factory review` (milestone 4 design section 9): the final level, each
+ * The `Risk:` block of `apptoria review` (milestone 4 design section 9): the final level, each
  * rule hit with its files, the classifier's answer or why it did not run, and the gate.
  */
 export function renderRisk(summary: Pick<ReviewSummary, "risk" | "gate">): string[] {
@@ -44,7 +44,7 @@ export function renderRisk(summary: Pick<ReviewSummary, "risk" | "gate">): strin
   return lines;
 }
 
-/** The text of `factory review` (design section 7). Internal output for the Operator. */
+/** The text of `apptoria review` (design section 7). Internal output for the Operator. */
 export function renderReview(
   summary: ReviewSummary,
   prefix: string,
@@ -117,7 +117,7 @@ export function renderReview(
 }
 
 /**
- * `factory review T-NNNN [--diff] [--json]` (design section 7): what was built, how it was
+ * `apptoria review T-NNNN [--diff] [--json]` (design section 7): what was built, how it was
  * reviewed, and the decision commands. Read-only: no lease, no lock, no cost.
  */
 export async function reviewCommand(argv: string[], io: Io): Promise<number> {

@@ -147,7 +147,7 @@ describe("stale waits (R8)", () => {
       clock: h.clock,
       orchestrator: h.deps.orchestrator,
       limits: { answerReminderDays: 7, answerBlockDays: 14 },
-      hints: (record: TaskRecord) => [`Answer: factory answer ${record.task.id}`],
+      hints: (record: TaskRecord) => [`Answer: apptoria answer ${record.task.id}`],
     };
   }
 
@@ -176,7 +176,7 @@ describe("stale waits (R8)", () => {
       {
         taskId: id,
         level: "warn",
-        message: `${id} answer reminder: the questionnaire has waited 7 days; the task is blocked after 14 days. Answer: factory answer ${id}`,
+        message: `${id} answer reminder: the questionnaire has waited 7 days; the task is blocked after 14 days. Answer: apptoria answer ${id}`,
       },
     ]);
     expect(await reminderEvents(id)).toHaveLength(1);

@@ -20,14 +20,14 @@ import { loadFactoryConfig } from "./load-config.js";
 import { parse, UsageError } from "./task-command.js";
 
 /**
- * `factory failures [--class defect|guidance|environment|none|all] [--project <id>] [--since
+ * `apptoria failures [--class defect|guidance|environment|none|all] [--project <id>] [--since
  * <date>] [--json] [--report] [--rebuild]` (milestone 5 design 5.3 and section 11): failure
  * records grouped by signature, defects by default. The class is computed again on read (rules
  * D8, D9, and G5 depend on what happened since). Nothing is sent anywhere.
  */
 
 const USAGE =
-  "Usage: factory failures [--class defect|guidance|environment|none|all] [--project <id>] [--since <YYYY-MM-DD>] [--json] [--report] [--rebuild]";
+  "Usage: apptoria failures [--class defect|guidance|environment|none|all] [--project <id>] [--since <YYYY-MM-DD>] [--json] [--report] [--rebuild]";
 
 /** Records of one signature. */
 export type FailureGroup = {

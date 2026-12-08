@@ -49,7 +49,7 @@ export type DriverPage = {
 
 /** One browser the capturer may launch, in the order it tries them. */
 export type BrowserCandidate = {
-  /** Shown by `factory doctor` and in skip reasons. */
+  /** Shown by `apptoria doctor` and in skip reasons. */
   label: string;
   /** Executable on disk, when known. */
   path?: string;

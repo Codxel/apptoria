@@ -79,7 +79,7 @@ export type SqliteOptions = {
   /** Clock, injectable for tests. */
   now?: () => Date;
   /**
-   * Open an existing database read-only, with no migration (`factory gate`, milestone 4 design
+   * Open an existing database read-only, with no migration (`apptoria gate`, milestone 4 design
    * 8.4). Throws when the file does not exist. Only `SqliteTaskStore` reads it.
    */
   readOnly?: boolean;

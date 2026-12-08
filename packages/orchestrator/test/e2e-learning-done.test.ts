@@ -91,7 +91,7 @@ describe("the Done criterion of milestone 5", { timeout: 180_000 }, () => {
     const first = await startTask(harness, "Add notes to the app");
     expect(first.record.state).toBe("done");
     expect(first.record.note).toBe(
-      "Merged; 1 decision waits for your approval: factory brain show T-0001",
+      "Merged; 1 decision waits for your approval: apptoria brain show T-0001",
     );
     const proposal = await proposalOf(harness, first.id);
     expect(proposal.entries).toHaveLength(1);

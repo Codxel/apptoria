@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAnswersFile } from "../src/answer-command.js";
 import { type DoctorProbes, doctorCommand, gitAtLeast, isNetworkPath } from "../src/doctor.js";
-import { commandPrefix } from "../src/hints.js";
+import { aliasNotice, commandPrefix } from "../src/hints.js";
 import type { Io } from "../src/io.js";
 import { decodeText, readTextFile } from "../src/read-text-file.js";
 import { run } from "../src/run.js";
@@ -59,12 +59,29 @@ function git(cwd: string, ...args: string[]): string {
 
 describe("commandPrefix", () => {
   it("matches how the CLI was started", () => {
-    expect(commandPrefix({ npm_lifecycle_event: "factory", COREPACK_ROOT: "C:\\node" })).toBe(
-      "corepack pnpm factory",
+    expect(commandPrefix({ npm_lifecycle_event: "apptoria", COREPACK_ROOT: "C:\\node" })).toBe(
+      "corepack pnpm apptoria",
     );
-    expect(commandPrefix({ npm_lifecycle_event: "factory" })).toBe("pnpm factory");
-    expect(commandPrefix({ COREPACK_ROOT: "/usr/lib/node" })).toBe("factory");
-    expect(commandPrefix({})).toBe("factory");
+    expect(commandPrefix({ npm_lifecycle_event: "apptoria" })).toBe("pnpm apptoria");
+    expect(commandPrefix({ COREPACK_ROOT: "/usr/lib/node" })).toBe("apptoria");
+    expect(commandPrefix({})).toBe("apptoria");
+  });
+
+  it("writes the new name when started through the old factory alias", () => {
+    expect(commandPrefix({ npm_lifecycle_event: "factory", COREPACK_ROOT: "C:\\node" })).toBe(
+      "corepack pnpm apptoria",
+    );
+  });
+});
+
+describe("aliasNotice", () => {
+  it("speaks only when the CLI was started as factory", () => {
+    expect(aliasNotice("factory", "main.js")).toMatch(/now called apptoria/);
+    expect(aliasNotice(undefined, "factory")).toMatch(/now called apptoria/);
+    expect(aliasNotice(undefined, "factory.cmd")).toMatch(/now called apptoria/);
+    expect(aliasNotice("apptoria", "main.js")).toBeUndefined();
+    expect(aliasNotice(undefined, "apptoria")).toBeUndefined();
+    expect(aliasNotice(undefined, undefined)).toBeUndefined();
   });
 });
 
@@ -250,7 +267,7 @@ describe("doctor", () => {
     expect(await doctorCommand([], c.io, probes)).toBe(0);
     expect(c.text()).toContain("Automatic merge: on (");
     expect(c.text()).toContain("Merge hooks (demo): not installed");
-    expect(c.text()).toContain("Merge hooks: details and fixes with: factory hooks status");
+    expect(c.text()).toContain("Merge hooks: details and fixes with: apptoria hooks status");
     expect(c.text()).not.toContain("needed for the merge hooks");
 
     const off = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_AUTO_MERGE: "off" });
@@ -339,14 +356,14 @@ describe("doctor", () => {
     expect(await doctorCommand([], c.io, probes)).toBe(0);
     expect(c.text()).toContain("git: 2.31 or later is needed to publish with a token");
     expect(c.text()).toContain("Runner: running (pid 4312, build 0.0.1+old)");
-    expect(c.text()).toContain("Restart it: factory runner restart");
+    expect(c.text()).toContain("Restart it: apptoria runner restart");
     expect(c.text()).toContain("Backup target: not set (APPTORIA_BACKUP_DIR)");
 
     const target = mkdtempSync(join(tmpdir(), "apptoria-target-"));
     const ok = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_BACKUP_DIR: target });
     expect(await doctorCommand([], ok.io, allGood)).toBe(0);
     expect(ok.text()).toContain(`Backup target: ${target} (exists, writable)`);
-    expect(ok.text()).toContain("Runner: not running. Start it with: factory runner start");
+    expect(ok.text()).toContain("Runner: not running. Start it with: apptoria runner start");
     expect(ok.text()).not.toContain("2.31 or later");
     const gone = setup({ ANTHROPIC_API_KEY: "sk-ant-x", APPTORIA_BACKUP_DIR: join(target, "x") });
     expect(await doctorCommand([], gone.io, allGood)).toBe(0);
@@ -397,7 +414,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
       APPTORIA_CONFIG: configPath,
       APPTORIA_AGENT_RUNNER: "fake",
       APPTORIA_FAKE_SCRIPT: EXAMPLE_SCRIPT,
-      npm_lifecycle_event: "factory",
+      npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",
     };
   });
@@ -434,13 +451,13 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(await run(["task", "add a health endpoint", "--repo", repo], parked.io)).toBe(0);
     expect(parked.text()).toContain("T-0001 is awaiting_answers");
     expect(parked.text()).toContain(
-      "Or: corepack pnpm factory answer T-0001 --template answers.json",
+      "Or: corepack pnpm apptoria answer T-0001 --template answers.json",
     );
 
     const templatePath = join(base, "answers.json");
     const t = io();
     expect(await run(["answer", "T-0001", "--template", templatePath], t.io)).toBe(0);
-    expect(t.text()).toContain("corepack pnpm factory answer T-0001 --answers");
+    expect(t.text()).toContain("corepack pnpm apptoria answer T-0001 --answers");
     const template = JSON.parse(readFileSync(templatePath, "utf8"));
     expect(template.round).toBe(1);
     expect(template.answers[0]).toMatchObject({
@@ -491,7 +508,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(await run(["answer", id, "--answers", path, "--no-run"], c.io)).toBe(0);
     expect(c.text()).toContain(`Recorded 0 answer(s) and 1 unanswered for ${id}, round 1.`);
     expect(c.text()).toContain(
-      `${id} is analyzing. Continue with: corepack pnpm factory resume ${id}`,
+      `${id} is analyzing. Continue with: corepack pnpm apptoria resume ${id}`,
     );
     expect(await stateOf(id)).toBe("analyzing");
   });
@@ -533,13 +550,13 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     const a = io(scriptEnv);
     expect(await run(["answer", id, "--answers", answers], a.io)).toBe(0);
     expect(a.text()).toContain(`${id} is plan_review: auth`);
-    expect(a.text()).toContain(`Or: corepack pnpm factory plan ${id} --show`);
+    expect(a.text()).toContain(`Or: corepack pnpm apptoria plan ${id} --show`);
 
     const show = io(scriptEnv);
     expect(await run(["plan", id, "--show"], show.io)).toBe(0);
     expect(show.text()).toContain("Report the service health so monitoring can check it.");
     expect(show.text()).toContain("Approval reasons: auth");
-    expect(show.text()).toContain(`Approve: corepack pnpm factory plan ${id} --approve`);
+    expect(show.text()).toContain(`Approve: corepack pnpm apptoria plan ${id} --approve`);
 
     const empty = join(base, "empty.txt");
     writeFileSync(empty, "\r\n");
@@ -577,7 +594,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(await run(["task", "retry me", "--repo", repo, "--no-input"], first.io)).toBe(2);
     const id = /Created (T-\d{4})/.exec(first.text())?.[1] as string;
     expect(first.text()).toContain(
-      `Run: corepack pnpm factory resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>`,
+      `Run: corepack pnpm apptoria resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>`,
     );
 
     const status = io({ APPTORIA_FAKE_SCRIPT: broken });
@@ -587,7 +604,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(detail).toContain("State: blocked: ");
     expect(detail).toMatch(/Spent: \$0\.\d\d of \$10\.00 \(normalizer \$0\.01/);
     expect(detail).toContain("Denied tool calls: none");
-    expect(detail).toContain(`Run: corepack pnpm factory resume ${id} to retry`);
+    expect(detail).toContain(`Run: corepack pnpm apptoria resume ${id} to retry`);
 
     const both = io({ APPTORIA_FAKE_SCRIPT: broken });
     const file = join(base, "instructions.txt");
@@ -645,12 +662,12 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
           { step: "analyze", tool: "StructuredOutput", ruleId: "engine_permission", count: 2 },
         ],
       },
-      ["Run: factory resume T-0009"],
+      ["Run: apptoria resume T-0009"],
     );
     expect(text).toContain("Spent: $0.00 of $3.00");
     expect(text).toContain(
       "Denied tool calls:\n  analyze: StructuredOutput x2 (engine_permission)",
     );
-    expect(text.endsWith("Run: factory resume T-0009")).toBe(true);
+    expect(text.endsWith("Run: apptoria resume T-0009")).toBe(true);
   });
 });

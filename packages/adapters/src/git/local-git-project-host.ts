@@ -170,7 +170,7 @@ function splitZ(text: string): string[] {
 
 /**
  * The default branch of the repository at `cwd`: `main` when it exists, else the branch of the
- * main worktree. The one rule the host and `factory gate` share.
+ * main worktree. The one rule the host and `apptoria gate` share.
  */
 export async function defaultBranchOf(cwd: string, noHooksDir?: string): Promise<string> {
   const opts = noHooksDir !== undefined ? { noHooksDir } : {};

@@ -77,7 +77,7 @@ export class SqliteProjectRegistry implements ProjectRegistry {
     return rows.map(toProject);
   }
 
-  /** Records one push attempt of `factory publish` (design 10, step 7). */
+  /** Records one push attempt of `apptoria publish` (design 10, step 7). */
   async recordPublication(p: Publication): Promise<void> {
     this.db
       .prepare(

@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { evaluateMergeGate, RUN_PATHS, taskIdOfBrainBranch, taskIdOfBranch } from "../src/index.js";
 
-/** `evaluateMergeGate`, what `factory gate` answers (milestone 4 design 8.4, O14). */
+/** `evaluateMergeGate`, what `apptoria gate` answers (milestone 4 design 8.4, O14). */
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);

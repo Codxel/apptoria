@@ -22,13 +22,13 @@ git -C ..\testing-ground\planted-flaw commit -m "chore: init"
 
 ## 2. Run the task
 
-Build first (`corepack pnpm install`, `corepack pnpm build`) and check that `corepack pnpm factory doctor` reports the key and the engine binary. Then:
+Build first (`corepack pnpm install`, `corepack pnpm build`) and check that `corepack pnpm apptoria doctor` reports the key and the engine binary. Then:
 
 ```powershell
 $env:APPTORIA_AGENT_RUNNER = "fake"
 $env:APPTORIA_FAKE_FALLTHROUGH = "1"
 $env:APPTORIA_FAKE_SCRIPT = "examples/planted-flaw/script.json"
-corepack pnpm factory task "Add a user search by name" --repo ..\testing-ground\planted-flaw --budget 5
+corepack pnpm apptoria task "Add a user search by name" --repo ..\testing-ground\planted-flaw --budget 5
 Remove-Item Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_FALLTHROUGH, Env:APPTORIA_FAKE_SCRIPT
 ```
 
@@ -36,7 +36,7 @@ Expected end: `T-NNNN is human_review: Risk medium: The change touches a file ou
 
 ## 3. Check the result
 
-`corepack pnpm factory status T-NNNN` shows the review rounds, each review's finding counts, the last verdict, and the spend per machine. Under `.apptoria\runs\T-NNNN\`:
+`corepack pnpm apptoria status T-NNNN` shows the review rounds, each review's finding counts, the last verdict, and the spend per machine. Under `.apptoria\runs\T-NNNN\`:
 
 - `04-review\round-1\security\review.json` has a critical or high finding (category injection) on `src/users.js`.
 - `05-approve\verdict-1.json` is `changes_requested` by the approver and cites that finding.
@@ -45,6 +45,6 @@ Expected end: `T-NNNN is human_review: Risk medium: The change touches a file ou
 - `06-risk\risk.json` has the rules' M5 hit and the classifier's answer; `06-risk\risk-gate.json` is `action_required`.
 - `cost.json` lists the reviewer machines, the approver, the builder, and the risk classifier.
 
-The branch head passes the name as a value: `git -C ..\testing-ground\planted-flaw show factory/T-NNNN-add-a-user-search-by-name:src/users.js`. The product's `main` is unchanged until you run `corepack pnpm factory approve T-NNNN` (or `factory reject` to send it back). After the approval the learning step runs: the task had a second review round, so the brain writer is called with the scripted answer, which proposes nothing, and the task ends `done: Merged; nothing to record`.
+The branch head passes the name as a value: `git -C ..\testing-ground\planted-flaw show factory/T-NNNN-add-a-user-search-by-name:src/users.js`. The product's `main` is unchanged until you run `corepack pnpm apptoria approve T-NNNN` (or `apptoria reject` to send it back). After the approval the learning step runs: the task had a second review round, so the brain writer is called with the scripted answer, which proposes nothing, and the task ends `done: Merged; nothing to record`.
 
-If the task blocks, the note names the cause, any refused tools, and whether a retry can help. Send the output of `corepack pnpm factory status T-NNNN` (it never contains the key). To run the smoke again, cancel or keep the old task; a new one gets the next id and its own branch.
+If the task blocks, the note names the cause, any refused tools, and whether a retry can help. Send the output of `corepack pnpm apptoria status T-NNNN` (it never contains the key). To run the smoke again, cancel or keep the old task; a new one gets the next id and its own branch.

@@ -13,9 +13,9 @@ import {
   UsageError,
 } from "./task-command.js";
 
-const APPROVE_USAGE = 'factory approve T-NNNN [--comments "<text>" | --comments-file <path>]';
+const APPROVE_USAGE = 'apptoria approve T-NNNN [--comments "<text>" | --comments-file <path>]';
 const REJECT_USAGE =
-  'factory reject T-NNNN --comments "<text>" | --comments-file <path> [--foreground]';
+  'apptoria reject T-NNNN --comments "<text>" | --comments-file <path> [--foreground]';
 
 /** Comments from `--comments` or `--comments-file` (never both). */
 async function commentsFrom(values: {
@@ -38,7 +38,7 @@ const COMMENT_OPTIONS = {
 } as const;
 
 /**
- * `factory approve T-NNNN` (design section 7): merges the reviewed change into the product's
+ * `apptoria approve T-NNNN` (design section 7): merges the reviewed change into the product's
  * local default branch with a merge commit, on the Operator's command and at any risk level;
  * never pushes. Prints `Risk: <level>` first (milestone 4 design section 9). Exit 0 merged (the
  * run then continues to `done`), 2 refused with the task unchanged, 1 usage.
@@ -108,7 +108,7 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
 }
 
 /**
- * `factory reject T-NNNN --comments "<text>"` (design section 7): sends the reviewed change back
+ * `apptoria reject T-NNNN --comments "<text>"` (design section 7): sends the reviewed change back
  * to the builder with the Operator's comments, one change per paragraph, then continues the run
  * (handed to the runner, or here with `--foreground`). To discard the work instead: `cancel`.
  */
