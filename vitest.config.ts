@@ -16,5 +16,7 @@ export default defineConfig({
     env: { TMPDIR: tempDir, TEMP: tempDir, TMP: tempDir },
     // Git-heavy tests can pass 5 s on a loaded Windows runner.
     testTimeout: 30_000,
+    // Some suites run a whole task in beforeAll; the 10 s default was too short there too.
+    hookTimeout: 60_000,
   },
 });
