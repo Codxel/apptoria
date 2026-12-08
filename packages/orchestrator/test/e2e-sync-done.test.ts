@@ -97,11 +97,10 @@ describe("the second Done criterion of milestone 7 (TO2)", { timeout: 300_000 },
     }, "both at human_review");
     expect(together).toBe(true);
     expect(
-      (await claimsOf(h).list(tenant)).map((c) => [
-        c.taskId,
-        c.status,
-        c.entries.map((e) => e.path),
-      ]),
+      (await claimsOf(h).list(tenant))
+        .map((c) => [c.taskId, c.status, c.entries.map((e) => e.path)])
+        // The claim order follows which task planned first.
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     ).toEqual([
       [t1, "holding", ["src/a.txt"]],
       [t2, "holding", ["src/b.txt"]],
