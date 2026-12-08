@@ -780,6 +780,7 @@ As built (WP5):
 - The reviewer's scope paragraph names the reviewed round and the kept files; it does not point to the full diff, since reviewers cannot read the run folder.
 - An integration whose delta is empty (the builder kept every file of the change as reviewed) is carried by rule with `emptyDelta`, from `verifying`.
 - A rule verdict after a sync with no builder whose head is not `syncedHeadSha` blocks the task at `risk`.
+- The turn tick names the cause of a turn it gives (5.5): a row it releases itself, or else the last row of the product released between the waiting row's entry and its turn. A tick that runs between a task's move to `merged` and `handleMerged`'s own release no longer writes "the files it waited for are free" (TO1 showed it under load).
 
 ---
 

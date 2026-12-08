@@ -32,14 +32,15 @@ function causeText(cause: TurnCause | undefined): string {
 export async function promoteWaiting(
   d: Resolved,
   project: ProjectRef,
-  cause?: TurnCause,
+  cause?: TurnCause | ((claim: FileClaim) => Promise<TurnCause | undefined>),
 ): Promise<string[]> {
   if (!d.claims) return [];
   const promoted = await d.claims.promote(project);
   const moved: string[] = [];
   for (const claim of promoted) {
     try {
-      if (await finishTurnMove(d, claim, cause)) moved.push(claim.taskId);
+      const why = typeof cause === "function" ? await cause(claim) : cause;
+      if (await finishTurnMove(d, claim, why)) moved.push(claim.taskId);
     } catch {
       // The runner tick finishes the move (design 5.5 step 2).
     }

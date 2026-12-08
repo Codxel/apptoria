@@ -705,6 +705,9 @@ describe("file turns (milestone 7 WP3)", { timeout: 300_000 }, () => {
     await claims.release(ref(h, t2), "cancelled");
     await tick();
     expect(await stateOf(h, t3)).toBe("building");
+    expect((await h.store.get(h.env.tenantId, t3))?.note).toBe(
+      `Its turn came: ${t2} was cancelled`,
+    );
     expect(await stateOf(h, t4)).toBe("awaiting_turn");
     await claims.release(ref(h, t3), "cancelled");
     await claims.promote({ tenantId: h.env.tenantId, projectId: "demo" });
@@ -712,6 +715,9 @@ describe("file turns (milestone 7 WP3)", { timeout: 300_000 }, () => {
     expect(await stateOf(h, t4)).toBe("awaiting_turn");
     await tick();
     expect(await stateOf(h, t4)).toBe("building");
+    expect((await h.store.get(h.env.tenantId, t4))?.note).toBe(
+      `Its turn came: ${t3} was cancelled`,
+    );
 
     // The stale notice: only behind a task that waits for the Operator, once per day.
     const t5 = await create(h);

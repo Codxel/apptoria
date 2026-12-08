@@ -1,7 +1,7 @@
 import { type FileClaim, type TaskState, turnSettings } from "@apptoria/core";
 import { type Ctx, event, moveTask, type Resolved, refOf } from "../context.js";
 import { readTurnProductConfig, TURN_PREFIX, turnsOffReason } from "./enter.js";
-import { finishTurnMove, promoteWaiting } from "./promote.js";
+import { finishTurnMove, promoteWaiting, type TurnCause } from "./promote.js";
 
 /** States past which a task holds no files (design 5.3). */
 const FINISHED: ReadonlySet<TaskState> = new Set(["merged", "learning", "done", "cancelled"]);
@@ -33,26 +33,33 @@ export class TurnKeeper {
     const open = await claims.list(this.tenantId);
     // 1. Open rows of finished tasks: a crash between the merge (or cancel) and the release.
     const projects = new Set<string>();
+    // The tick can run between a task's move to `merged` and `handleMerged`'s own release, so
+    // the turn it gives still names the task that left.
+    const causes = new Map<string, TurnCause>();
     for (const claim of open) {
       const record = await this.d.store.get(claim.tenantId, claim.taskId);
       if (!record || FINISHED.has(record.state)) {
-        await claims.release(
-          { tenantId: claim.tenantId, taskId: claim.taskId },
-          record?.state === "cancelled" || !record ? "cancelled" : "merged",
-        );
+        const reason = record?.state === "cancelled" || !record ? "cancelled" : "merged";
+        if (await claims.release({ tenantId: claim.tenantId, taskId: claim.taskId }, reason)) {
+          causes.set(claim.projectId, { taskId: claim.taskId, reason });
+        }
       }
       if (claim.status === "waiting") projects.add(claim.projectId);
     }
     // 2. Promotion for every product with a waiting row.
     for (const projectId of projects) {
-      await promoteWaiting(this.d, { tenantId: this.tenantId, projectId });
+      await promoteWaiting(
+        this.d,
+        { tenantId: this.tenantId, projectId },
+        causes.get(projectId) ?? ((claim) => this.causeOf(claim)),
+      );
     }
     // 3. Tasks in awaiting_turn: a holding row finishes the move; no row, or turns off, builds.
     const waiting = await this.d.store.list(this.tenantId, { states: ["awaiting_turn"] });
     for (const record of waiting) {
       const row = await claims.get(refOf(record.task));
       if (row?.status === "holding") {
-        await finishTurnMove(this.d, row);
+        await finishTurnMove(this.d, row, await this.causeOf(row));
         continue;
       }
       if (!row || row.status === "released" || (await this.turnsOff(record.task.projectId))) {
@@ -63,6 +70,34 @@ export class TurnKeeper {
     for (const row of await claims.list(this.tenantId, { statuses: ["waiting"] })) {
       await this.staleNotice(row);
     }
+  }
+
+  /**
+   * The release that gave a holding row its turn, when the tick finishes a move the direct
+   * caller left (a crash, or a busy lock): the last row of the product released after this one
+   * entered the line and before its turn. None for a skipped turn.
+   */
+  private async causeOf(row: FileClaim): Promise<TurnCause | undefined> {
+    const claims = this.d.claims;
+    if (!claims || row.skippedBy || !row.turnAt) return undefined;
+    const turnAt = row.turnAt;
+    const released = await claims.list(this.tenantId, {
+      projectId: row.projectId,
+      statuses: ["released"],
+    });
+    const before = released
+      .filter(
+        (c) =>
+          c.releasedAt !== undefined &&
+          c.releaseReason !== undefined &&
+          c.releasedAt >= row.queuedAt &&
+          c.releasedAt <= turnAt,
+      )
+      .sort((a, b) => (a.releasedAt as string).localeCompare(b.releasedAt as string))
+      .at(-1);
+    return before?.releaseReason
+      ? { taskId: before.taskId, reason: before.releaseReason }
+      : undefined;
   }
 
   private async turnsOff(projectId: string): Promise<boolean> {
