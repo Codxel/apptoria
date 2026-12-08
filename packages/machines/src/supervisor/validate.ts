@@ -4,6 +4,7 @@ import {
   findLeaks,
   frozenIncrementProblems,
   type LeakOptions,
+  normalizePlanPath,
   type ScopeRulingOutput,
   type Spec,
   type SupervisorAnalyzeOutput,
@@ -350,6 +351,24 @@ export async function validatePlan(
     fields.push({ where: `increment ${inc.id} description`, text: inc.description });
   }
   errors.push(...leakErrors(fields, input.leakOptions));
+  errors.push(...affectedFileErrors(output.affectedFiles));
+  return errors;
+}
+
+/**
+ * Plan paths that can never hold a turn (milestone 7 design 5.1): an invalid path or the
+ * repository root, with the path in the message so the Supervisor's retry can fix it. A `brain/`
+ * path is not an error; it holds nothing.
+ */
+function affectedFileErrors(affectedFiles: readonly string[]): string[] {
+  const errors: string[] = [];
+  affectedFiles.forEach((raw, i) => {
+    const n = normalizePlanPath(raw);
+    if (n.ok || n.reason === "brain") return;
+    errors.push(
+      `affectedFiles[${i}] "${raw}": ${n.detail}; use a path from the repository root with forward slashes`,
+    );
+  });
   return errors;
 }
 

@@ -17,6 +17,10 @@ export const paths = {
   /** The spec of plan version N, copied before preview feedback replaces it (milestone 6 9.2). */
   specVersion: (n: number) => `01-spec/spec.v${n}.json`,
   specMd: "01-spec/output.md",
+  // Milestone 7 design section 2: file turns.
+  claim: "01-spec/claim.json",
+  turn: "01-spec/turn.json",
+  turnNote: "01-spec/turn-note.md",
   specMeta: "01-spec/meta.json",
   build: (incrementId: string, attempt: number) => `02-build/${incrementId}-a${attempt}`,
   verify: (incrementId: string, attempt: number) => `03-verify/${incrementId}-a${attempt}`,

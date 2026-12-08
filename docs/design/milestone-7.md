@@ -475,6 +475,8 @@ Nothing else overlaps: two files in the same folder do not, and a file does not 
 
 Waiting claims ahead count too. With T1 holding `a.ts`, T2 waiting for `a.ts` and `b.ts`, and T3 wanting `b.ts`: T3 waits behind T2, although `b.ts` is free now. That is first come first served: a later task never overtakes an earlier one on a file both want. The price is that T3 could have run; the gain is that T2 cannot be starved by a stream of later tasks.
 
+As built (WP1): the `paths` of a blocker are the candidate's entries that overlap the claim ahead, in the candidate's spelling, so a notice names the files the waiting task wants.
+
 ### 5.3 What "active" means: who holds files
 
 A task holds its files from the moment it passes the turn check until it is `merged` or `cancelled`. In terms of states:
@@ -512,6 +514,11 @@ A task that never started (a plan the Operator has not approved yet) holds nothi
 
 Crash safety: the row is written before the move. A rerun finds the row and repeats step 5 or 6 from it. A row that says `holding` while the task still sits in `plan_ready` is finished by the rerun; a row that says `waiting` with the task in `plan_ready` is recomputed, so a claim ahead that was released in between is not waited for.
 
+As built (WP3):
+- "Build already started" (step 7) means `feedbackResume` is set or the worktree head differs from `workspace.baseSha`. Such a task never waits: when its row comes back `waiting` (it had no row, for example turns were switched on in between), it still moves to `building`, and the next promotion makes the row `holding`.
+- The overlap warning of step 7 covers only entries that are new to the row, so a rerun does not warn twice.
+- The notices write `<prefix>` as `apptoria`, like the other notices of the orchestrator (`PREFIX` in `handlers/closing.ts`).
+
 ### 5.5 Release and promotion (`turns/promote.ts`)
 
 `releaseClaim(d, ref, reason)`: sets the row `released` with the reason (`merged`, `cancelled`); nothing when there is no row or it is released.
@@ -534,6 +541,8 @@ The promoted task keeps its `dispatch`. With `runner`, the next runner tick clai
 4. A `waiting` row older than `staleNoticeHours` whose first blocker waits on the Operator (`human_review`, `plan_review`, `awaiting_answers`, `blocked`), with no `stale_notified_at` in the last 24 hours: the stale notice of 9.3, then set the column.
 
 Without a runner the direct callers do all of it; the tick only repairs.
+
+As built (WP3): `Orchestrator.cancel` returns `{ started }`, the tasks whose turn came, for the cancel line of 9.2 (WP6). The cancel branch of `applyDecision` releases and promotes too. The tick's step 1 releases with reason `cancelled` for a cancelled or unknown task and `merged` otherwise. The stale notice says `Decide: apptoria review T-0041` when the task ahead is at `human_review`, and `apptoria status T-0041` for the other states that wait on the Operator. `Orchestrator.tickTurns(tenantId)` runs one pass; the runner wires it as `LoopDeps.turns`.
 
 ### 5.6 Build start: the current default branch, the validity check, the note (`prepareBuildStart`, `turns/start.ts`)
 
@@ -565,6 +574,12 @@ Build on the files as they are now. Keep the plan's scope. Do not undo these cha
 
 The builder prompt version changes. No model is called to write the note.
 
+As built:
+- (WP1) V3 is found from the deletions and renames between the two commits under the folder entry, checked against the tracked files at `M`: a folder that had no tracked files at `planBaseSha` is never reported.
+- (WP3) Build start runs only while turns are on (the switches of 5.4 step 1); with turns off a task builds as in milestone 6. It refreshes again at a later build start of the same plan version while the branch still has no commit (an attempt after a failed verification), comparing from the `planBaseSha` the first start recorded. A `turn.json` of the current plan version whose `startBaseSha` is the tip returns at once, also when it lists reasons: after a block for a second invalid plan, a resume with instructions builds instead of blocking again.
+- (WP3) The new plan's approval: `planReasons` treats a plan made again after an invalid build start (`replanCount` above 0 and a `turn.json` of an older plan version with reasons) like a plan updated by feedback with no built increment: `spec.v<N>.json` keeps the old spec, the reasons the earlier approval covered are not asked again, and a changed scope adds `feedback_changes_scope`, reused for this case.
+- (WP3) The note is passed to the builder for every increment unit of the plan version it was written for, read from `turn-note.md`.
+
 ### 5.7 Skipping a turn (`skipTurn`)
 
 `Orchestrator.skipTurn(tenantId, taskId, by)`, called only by `apptoria turn T-NNNN --skip`, under the task lock:
@@ -590,6 +605,8 @@ New rule. After the builder step, when the default branch tip changed from `befo
 - a first-parent commit is a commit of this task's own branch.
 
 Otherwise the move was a merge by the factory or a commit by the Operator, and the build goes on with one notice event `The default branch moved during the build (T-0041 merged)`. Every git command of the builder runs with the builder identity in its environment, and the guard refuses `merge`, `push`, `checkout`, `update-ref`, and `branch` with arguments, so a builder that moved the branch would leave its email on the first-parent chain. The block note and the `hook_denied` event stay as they are.
+
+As built (WP3): `defaultBranchMoves` also returns each commit's `subject`, from which the notice reads the merged task ids; without a factory merge the notice reads `The default branch moved during the build`. When the move cannot be read (a git error), the tripwire fires as before.
 
 ---
 
@@ -869,6 +886,8 @@ defaultBranchMoves(project: Project, input: { from: string; to: string }): Promi
 
 `commitFiles` is reused for the lockfile commit after a regeneration (it stages only the paths it is given). `mergeReadiness`, `merge`, `diff`, `changedFiles`, `commitsSince`, `readFileAt`, and `listFiles` are used as they are.
 
+As built (WP2): the seven methods and their types were added to `ports.ts` with the adapter in WP2, so each commit compiles. `unionMerge` turns CRLF into LF in the three texts before `git merge-file`, then gives the result the line endings of `theirs`, so mixed endings cannot make every line a conflict; it runs in a temporary folder under the host's `tempDir` (default: next to its empty hooks folder). `compare` passes paths as `:(literal,icase)` pathspecs after `--`, matching the case-insensitive keys of 5.1.
+
 ### 8.3 `ProjectLocks`
 The name type becomes `"brain" | "merge"`. `FsProjectLocks` needs no other change: the file is `<tenant>--<project>--merge.lock` in `<home>/locks`, with the stale rules of the pid lock.
 
@@ -1106,6 +1125,8 @@ Steps and assertions:
 6. T2's cost between `awaiting_turn` and `building` is zero, and it had no lease in that time (the lease history of the task).
 7. Tick until T2 is `done`. It merged automatically: its branch was up to date, so no sync record exists and no `human_review` transition appears in the events of T1 or T2.
 8. The default branch holds `docs/guide.md` with both lines `one` and `two` and `src/b.txt` from T3, the product's tests pass at the tip, every claim is `released`, and no task is `blocked` or at `human_review`.
+
+As built (WP3): T3's builder waits until T2 is done, so T1 and T2 merge first and step 5 sees the merge of T1. T3 then merges last from a branch that is behind the default branch. Without the merge-time sync of WP4 the gate sends it to `human_review` (`base_moved`), and the test approves it as the Operator, so the end state of step 8 holds. WP4 removes that approval from the test: T3 must sync and merge on its own.
 
 ### 15.2 TO2: two tasks that each only add a dependency
 

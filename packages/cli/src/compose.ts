@@ -21,6 +21,7 @@ import {
   SqliteBrainEntryIndex,
   SqliteCostLedger,
   SqliteFailureStore,
+  SqliteFileClaimStore,
   SqliteIntakeLedger,
   SqlitePreviewStore,
   SqliteProjectRegistry,
@@ -72,6 +73,8 @@ export type Composed = {
   ledger: SqliteCostLedger;
   /** Live state of local previews (milestone 6 design 6.2). */
   previews: SqlitePreviewStore;
+  /** Who holds which files of a product (milestone 7 design 8.1). */
+  claims: SqliteFileClaimStore;
   env: RuntimeEnv;
   config: FactoryConfig;
   close(): Promise<void>;
@@ -274,6 +277,7 @@ export function compose(
   const brainIndex = new SqliteBrainEntryIndex({ path: env.dbPath });
   const intake = new SqliteIntakeLedger({ path: env.dbPath });
   const previews = new SqlitePreviewStore({ path: env.dbPath });
+  const claims = new SqliteFileClaimStore({ path: env.dbPath });
   const host = new LocalGitProjectHost({
     worktreesDir: env.worktreesDir,
     noHooksDir: join(env.tempDir, "no-hooks"),
@@ -311,6 +315,7 @@ export function compose(
     previews,
     // Previews are served only by a live background runner (milestone 6 design 6.6).
     runnerLive: async () => (await runners.live(env.tenantId, isRunnerDead)) !== undefined,
+    claims,
   });
   return {
     orchestrator,
@@ -321,6 +326,7 @@ export function compose(
     runners,
     ledger,
     previews,
+    claims,
     env,
     config,
     close: async () => {
@@ -332,6 +338,7 @@ export function compose(
       await brainIndex.close();
       await intake.close();
       await previews.close();
+      await claims.close();
     },
   };
 }

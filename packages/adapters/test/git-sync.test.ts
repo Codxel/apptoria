@@ -317,9 +317,13 @@ describe("ProjectHost.defaultBranchMoves (TG5)", () => {
     const moves = await host.defaultBranchMoves(project, { from: start, to: builderSha });
     expect(moves.forward).toBe(true);
     expect(moves.commits).toEqual([
-      { sha: (merged as { mergeSha: string }).mergeSha, committerEmail: "factory@apptoria.local" },
-      { sha: op, committerEmail: "test@example.com" },
-      { sha: builderSha, committerEmail: "builder@apptoria.invalid" },
+      {
+        sha: (merged as { mergeSha: string }).mergeSha,
+        committerEmail: "factory@apptoria.local",
+        subject: "Merge T-0001: Task",
+      },
+      { sha: op, committerEmail: "test@example.com", subject: "docs: by the Operator" },
+      { sha: builderSha, committerEmail: "builder@apptoria.invalid", subject: "x" },
     ]);
     // The task's own commit is not on the first-parent chain.
     expect(moves.commits.map((c) => c.sha)).not.toContain(own);

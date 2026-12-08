@@ -67,6 +67,8 @@ export type LoopDeps = Omit<ExitDeps, "queue" | "settings"> & {
   housekeeping?: Pick<Housekeeping, "tick" | "idle">;
   /** The preview supervisor (milestone 6 design 6.7): ticked after housekeeping, shut down before the runner is marked stopped. */
   previews?: { tick(): Promise<void>; shutdown(): Promise<unknown> };
+  /** File turns (milestone 7 design 5.5): the repair pass, ticked after the previews. */
+  turns?: { tick(): Promise<void> };
 };
 
 type Running = { lease: Lease; task: RunningTask; exit?: WorkerExit; yieldAsked?: boolean };
@@ -273,6 +275,15 @@ export async function runnerTick(
       await deps.previews.tick();
     } catch (error) {
       log(deps, `Preview tick failed: ${(error as Error).message}`);
+    }
+  }
+
+  // 7c. File turns (milestone 7 design 5.5): the same error handling as the preview tick.
+  if (deps.turns) {
+    try {
+      await deps.turns.tick();
+    } catch (error) {
+      log(deps, `Turn tick failed: ${(error as Error).message}`);
     }
   }
 

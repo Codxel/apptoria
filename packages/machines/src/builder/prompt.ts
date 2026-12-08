@@ -82,6 +82,10 @@ const USER = {
   fixIntro:
     "Fix the review findings below for task {taskId}. This is fix round {round}, build attempt {attempt}. All increments of the spec are already built.",
   fixes: "The review findings to fix, highest priority first:",
+  changedSincePlan:
+    "The default branch changed after this plan was written. These changes are already in your worktree:",
+  changedSincePlanEnd:
+    "Build on the files as they are now. Keep the plan's scope. Do not undo these changes.",
 };
 
 /**
@@ -116,6 +120,11 @@ export function builderCall(input: {
   /** From the last failed CiReport. */
   ciFailure?: { summary: string; tail: string };
   operatorInstructions?: string;
+  /**
+   * What changed in the plan's files on the default branch since the plan (milestone 7 design
+   * 5.6, `01-spec/turn-note.md`). Printed for an increment unit only.
+   */
+  changedSincePlan?: string;
   verifyCommands: { lint?: string; types?: string; test: string };
   /** Optional brain snapshot rendered into the appended system prompt. */
   brain?: BrainSnapshot;
@@ -196,6 +205,12 @@ export function builderCall(input: {
       done.length > 0 ? `${USER.done}\n${jsonBlock("done_increments", done)}` : USER.noneDone,
       ...(input.task.previews.mode !== "off" ? [PREVIEW_CONVENTION] : []),
     );
+    const note = input.changedSincePlan?.trim();
+    if (note) {
+      unitBlocks.push(
+        `<changed_since_plan>\n${USER.changedSincePlan}\n${note}\n${USER.changedSincePlanEnd}\n</changed_since_plan>`,
+      );
+    }
   } else if (unit.kind === "fix") {
     unitBlocks.push(
       fill(USER.fixIntro, {

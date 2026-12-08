@@ -11,6 +11,7 @@ import { type Ctx, event, moveTask } from "../context.js";
 import type { Outcome } from "../handlers/types.js";
 import type { BuildUnit } from "../handlers/unit.js";
 import { requireRunState, updateRunState, without, writeRunState } from "../run-state.js";
+import { growClaim } from "../turns/enter.js";
 import { moveToAnalysis, pendingFeedback, sendFeedbackToAnalysis } from "./feedback.js";
 import { markRequestUsed, pendingRequest, previewsEnabled } from "./publish.js";
 
@@ -124,6 +125,8 @@ export async function advance(
 ): Promise<Outcome> {
   const { state, spec, unit } = input;
   const { runLog } = ctx.d;
+  // Milestone 7 design 5.8: what the verified unit changed joins the task's claim.
+  await growClaim(ctx, state);
   if (unit.kind === "fix") {
     // Both round values come from the unit (milestone 2 design 8.4).
     const next = unit.round + 1;

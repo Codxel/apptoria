@@ -368,7 +368,11 @@ export interface ProjectHost {
   defaultBranchMoves(
     project: Project,
     input: { from: string; to: string },
-  ): Promise<{ forward: boolean; commits: { sha: string; committerEmail: string }[] }>;
+  ): Promise<{
+    forward: boolean;
+    /** `subject` names the merged task in a factory merge (`Merge T-0041: ...`), for the notice. */
+    commits: { sha: string; committerEmail: string; subject?: string }[];
+  }>;
 }
 
 /** One file of `ProjectHost.compare`. A rename carries its old path. */

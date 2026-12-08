@@ -1105,7 +1105,10 @@ export class LocalGitProjectHost implements ProjectHost {
   async defaultBranchMoves(
     project: Project,
     input: { from: string; to: string },
-  ): Promise<{ forward: boolean; commits: { sha: string; committerEmail: string }[] }> {
+  ): Promise<{
+    forward: boolean;
+    commits: { sha: string; committerEmail: string; subject: string }[];
+  }> {
     checkRef(input.from);
     checkRef(input.to);
     const cwd = project.location;
@@ -1115,7 +1118,7 @@ export class LocalGitProjectHost implements ProjectHost {
         "log",
         "--first-parent",
         "--reverse",
-        "--format=%H%x1f%ce%x1e",
+        "--format=%H%x1f%ce%x1f%s%x1e",
         `${input.from}..${input.to}`,
       ],
       { cwd },
@@ -1125,8 +1128,8 @@ export class LocalGitProjectHost implements ProjectHost {
       .map((r) => r.trim())
       .filter((r) => r.length > 0)
       .map((r) => {
-        const [sha, email] = r.split("\x1f");
-        return { sha: sha as string, committerEmail: email ?? "" };
+        const [sha, email, subject] = r.split("\x1f");
+        return { sha: sha as string, committerEmail: email ?? "", subject: subject ?? "" };
       });
     return { forward, commits };
   }

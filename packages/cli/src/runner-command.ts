@@ -331,6 +331,8 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
           ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
           housekeeping,
           previews,
+          // Milestone 7 design 5.5: the repair pass over file turns.
+          turns: { tick: () => app.orchestrator.tickTurns(env.tenantId) },
         },
         { once: options.once, localStop: () => localStop },
       );

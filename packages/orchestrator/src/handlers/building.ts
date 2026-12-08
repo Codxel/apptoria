@@ -1,8 +1,11 @@
 import {
   type BuilderOutput,
   BuildReportSchema,
+  builderMovedDefaultBranch,
   CiReportSchema,
+  mergedTaskIds,
   NON_RETRYABLE,
+  type Project,
   type Workspace,
 } from "@apptoria/core";
 import { builderPolicy, guardFor, type ToolPolicy } from "@apptoria/hooks";
@@ -28,6 +31,7 @@ import {
 import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { requireRunState } from "../run-state.js";
+import { prepareBuildStart } from "../turns/start.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
 import { readSpec } from "./load.js";
@@ -191,7 +195,9 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   }
   const allowed = await gate(ctx, "building");
   if (!allowed.ok) return "park";
-  const { project, ws } = await ensureWorkspace(ctx);
+  const opened = await ensureWorkspace(ctx);
+  const { project } = opened;
+  let ws = opened.ws;
   // No other step of this task runs now, so a lock left in the worktree belongs to a git process
   // that was killed with its worker (runner crash or `stop --now`); it would make every commit fail.
   const stale = (await ctx.d.host.releaseStaleLocks?.(ws)) ?? [];
@@ -201,6 +207,15 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       step: "build",
       note: `Removed a git lock left by a stopped step: ${stale.join(", ")}`,
     });
+  }
+  // Milestone 7 design 5.6: an increment starts from the current default branch when the branch
+  // has no commit of its own, and the builder hears what changed in the plan's files.
+  let changedSincePlan: string | undefined;
+  if (unit.kind === "increment") {
+    const start = await prepareBuildStart(ctx, { project, ws, state, spec });
+    if (!start.ok) return start.outcome;
+    ws = start.ws;
+    changedSincePlan = start.note;
   }
   const plan = await discoverVerification({
     host: ctx.d.host,
@@ -265,6 +280,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     ...(state.operatorInstructions !== undefined
       ? { operatorInstructions: state.operatorInstructions }
       : {}),
+    ...(changedSincePlan !== undefined ? { changedSincePlan } : {}),
     verifyCommands: {
       ...(plan.lint ? { lint: plan.lint } : {}),
       ...(plan.types ? { types: plan.types } : {}),
@@ -282,24 +298,34 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     remainingUsd: allowed.remainingUsd,
   });
 
-  // Tripwire: an independent check that nothing moved the default branch.
+  // Tripwire (milestone 7 design 5.9): the default branch may move during a build when another
+  // task of the product merges. It blocks only for a move the builder could have made.
   const mainAfter = await ctx.d.host.branchSha(project, ws.baseRef);
   if (mainAfter !== mainBefore) {
-    await finishStep(ctx, folder, call, result);
+    const moved = await defaultBranchMove(ctx, project, ws, mainBefore, mainAfter);
+    if (moved.builder) {
+      await finishStep(ctx, folder, call, result);
+      await event(ctx, {
+        type: "hook_denied",
+        step: "build",
+        machine: "builder",
+        note: TRIPWIRE_NOTE,
+        data: {
+          ruleId: "tripwire_default_branch",
+          branch: ws.baseRef,
+          before: mainBefore ?? null,
+          after: mainAfter ?? null,
+        },
+      });
+      await block(ctx, "building", TRIPWIRE_NOTE);
+      return "park";
+    }
     await event(ctx, {
-      type: "hook_denied",
+      type: "notice",
       step: "build",
-      machine: "builder",
-      note: TRIPWIRE_NOTE,
-      data: {
-        ruleId: "tripwire_default_branch",
-        branch: ws.baseRef,
-        before: mainBefore ?? null,
-        after: mainAfter ?? null,
-      },
+      note: `The default branch moved during the build${moved.merged.length > 0 ? ` (${moved.merged.join(", ")} merged)` : ""}`,
+      data: { before: mainBefore ?? null, after: mainAfter ?? null },
     });
-    await block(ctx, "building", TRIPWIRE_NOTE);
-    return "park";
   }
 
   const report = await composeReport(ctx, ws, {
@@ -342,6 +368,34 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   }
   await moveTask(ctx, "building", "verifying", `${unit.id} attempt ${state.attempt} built`);
   return "continue";
+}
+
+/**
+ * Who moved the default branch during a builder step (milestone 7 design 5.9): `builder` when it
+ * went backwards, gained a commit with the builder's identity on its first-parent chain, or gained
+ * a commit of this task's own branch; otherwise the tasks whose merges it gained.
+ */
+async function defaultBranchMove(
+  ctx: Ctx,
+  project: Project,
+  ws: Workspace,
+  before: string | undefined,
+  after: string | undefined,
+): Promise<{ builder: boolean; merged: string[] }> {
+  if (before === undefined || after === undefined) return { builder: true, merged: [] };
+  try {
+    const moves = await ctx.d.host.defaultBranchMoves(project, { from: before, to: after });
+    const own = (await ctx.d.host.commitsSince(ws, ws.baseSha)).map((c) => c.sha);
+    const builder = builderMovedDefaultBranch({
+      moves,
+      builderEmail: BUILDER_GIT_ENV.GIT_COMMITTER_EMAIL as string,
+      ownCommits: own,
+    });
+    return { builder, merged: mergedTaskIds(moves.commits.map((c) => c.subject ?? "")) };
+  } catch {
+    // When the move cannot be read, the check fails closed, as before milestone 7.
+    return { builder: true, merged: [] };
+  }
 }
 
 function clarificationNote(report: Pick<BuilderOutput, "scopeQuestions" | "summary">): string {

@@ -84,6 +84,8 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
       APPTORIA_HOME: join(base, "home"),
       APPTORIA_CONFIG: configPath,
       APPTORIA_AGENT_RUNNER: "fake",
+      // Several tasks of one product with the same script: the milestone 1 to 6 scenarios, no turns.
+      APPTORIA_TURNS: "off",
       APPTORIA_FAKE_SCRIPT: EXAMPLE_SCRIPT,
       npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",

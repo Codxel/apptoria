@@ -40,6 +40,7 @@ import {
   SqliteBrainEntryIndex,
   SqliteCostLedger,
   SqliteFailureStore,
+  SqliteFileClaimStore,
   SqliteIntakeLedger,
   SqlitePreviewStore,
   SqliteProjectRegistry,
@@ -276,6 +277,8 @@ export type Harness = {
   brainIndex?: SqliteBrainEntryIndex;
   /** The preview store (milestone 6), wired unless the harness was made with `previews: false`. */
   previews?: SqlitePreviewStore;
+  /** The file claim store (milestone 7), when the harness was made with `claims: true`. */
+  claims?: SqliteFileClaimStore;
   /** A fresh orchestrator over the same database, run folder, and repo (a new process). */
   reopen(options?: {
     handlers?: FakeHandlers;
@@ -320,6 +323,10 @@ export async function makeHarness(options: {
   previews?: boolean;
   /** Whether a runner is live to serve previews (milestone 6 design 5.3). Default: not wired. */
   runnerLive?: () => Promise<boolean>;
+  /** Wire the SQLite file claim store: file turns are on (milestone 7). Default false. */
+  claims?: boolean;
+  /** Extra environment variables for the runtime env (`APPTORIA_TURNS=off`). */
+  envVars?: Record<string, string>;
 }): Promise<Harness> {
   const base = tempDir("apptoria-orch-");
   const home = join(base, "home");
@@ -327,7 +334,7 @@ export async function makeHarness(options: {
   const repo = makeProductRepo(base, options.repoFiles);
   const factoryBrainDir = makeFactoryBrain(base);
   const env = loadRuntimeEnv(
-    { APPTORIA_HOME: home, APPTORIA_BRAIN_DIR: factoryBrainDir },
+    { APPTORIA_HOME: home, APPTORIA_BRAIN_DIR: factoryBrainDir, ...options.envVars },
     home,
     base,
   );
@@ -362,6 +369,9 @@ export async function makeHarness(options: {
     const intake = options.intake ? new SqliteIntakeLedger({ path: env.dbPath }) : undefined;
     const previews =
       options.previews !== false ? new SqlitePreviewStore({ path: env.dbPath }) : undefined;
+    const claims = options.claims
+      ? new SqliteFileClaimStore({ path: env.dbPath, ...(options.now ? { now: options.now } : {}) })
+      : undefined;
     const orchestrator = createOrchestrator({
       store,
       projects,
@@ -397,6 +407,7 @@ export async function makeHarness(options: {
       ...(options.now ? { now: options.now } : {}),
       ...(previews ? { previews } : {}),
       ...(options.runnerLive ? { runnerLive: options.runnerLive } : {}),
+      ...(claims ? { claims } : {}),
     });
     const project: Project = {
       tenantId: env.tenantId,
@@ -423,6 +434,7 @@ export async function makeHarness(options: {
       ...(failures ? { failures } : {}),
       ...(brainIndex ? { brainIndex } : {}),
       ...(previews ? { previews } : {}),
+      ...(claims ? { claims } : {}),
       reopen: (o = {}) =>
         build(
           o.handlers ?? handlers,
@@ -438,6 +450,7 @@ export async function makeHarness(options: {
         await brainIndex?.close();
         await intake?.close();
         await previews?.close();
+        await claims?.close();
       },
       dispose: async () => {
         await harness.close();

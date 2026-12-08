@@ -15,6 +15,7 @@ import {
   specScopeChanged,
   type TaskState,
   TERMINAL_STATES,
+  TurnStartSchema,
 } from "@apptoria/core";
 import { planApprovalReasons } from "../approval-rules.js";
 import { type Ctx, moveTask, type Resolved } from "../context.js";
@@ -272,6 +273,16 @@ export async function moveToAnalysis(
 }
 
 /**
+ * Whether the current plan was made again at build start because the old one no longer fit the
+ * default branch (milestone 7 design 5.6): `turn.json` of an older plan version lists reasons.
+ */
+async function replanPending(ctx: Ctx, state: RunState): Promise<boolean> {
+  if ((state.replanCount ?? 0) === 0) return false;
+  const turn = TurnStartSchema.safeParse(await ctx.d.runLog.readJson(ctx.ref, paths.turn));
+  return turn.success && turn.data.invalid.length > 0 && turn.data.planVersion < state.planVersion;
+}
+
+/**
  * Why a plan needs approval (design 9.3): `planApprovalReasons`, or, for a plan updated by
  * feedback, the reasons the last approval did not cover plus `feedback_changes_scope` when the
  * scope changed. `currentPlan` and the plan step both use it.
@@ -283,7 +294,11 @@ export async function planReasons(
   spec: Spec,
 ): Promise<ApprovalReason[]> {
   const base = planApprovalReasons(ctx.task, analysis, spec, ctx.d.env.operator);
-  if (!state.feedbackResume) return base;
+  // Milestone 7 design 5.6 step 6: a plan made again because the default branch changed passes
+  // the same rules as a plan updated by feedback, with no increment built.
+  const replan = !state.feedbackResume && (await replanPending(ctx, state));
+  if (!state.feedbackResume && !replan) return base;
+  const builtCount = state.feedbackResume?.builtCount ?? 0;
   const before = await specBeforeFeedback(ctx);
   // Approvals of the plan the feedback was given on, or earlier: not of the updated plan.
   const text = (await ctx.d.runLog.readText(ctx.ref, paths.approvals)) ?? "";
@@ -302,8 +317,6 @@ export async function planReasons(
     if (before && a.planVersion > before.version) continue;
     if (a.decision === "approved" || a.decision === "auto") approvedBefore = a.reasons;
   }
-  const scopeChanged = before
-    ? specScopeChanged(before.spec, spec, state.feedbackResume.builtCount)
-    : true;
+  const scopeChanged = before ? specScopeChanged(before.spec, spec, builtCount) : true;
   return feedbackPlanReasons({ base, approvedBefore, scopeChanged });
 }

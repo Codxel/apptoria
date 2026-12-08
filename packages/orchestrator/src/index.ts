@@ -100,6 +100,7 @@ export { answerQuotes, buildProposal, evidenceNotes } from "./learning/proposal.
 export {
   type BlockByFactoryOptions,
   type BrainApplyInput,
+  type CancelResult,
   createOrchestrator,
   type LearnInput,
   type Orchestrator,
@@ -222,6 +223,27 @@ export {
   canTransition,
   move,
 } from "./transitions.js";
+export {
+  announceOverlap,
+  type EnterMode,
+  enterBuild,
+  growClaim,
+  pathsText,
+  readTurnProductConfig,
+  TURN_PREFIX,
+  turnsOffReason,
+} from "./turns/enter.js";
+export {
+  finishTurnMove,
+  promoteWaiting,
+  releaseAndPromote,
+  releaseClaim,
+  type SkipTurnResult,
+  type TurnCause,
+  TurnRefusedError,
+} from "./turns/promote.js";
+export { type BuildStart, prepareBuildStart } from "./turns/start.js";
+export { TurnKeeper } from "./turns/tick.js";
 export {
   discoverVerification,
   NO_TEST_COMMAND,
