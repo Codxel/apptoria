@@ -2,18 +2,25 @@ import {
   type DecisionRisk,
   type MergeDecision,
   MergeDecisionSchema,
+  mergedTaskIds,
+  type Project,
+  type RunState,
   type TaskRecord,
   type TaskState,
   type Verdict,
   VerdictSchema,
+  type Workspace,
 } from "@apptoria/core";
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
+import { mergeUnderLock } from "../sync/carry.js";
+import { brainOnlyMove, defaultMove, syncOffReason } from "../sync/sync.js";
+import { readTurnProductConfig } from "../turns/enter.js";
 import { decisionRisk, type MergeRefusal, mergeAndClose, recordDecision } from "./merge.js";
 import { paths } from "./paths.js";
 import { readVerdict } from "./reviewing.js";
-import { classifyByRulesOnly, readGateCheck, readRisk } from "./risk.js";
+import { classifyByRulesOnly, readGateCheck, readinessOf, readRisk } from "./risk.js";
 
 /** A `merge_refused` failure record (milestone 5 design 5.1); the detail goes to the summary only. */
 export async function recordMergeRefused(
@@ -34,7 +41,7 @@ export const DECISION_STATES: ReadonlySet<TaskState> = new Set(["risk", "human_r
 /** Who decided, and optional comments. */
 export type OperatorDecisionInput = { decidedBy: string; comments?: string };
 
-export type ApproveRefusal = "not_approved" | MergeRefusal;
+export type ApproveRefusal = "not_approved" | "busy" | MergeRefusal;
 
 /** Where `approveChange` left the task. A refusal changed nothing but the note. */
 export type ApproveResult =
@@ -44,7 +51,19 @@ export type ApproveResult =
       mergeSha: string;
       record: TaskRecord;
     }
-  | { status: "refused"; reason: ApproveRefusal; detail: string; record: TaskRecord };
+  | { status: "refused"; reason: ApproveRefusal; detail: string; record: TaskRecord }
+  /**
+   * The default branch moved since the review (milestone 7 design 6.8): the change is synced
+   * first and merges under this approval when the tests pass and the risk is not higher.
+   */
+  | {
+      status: "syncing";
+      defaultBranch: string;
+      behindBy: number;
+      /** Tasks whose merges the default branch gained, from the merge subjects. */
+      mergedTasks: string[];
+      record: TaskRecord;
+    };
 
 /** The current state, which must be one a decision applies to. */
 async function requireDecisionState(ctx: Ctx, verb: string): Promise<TaskRecord> {
@@ -107,7 +126,9 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
 
   const refuse = async (reason: ApproveRefusal, detail: string): Promise<ApproveResult> => {
     const note = `Approve refused (${reason}): ${detail}`;
-    if (reason !== "not_approved") await recordMergeRefused(ctx, reason, detail);
+    if (reason !== "not_approved" && reason !== "busy") {
+      await recordMergeRefused(ctx, reason, detail);
+    }
     await d.store.patchTask(ctx.task.tenantId, ctx.task.id, { note });
     await event(ctx, { type: "notice", note, data: { by: input.decidedBy, reason } });
     return { status: "refused", reason, detail, record: await current(ctx) };
@@ -133,6 +154,12 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
     }
   }
 
+  // Milestone 7 design 6.8: a moved default branch is synced first, under this approval.
+  if (worktree) {
+    const syncing = await syncFirst(ctx, { record, state, project, ws, verdict, input });
+    if (syncing) return syncing;
+  }
+
   let risk = await recordedRisk(ctx, verdict.headSha);
   if (risk === null && worktree) {
     const classified = await classifyByRulesOnly(ctx, { project, ws, verdict, round });
@@ -156,15 +183,86 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
     ...(comments !== undefined ? { comments } : {}),
     risk,
   };
-  if (record.state === "risk") {
-    await moveTask(ctx, "risk", "human_review", `Approved by ${input.decidedBy}`);
+  // The product merge lock around the move and the merge (design 6.11).
+  const locked = await mergeUnderLock(ctx, async () => {
+    const now = await current(ctx);
+    if (now.state === "risk") {
+      await moveTask(ctx, "risk", "human_review", `Approved by ${input.decidedBy}`);
+    }
+    return mergeAndClose(ctx, { actor: "operator", from: "human_review", decision });
+  });
+  if (!locked.acquired) {
+    return refuse("busy", `another merge of ${ctx.task.projectId} is in progress; try again`);
   }
-  const merged = await mergeAndClose(ctx, { actor: "operator", from: "human_review", decision });
+  const merged = locked.value;
   if (merged.status === "refused") return refuse(merged.reason, merged.detail);
   return {
     status: merged.status,
     baseBranch: merged.baseBranch,
     mergeSha: merged.mergeSha,
+    record: await current(ctx),
+  };
+}
+
+/**
+ * Design 6.8: when the default branch moved since the reviewed head (not only in `brain/`) and the
+ * sync is on, records the approval as pending (who, when, the comments, the head, and the risk on
+ * record for it), moves the task to `risk` (a task at `risk` stays), and answers `syncing`.
+ * Undefined when the change merges as it is.
+ */
+async function syncFirst(
+  ctx: Ctx,
+  input: {
+    record: TaskRecord;
+    state: RunState;
+    project: Project;
+    ws: Workspace;
+    verdict: Verdict;
+    input: OperatorDecisionInput;
+  },
+): Promise<ApproveResult | undefined> {
+  const { project, ws, verdict, state } = input;
+  const readiness = await readinessOf(ctx, project, verdict.headSha);
+  if (readiness.upToDate || readiness.alreadyMerged) return undefined;
+  const product = await readTurnProductConfig(ctx, project);
+  if (syncOffReason(ctx, product.config) !== undefined) return undefined;
+  const move = { project, ws, headSha: verdict.headSha, defaultSha: readiness.defaultSha };
+  if ((await brainOnlyMove(ctx, move)).brainOnly) return undefined;
+
+  const { base } = await defaultMove(ctx, move);
+  const moves = await ctx.d.host
+    .defaultBranchMoves(project, { from: base, to: readiness.defaultSha })
+    .catch(() => ({
+      forward: true,
+      commits: [] as { sha: string; committerEmail: string; subject?: string }[],
+    }));
+  const mergedTasks = mergedTaskIds(moves.commits.map((c) => c.subject ?? ""));
+  const risk = await readRisk(ctx);
+  const comments = input.input.comments?.trim() || undefined;
+  await writeRunState(ctx.d.runLog, ctx.ref, {
+    ...state,
+    pendingApproval: {
+      decidedBy: input.input.decidedBy,
+      decidedAt: ctx.d.now().toISOString(),
+      ...(comments !== undefined ? { comments } : {}),
+      reviewedHeadSha: verdict.headSha,
+      risk: risk?.headSha === verdict.headSha ? risk.final : null,
+    },
+  });
+  const note = `Approved by ${input.input.decidedBy}; the default branch moved since the review (${readiness.behindBy} commit${readiness.behindBy === 1 ? "" : "s"}), syncing first`;
+  await event(ctx, {
+    type: "notice",
+    note,
+    data: { by: input.input.decidedBy, behindBy: readiness.behindBy, mergedTasks },
+  });
+  if (input.record.state === "human_review") {
+    await moveTask(ctx, "human_review", "risk", note);
+  }
+  return {
+    status: "syncing",
+    defaultBranch: readiness.defaultBranch,
+    behindBy: readiness.behindBy,
+    mergedTasks,
     record: await current(ctx),
   };
 }
@@ -229,7 +327,7 @@ export async function rejectNow(ctx: Ctx, input: OperatorDecisionInput): Promise
     });
   }
   await writeRunState(d.runLog, ctx.ref, {
-    ...without(state, "lastCiFailure", "blockedFrom"),
+    ...without(state, "lastCiFailure", "blockedFrom", "pendingApproval"),
     reviewRound: next,
     fixRound: next,
     attempt: 1,

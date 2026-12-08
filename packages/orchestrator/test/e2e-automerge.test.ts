@@ -228,9 +228,12 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     expect(git(moved.repo, "rev-parse", "main")).toBe(mainBefore);
   });
 
+  // Milestone 7: with the merge-time sync off (APPTORIA_SYNC), a moved default branch waits for
+  // the Operator as before; with it on, e2e-sync.test.ts covers the sync.
   it("O8: a commit on main before classification gives base_moved", async () => {
     const h = await harness({
       config: autoMergeConfig(),
+      envVars: { APPTORIA_SYNC: "off" },
       handlers: {
         ...simpleHandlers(buildStep(COPY_CHANGE_FILES)),
         codeReviewer: () => {
@@ -252,7 +255,7 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
   });
 
   it("O8: a commit on main between risk and automerge is caught by handleAutomerge", async () => {
-    const h = await copyHarness();
+    const h = await copyHarness({ envVars: { APPTORIA_SYNC: "off" } });
     const readiness = h.host.mergeReadiness.bind(h.host);
     let calls = 0;
     h.host.mergeReadiness = async (project, input) => {
@@ -359,25 +362,30 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     );
   });
 
-  it("O13: host.merge and host.commitFiles are called only in handlers/merge.ts", () => {
+  it("O13: host.merge is called only in handlers/merge.ts, commitFiles also by the sync", () => {
     const root = fileURLToPath(new URL("../../", import.meta.url));
-    const offenders: string[] = [];
+    const merges: string[] = [];
+    const commits: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
         else if (name.endsWith(".ts")) {
           const text = readFileSync(path, "utf8");
-          if (/\bhost\.merge\b|\.merge\(\s*project\b|\bcommitFiles\b/.test(text)) {
-            offenders.push(path);
-          }
+          if (/\bhost\.merge\b|\.merge\(\s*project\b/.test(text)) merges.push(path);
+          if (/\bcommitFiles\b/.test(text)) commits.push(path);
         }
       }
     };
     walk(join(root, "orchestrator", "src"));
     walk(join(root, "cli", "src"));
-    expect(offenders.map((p) => p.replaceAll("\\", "/").replace(/^.*packages\//, ""))).toEqual([
+    const rel = (list: string[]) =>
+      list.map((p) => p.replaceAll("\\", "/").replace(/^.*packages\//, "")).sort();
+    expect(rel(merges)).toEqual(["orchestrator/src/handlers/merge.ts"]);
+    // Milestone 7 design 8.2: the lockfile commit after a sync reuses commitFiles.
+    expect(rel(commits)).toEqual([
       "orchestrator/src/handlers/merge.ts",
+      "orchestrator/src/sync/sync.ts",
     ]);
   });
 

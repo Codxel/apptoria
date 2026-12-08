@@ -101,6 +101,18 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
       }
       return EXIT.blocked;
     }
+    if (result.status === "syncing") {
+      // Milestone 7 design 9.2: the default branch moved; the change is synced first.
+      const by = result.mergedTasks.length > 0 ? ` by ${result.mergedTasks.join(", ")}` : "";
+      io.out(
+        `The default branch moved since this change was reviewed (${result.behindBy} commit${result.behindBy === 1 ? "" : "s"}${by}).`,
+      );
+      io.out(
+        "Syncing first. It merges under your approval when the tests pass and the risk is not higher; otherwise it comes back to you.",
+      );
+      io.out(`Follow: ${prefix} status ${id}`);
+      return await continueAndReport(app, io, env.tenantId, id);
+    }
     const how = result.status === "already_merged" ? "was already merged" : "is merged";
     io.out(
       `${id} ${how} into ${result.baseBranch} (${result.mergeSha.slice(0, 12)}). Nothing was pushed.`,

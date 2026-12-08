@@ -338,15 +338,19 @@ describe("file turns (milestone 7 WP3)", { timeout: 300_000 }, () => {
       }
       return appendLine("src/b.txt", "three again")(req, i);
     };
-    const h = await harness({
-      "T-0001": { files: ["docs/guide.md"], builder: appendLine("docs/guide.md", "one") },
-      "T-0002": { files: ["docs/guide.md"], builder: t2Builder },
-      "T-0003": {
-        files: ["src/b.txt"],
-        builder: t3Builder,
-        plans: [() => spec(2, { affectedFiles: ["src/b.txt"] })],
+    const h = await harness(
+      {
+        "T-0001": { files: ["docs/guide.md"], builder: appendLine("docs/guide.md", "one") },
+        "T-0002": { files: ["docs/guide.md"], builder: t2Builder },
+        "T-0003": {
+          files: ["src/b.txt"],
+          builder: t3Builder,
+          plans: [() => spec(2, { affectedFiles: ["src/b.txt"] })],
+        },
+        // The merge-time sync of T3 would move its base at risk; this test is about build start.
       },
-    });
+      { envVars: { APPTORIA_SYNC: "off" } },
+    );
     const [t1, t2, t3] = [await create(h), await create(h), await create(h)];
     expect((await drive(h, t1)).state).toBe("human_review");
     const planBase = (await runState(h, t1)).workspace?.baseSha as string;

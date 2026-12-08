@@ -64,6 +64,7 @@ export {
 } from "./handlers/reviewing.js";
 export {
   firstRiskReason,
+  MERGE_BUSY_REASON,
   NOT_RUN_REASON,
   RULES_HIGH_REASON,
   riskNote,
@@ -216,6 +217,8 @@ export {
   type StaleWaitDeps,
   staleWaitsJob,
 } from "./runner/stale-waits.js";
+export { CarryRefused, carryApproval, syncRoundOf } from "./sync/carry.js";
+export { SYNC_INSTRUCTIONS, type SyncAnswer, syncBeforeGate } from "./sync/sync.js";
 export {
   ALLOWED_TRANSITIONS,
   appendEvent,

@@ -4,6 +4,7 @@ import {
   GATE_BLOCKER_TEXT,
   type GateDecision,
   gateTexts,
+  type MergeDecision,
   type MergeReadiness,
   type Project,
   RISK_RULES_VERSION,
@@ -39,8 +40,12 @@ import {
   readProductRisk,
   riskSettings,
 } from "../risk/assess.js";
-import { requireRunState } from "../run-state.js";
+import { requireRunState, without, writeRunState } from "../run-state.js";
+import { gateSyncField, mergeUnderLock, syncRoundOf } from "../sync/carry.js";
+import { brainOnlyMove, syncBeforeGate } from "../sync/sync.js";
+import { recordMergeRefused } from "./decision.js";
 import { readSpec } from "./load.js";
+import { decisionRisk, mergeAndClose } from "./merge.js";
 import { paths } from "./paths.js";
 import { readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
@@ -50,6 +55,8 @@ export const RULES_HIGH_REASON = "The rules already classify this change as high
 /** The reason recorded when the Operator decided before classification (7.4). */
 export const NOT_RUN_REASON = "The Operator decided before the risk classification ran";
 const FAILURE_PREFIX = "Risk classifier step failed";
+/** The command the notices name (as in the other notices of the orchestrator). */
+const SYNC_PREFIX = "apptoria";
 
 /** `06-risk/risk.json` when it parses. */
 export async function readRisk(ctx: Ctx): Promise<Risk | undefined> {
@@ -79,6 +86,8 @@ async function writeRisk(ctx: Ctx, risk: Risk): Promise<void> {
 export async function recordGate(ctx: Ctx, check: RiskGateCheck): Promise<void> {
   const doc = RiskGateCheckSchema.parse(check);
   await ctx.d.runLog.writeJson(ctx.ref, paths.riskGate, doc, "internal");
+  // Milestone 7 design 3.5: every check is kept, so the reviewed head's check survives a sync.
+  await ctx.d.runLog.appendLine(ctx.ref, paths.riskGates, JSON.stringify(doc));
   await event(ctx, {
     type: "notice",
     step: "risk",
@@ -88,6 +97,7 @@ export async function recordGate(ctx: Ctx, check: RiskGateCheck): Promise<void> 
       risk: doc.risk,
       blockers: doc.blockers,
       headSha: doc.headSha,
+      ...(doc.sync ? { sync: doc.sync } : {}),
     },
   });
 }
@@ -95,7 +105,15 @@ export async function recordGate(ctx: Ctx, check: RiskGateCheck): Promise<void> 
 /** Builds the check for a gate decision. `title` and `summary` come from the fixed table. */
 export function buildCheck(
   ctx: Ctx,
-  input: { round: number; headSha: string; baseBranch: string; risk: Risk; gate: GateDecision },
+  input: {
+    round: number;
+    headSha: string;
+    baseBranch: string;
+    risk: Risk;
+    gate: GateDecision;
+    /** The sync that made this head (milestone 7 design 3.5). */
+    sync?: RiskGateCheck["sync"];
+  },
 ): RiskGateCheck {
   const texts = gateTexts({
     risk: input.risk.final,
@@ -118,6 +136,7 @@ export function buildCheck(
     title: texts.title,
     summary: texts.summary,
     completedAt: ctx.d.now().toISOString(),
+    ...(input.sync ? { sync: input.sync } : {}),
   };
 }
 
@@ -183,7 +202,13 @@ function failureCause(model: RiskModelResult): string {
 }
 
 /** The note of a task that waits for the Operator after classification (6.2 step 9, 6.4). */
-export function riskNote(risk: Risk, check: Pick<RiskGateCheck, "blockers">, branch: string) {
+export function riskNote(
+  risk: Risk,
+  check: Pick<RiskGateCheck, "blockers">,
+  branch: string,
+  /** Syncs made when the limit stopped another one (milestone 7 design 6.9). */
+  syncLimit?: number,
+) {
   const tail = `Waiting for your review. Branch ${branch}`;
   if (check.blockers.includes("classifier_unavailable")) {
     const why =
@@ -193,7 +218,13 @@ export function riskNote(risk: Risk, check: Pick<RiskGateCheck, "blockers">, bra
     return `Risk high: ${why}. ${tail}`;
   }
   if (risk.final === "low") {
-    const why = check.blockers.map((b) => GATE_BLOCKER_TEXT[b]).join("; ");
+    const why = check.blockers
+      .map((b) =>
+        b === "base_moved" && syncLimit !== undefined
+          ? `${GATE_BLOCKER_TEXT[b]} (synced ${syncLimit} time${syncLimit === 1 ? "" : "s"} already)`
+          : GATE_BLOCKER_TEXT[b],
+      )
+      .join("; ");
     return `Risk low, not merged automatically: ${why}. ${tail}`;
   }
   return `Risk ${risk.final}: ${firstRiskReason(risk)}. ${tail}`;
@@ -385,6 +416,21 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
     return "park";
   }
   const { project, ws } = await ensureWorkspace(ctx);
+  // Milestone 7 design 13: an approval carried by rule covers only the head the sync made.
+  if (verdict.decidedBy === "rule") {
+    const record = await syncRoundOf(ctx, round - 1);
+    if (record && !record.builder && record.syncedHeadSha !== verdict.headSha) {
+      await block(
+        ctx,
+        "risk",
+        `The approval of round ${round} was carried to ${verdict.headSha}, not to the head the sync made`,
+      );
+      return "park";
+    }
+  }
+  // Milestone 7 design 6.1: a moved default branch is synced before the classification.
+  const synced = await syncBeforeGate(ctx, { state, verdict, project, ws });
+  if (synced.status === "started") return "continue";
   const head = await ctx.d.host.head(ws);
   const headMatches = head.sha === verdict.headSha && head.clean;
 
@@ -432,22 +478,44 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
   product ??= await readProductRisk(ctx.d.host, project, ws.baseSha);
 
   const readiness = await readinessOf(ctx, project, verdict.headSha);
+  // Design 6.2 case a': a move only in brain/ counts as up to date.
+  const upToDate = readiness.upToDate || synced.status === "brain_only";
   const decision = decideGate({
     risk,
     headMatches,
-    upToDate: readiness.upToDate,
+    upToDate,
     autoMerge: autoMergeOn(ctx, product, state),
     // Milestone 6 design 9.5: feedback given after the last increment stops an automatic merge.
     feedbackPending: (await pendingFeedback(ctx)).length > 0,
   });
+  const sync = await gateSyncField(ctx, round, verdict.headSha);
   const check = buildCheck(ctx, {
     round,
     headSha: verdict.headSha,
     baseBranch: readiness.defaultBranch,
     risk,
     gate: decision,
+    ...(sync ? { sync } : {}),
   });
   await recordGate(ctx, check);
+  // The default branch moved during the classification: the risk step runs again and syncs.
+  if (synced.status === "none" && headMatches && !upToDate && !readiness.alreadyMerged) {
+    return "continue";
+  }
+
+  if (state.pendingApproval) {
+    return settlePendingApproval(ctx, {
+      pending: state.pendingApproval,
+      round,
+      verdict,
+      risk,
+      check,
+      upToDate: upToDate || readiness.alreadyMerged,
+      project,
+      ws,
+      ...(synced.status === "off" && synced.limit !== undefined ? { syncLimit: synced.limit } : {}),
+    });
+  }
 
   if (check.conclusion === "success") {
     await moveTask(
@@ -458,8 +526,137 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
     );
     return "continue";
   }
-  const note = riskNote(risk, check, ws.branch);
+  const note = riskNote(risk, check, ws.branch, synced.status === "off" ? synced.limit : undefined);
   await moveTask(ctx, "risk", "human_review", note);
   await ctx.d.notifier.notify({ taskId: ctx.task.id, level: "info", message: note });
+  return "park";
+}
+
+const RISK_RANK: Readonly<Record<Risk["final"], number>> = { low: 0, medium: 1, high: 2 };
+
+/**
+ * The Operator approved a change whose default branch moved (milestone 7 design 6.8). After the
+ * gate check of the current head: when the head is the one approved, or a sync with no builder
+ * made it and its risk is not higher than the approved one (null counts as high), the change
+ * merges under that approval, as the Operator, under the product merge lock, with a decision
+ * that names both heads. When the risk rose, or the approval does not cover the head, the task
+ * waits at `human_review`. The pending approval is removed either way.
+ */
+async function settlePendingApproval(
+  ctx: Ctx,
+  input: {
+    pending: NonNullable<RunState["pendingApproval"]>;
+    round: number;
+    verdict: Verdict;
+    risk: Risk;
+    check: RiskGateCheck;
+    upToDate: boolean;
+    project: Project;
+    ws: Workspace;
+    syncLimit?: number;
+  },
+): Promise<Outcome> {
+  const { pending, verdict, risk, check, ws } = input;
+  const id = ctx.task.id;
+  const drop = async () => {
+    const state = await requireRunState(ctx.d.runLog, ctx.ref);
+    await writeRunState(ctx.d.runLog, ctx.ref, without(state, "pendingApproval"));
+  };
+  const toHuman = async (note: string) => {
+    await drop();
+    await moveTask(ctx, "risk", "human_review", note);
+    await ctx.d.notifier.notify({ taskId: id, level: "info", message: note });
+    return "park" as const;
+  };
+  const record = await syncRoundOf(ctx, input.round - 1);
+  const carried =
+    record !== undefined &&
+    !record.builder &&
+    record.reviewedHeadSha === pending.reviewedHeadSha &&
+    record.syncedHeadSha === verdict.headSha;
+  const same = verdict.headSha === pending.reviewedHeadSha;
+  if (!carried && !same) {
+    return toHuman(riskNote(risk, check, ws.branch, input.syncLimit));
+  }
+  const approved = pending.risk ?? "high";
+  if (carried && RISK_RANK[risk.final] > RISK_RANK[approved]) {
+    return toHuman(
+      `The risk rose from ${approved} to ${risk.final} after the sync. Your approval was for the change before it. Review: ${SYNC_PREFIX} review ${id}`,
+    );
+  }
+  if (!input.upToDate) return toHuman(riskNote(risk, check, ws.branch, input.syncLimit));
+
+  const decision: MergeDecision = {
+    schemaVersion: 1,
+    taskId: id,
+    decision: "approved",
+    decidedBy: pending.decidedBy,
+    role: "operator",
+    decidedAt: pending.decidedAt,
+    headSha: verdict.headSha,
+    ...(pending.comments !== undefined ? { comments: pending.comments } : {}),
+    ...(carried ? { carriedFromHeadSha: pending.reviewedHeadSha } : {}),
+    risk: decisionRisk(risk, check),
+  };
+  const locked = await mergeUnderLock(ctx, async () => {
+    // The default branch may have moved since the check: the task stays at risk and syncs again.
+    const fresh = await readinessOf(ctx, input.project, verdict.headSha);
+    if (!fresh.upToDate && !fresh.alreadyMerged) {
+      const brain = await brainOnlyMove(ctx, {
+        project: input.project,
+        ws,
+        headSha: verdict.headSha,
+        defaultSha: fresh.defaultSha,
+      });
+      if (!brain.brainOnly) return "moved" as const;
+    }
+    await moveTask(
+      ctx,
+      "risk",
+      "human_review",
+      `Approved by ${pending.decidedBy}${carried ? "; carried over the sync" : ""}`,
+    );
+    return mergeAndClose(ctx, { actor: "operator", from: "human_review", decision });
+  });
+  if (!locked.acquired) return deferForMergeLock(ctx);
+  if (locked.value === "moved") return "continue";
+  const merged = locked.value;
+  await drop();
+  if (merged.status === "refused") {
+    await recordMergeRefused(ctx, merged.reason, merged.detail);
+    const note = `Approve refused (${merged.reason}): ${merged.detail}`;
+    await ctx.d.store.patchTask(ctx.task.tenantId, id, { note });
+    await event(ctx, {
+      type: "notice",
+      note,
+      data: { by: pending.decidedBy, reason: merged.reason },
+    });
+    await ctx.d.notifier.notify({ taskId: id, level: "warn", message: note });
+    return "park";
+  }
+  await ctx.d.notifier.notify({
+    taskId: id,
+    level: "info",
+    message: `Merged under the approval of ${pending.decidedBy}${carried ? ` (approved at ${pending.reviewedHeadSha.slice(0, 12)}, merged after the sync)` : ""} into ${merged.baseBranch} as ${merged.mergeSha.slice(0, 12)}. Nothing was pushed`,
+  });
+  return "continue";
+}
+
+/** The reason of a task deferred because another merge of the product holds the lock (6.11). */
+export const MERGE_BUSY_REASON = "another merge of this product is in progress";
+const MERGE_BUSY_DEFER_MS = 60_000;
+
+/**
+ * The product merge lock was busy for `sync.lockWaitMs` (design 6.11): the task is deferred for
+ * 60 seconds with the reason and keeps its state; the runner claims it again after that.
+ */
+export async function deferForMergeLock(ctx: Ctx): Promise<Outcome> {
+  const until = new Date(ctx.d.now().getTime() + MERGE_BUSY_DEFER_MS).toISOString();
+  await ctx.d.queue?.defer(ctx.task.tenantId, ctx.task.id, until, MERGE_BUSY_REASON);
+  await event(ctx, {
+    type: "notice",
+    step: "risk",
+    note: `Not merged yet: ${MERGE_BUSY_REASON}; tries again after ${until}`,
+  });
   return "park";
 }

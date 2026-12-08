@@ -3,6 +3,9 @@ import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { readProductRisk } from "../risk/assess.js";
 import { requireRunState } from "../run-state.js";
+import { gateSyncField, mergeUnderLock } from "../sync/carry.js";
+import { brainOnlyMove, syncOffReason } from "../sync/sync.js";
+import { readTurnProductConfig } from "../turns/enter.js";
 import { recordMergeRefused } from "./decision.js";
 import { decisionRisk, mergeAndClose } from "./merge.js";
 import { paths } from "./paths.js";
@@ -10,6 +13,8 @@ import { readVerdict } from "./reviewing.js";
 import {
   autoMergeOn,
   buildCheck,
+  deferForMergeLock,
+  MERGE_BUSY_REASON,
   readGateCheck,
   readinessOf,
   readRisk,
@@ -34,8 +39,10 @@ export function autoMergedNote(baseBranch: string, shortSha: string): string {
 /**
  * automerge (milestone 4 design 7.2), re-entrant: checks the gate again (the default branch may
  * have moved, or automatic merge may have been turned off), then merges through `mergeAndClose`
- * as the factory. Anything that stops the merge hands the task to the Operator at `human_review`
- * with the reason; the branch and the worktree are kept. Never pushes.
+ * as the factory, both under the product merge lock (milestone 7 design 6.11). A default branch
+ * that moved goes back to `risk` to be synced (6.1); anything else that stops the merge hands the
+ * task to the Operator at `human_review` with the reason; the branch and the worktree are kept.
+ * Never pushes.
  */
 export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
   const { d } = ctx;
@@ -84,62 +91,106 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
     );
   }
 
-  // Step 1: the gate again, from fresh facts.
-  const headMatches = d.pathExists(ws.path)
-    ? await worktreeAt(ctx, ws, verdict.headSha)
-    : (await d.host.branchSha(project, ws.branch)) === verdict.headSha;
-  const readiness = await readinessOf(ctx, project, verdict.headSha);
-  const product = await readProductRisk(d.host, project, ws.baseSha);
-  const fresh = decideGate({
-    risk,
-    headMatches,
-    // A rerun after the merge finds the head already in the default branch.
-    upToDate: readiness.upToDate || readiness.alreadyMerged,
-    autoMerge: autoMergeOn(ctx, product, state),
-  });
-  const check = buildCheck(ctx, {
-    round,
-    headSha: verdict.headSha,
-    baseBranch: readiness.defaultBranch,
-    risk,
-    gate: fresh,
-  });
-  const existing = await readGateCheck(ctx);
-  if (check.conclusion !== "success") {
-    await recordGate(ctx, check);
-    return toHuman(riskNote(risk, check, ws.branch), "info");
-  }
-  if (existing?.conclusion !== "success" || existing.headSha !== verdict.headSha) {
-    await recordGate(ctx, check);
-  }
+  // Steps 1 to 3 under the product merge lock (milestone 7 design 6.11): the gate again from
+  // fresh facts, the decision, and the one merge path, so two merges cannot pass on top of each
+  // other.
+  type Step =
+    | { kind: "moved" }
+    | { kind: "human"; note: string; level: "info" | "warn" }
+    | { kind: "merged"; baseBranch: string; mergeSha: string };
+  const attempt = () =>
+    mergeUnderLock(ctx, async (): Promise<Step> => {
+      const headMatches = d.pathExists(ws.path)
+        ? await worktreeAt(ctx, ws, verdict.headSha)
+        : (await d.host.branchSha(project, ws.branch)) === verdict.headSha;
+      const readiness = await readinessOf(ctx, project, verdict.headSha);
+      const product = await readProductRisk(d.host, project, ws.baseSha);
+      // A rerun after the merge finds the head already in the default branch.
+      let upToDate = readiness.upToDate || readiness.alreadyMerged;
+      if (!upToDate && headMatches && d.pathExists(ws.path)) {
+        // Design 6.2 case a': a move only in brain/ counts as up to date.
+        const brain = await brainOnlyMove(ctx, {
+          project,
+          ws,
+          headSha: verdict.headSha,
+          defaultSha: readiness.defaultSha,
+        });
+        upToDate = brain.brainOnly;
+        if (!upToDate) {
+          const turnProduct = await readTurnProductConfig(ctx, project);
+          if (syncOffReason(ctx, turnProduct.config) === undefined) {
+            // Design 6.1: the default branch moved between the gate and the merge.
+            await moveTask(ctx, "automerge", "risk", "The default branch moved; syncing");
+            return { kind: "moved" };
+          }
+        }
+      }
+      const fresh = decideGate({
+        risk,
+        headMatches,
+        upToDate,
+        autoMerge: autoMergeOn(ctx, product, state),
+      });
+      const sync = await gateSyncField(ctx, round, verdict.headSha);
+      const check = buildCheck(ctx, {
+        round,
+        headSha: verdict.headSha,
+        baseBranch: readiness.defaultBranch,
+        risk,
+        gate: fresh,
+        ...(sync ? { sync } : {}),
+      });
+      const existing = await readGateCheck(ctx);
+      if (check.conclusion !== "success") {
+        await recordGate(ctx, check);
+        return { kind: "human", note: riskNote(risk, check, ws.branch), level: "info" };
+      }
+      if (existing?.conclusion !== "success" || existing.headSha !== verdict.headSha) {
+        await recordGate(ctx, check);
+      }
+      const decision: MergeDecision = {
+        schemaVersion: 1,
+        taskId: ctx.task.id,
+        decision: "auto_merged",
+        decidedBy: "factory",
+        role: "factory",
+        decidedAt: d.now().toISOString(),
+        headSha: verdict.headSha,
+        risk: decisionRisk(risk, check),
+      };
+      const result = await mergeAndClose(ctx, {
+        actor: "factory",
+        from: "automerge",
+        decision,
+        mergedNote: autoMergedNote,
+      });
+      if (result.status === "refused") {
+        await recordMergeRefused(ctx, result.reason, result.detail);
+        const note = `Automatic merge refused (${result.reason}): ${result.detail}. Nothing was lost: branch ${ws.branch} is intact`;
+        await event(ctx, { type: "notice", step: "risk", note, data: { reason: result.reason } });
+        return { kind: "human", note, level: "warn" };
+      }
+      return { kind: "merged", baseBranch: result.baseBranch, mergeSha: result.mergeSha };
+    });
 
-  // Steps 2 and 3: the decision, then the one merge path.
-  const decision: MergeDecision = {
-    schemaVersion: 1,
-    taskId: ctx.task.id,
-    decision: "auto_merged",
-    decidedBy: "factory",
-    role: "factory",
-    decidedAt: d.now().toISOString(),
-    headSha: verdict.headSha,
-    risk: decisionRisk(risk, check),
-  };
-  const result = await mergeAndClose(ctx, {
-    actor: "factory",
-    from: "automerge",
-    decision,
-    mergedNote: autoMergedNote,
-  });
-  if (result.status === "refused") {
-    await recordMergeRefused(ctx, result.reason, result.detail);
-    const note = `Automatic merge refused (${result.reason}): ${result.detail}. Nothing was lost: branch ${ws.branch} is intact`;
-    await event(ctx, { type: "notice", step: "risk", note, data: { reason: result.reason } });
-    return toHuman(note, "warn");
+  let locked = await attempt();
+  if (!locked.acquired && !d.queue) locked = await attempt();
+  if (!locked.acquired) {
+    if (d.queue) return deferForMergeLock(ctx);
+    await event(ctx, {
+      type: "notice",
+      step: "risk",
+      note: `Not merged yet: ${MERGE_BUSY_REASON}. Continue: apptoria resume ${ctx.task.id}`,
+    });
+    return "park";
   }
+  const step = locked.value;
+  if (step.kind === "moved") return "continue";
+  if (step.kind === "human") return toHuman(step.note, step.level);
   await d.notifier.notify({
     taskId: ctx.task.id,
     level: "info",
-    message: autoMergedNote(result.baseBranch, result.mergeSha.slice(0, 12)),
+    message: autoMergedNote(step.baseBranch, step.mergeSha.slice(0, 12)),
   });
   return "continue";
 }

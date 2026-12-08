@@ -183,21 +183,15 @@ describe("the first Done criterion of milestone 7 (TO1)", { timeout: 300_000 }, 
       expect((await transitions(h, id)).some((m) => m.endsWith("->human_review"))).toBe(false);
     }
 
-    // T3 merges last. Without the merge-time sync of WP4 its branch is behind the default branch,
-    // so the gate sends it to the Operator, who approves it.
+    // T3 merges last from a branch that is behind the default branch: it is synced (no common
+    // file), verified again, and merged on its own, with no Operator.
     t3Gate.open();
-    await runner.until(async () => {
-      const s = await stateOf(h as Harness, t3);
-      // The worker's lease ends after its run let go of the task lock.
-      const settled = (await live()).every((l) => l.taskId !== t3);
-      return settled && (s === "human_review" || s === "done");
-    }, "T3 finished or waiting for the Operator");
-    if ((await stateOf(h, t3)) === "human_review") {
-      const approved = await h.orchestrator.approveChange(tenant, t3, { decidedBy: "operator" });
-      expect(approved.status).toBe("merged");
-    }
     await runner.until(async () => (await stateOf(h as Harness, t3)) === "done", "T3 done");
     await runner.drain();
+    expect((await transitions(h, t3)).some((m) => m.endsWith("->human_review"))).toBe(false);
+    expect(await h.runLog.list(ref(h, t3), "06-risk/sync/round-2/")).toContain(
+      "06-risk/sync/round-2/sync.json",
+    );
 
     // 8. Both lines and T3's file are on the default branch; the tests pass at the tip; every
     // claim is released; nothing is blocked or waits for the Operator.

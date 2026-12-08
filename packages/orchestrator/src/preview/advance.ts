@@ -11,6 +11,7 @@ import { type Ctx, event, moveTask } from "../context.js";
 import type { Outcome } from "../handlers/types.js";
 import type { BuildUnit } from "../handlers/unit.js";
 import { requireRunState, updateRunState, without, writeRunState } from "../run-state.js";
+import { carryApproval, syncRoundOf } from "../sync/carry.js";
 import { growClaim } from "../turns/enter.js";
 import { moveToAnalysis, pendingFeedback, sendFeedbackToAnalysis } from "./feedback.js";
 import { markRequestUsed, pendingRequest, previewsEnabled } from "./publish.js";
@@ -128,6 +129,15 @@ export async function advance(
   // Milestone 7 design 5.8: what the verified unit changed joins the task's claim.
   await growClaim(ctx, state);
   if (unit.kind === "fix") {
+    // Milestone 7 design 6.4: a green sync round with no builder carries the approval.
+    const sync = await syncRoundOf(ctx, unit.round);
+    if (sync && state.workspace && from === "verifying") {
+      const head = (await ctx.d.host.head(state.workspace)).sha;
+      if (!sync.builder && sync.syncedHeadSha === head) {
+        await carryApproval(ctx, { record: sync, headSha: head });
+        return "continue";
+      }
+    }
     // Both round values come from the unit (milestone 2 design 8.4).
     const next = unit.round + 1;
     await writeRunState(runLog, ctx.ref, {

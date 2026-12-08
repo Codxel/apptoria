@@ -761,6 +761,16 @@ Why the approval may be carried (open point 1): the Operator approved the conten
 - The tripwire treats a brain merge as a factory move (5.9).
 - The learning step of a merged task runs after its claim was released, so a slow brain writer never holds files.
 
+As built (WP4):
+- `ProjectHost.mergeBase(project, { a, b })` was added for `B` (the merge base of `R` and `M`); the sync falls back to `workspace.baseSha` when git finds none.
+- `syncBeforeGate` checks the switches before anything else, so with the sync off a default branch that moved only in `brain/` also gives `base_moved`, exactly as in milestone 6. With the sync on, `handleAutomerge` and the Operator's approval treat a move only in `brain/` as up to date too, so nothing loops between `automerge` and `risk`.
+- A default branch that moves while the reviewed head is classified: the gate records `base_moved` for `R` and the risk step runs again at once, which syncs. So `risk-gates.jsonl` keeps the check of `R`, and the synced head gets its own classification and check (TO16). A move before the risk step is synced before any classification, so `R` gets no check of its own.
+- A default branch whose new commits change no file (case a with commits) is synced as `clean`, since only a merge makes the head up to date.
+- Every common shared file is computed from its three blobs, in any kind of sync, not only when it conflicts (7.3: a lockfile is never merged).
+- `handleAutomerge` with no queue (a foreground run) retries the merge lock once, then leaves the task at `automerge` with a notice; `resume` continues it. `approveNow` answers the refusal `busy` when the lock is held. The brain revert merge takes the merge lock too.
+- The approval is carried only from `verifying`; a green sync unit that goes to a preview first takes the review path.
+- Tests of milestones 4 to 7 that move the default branch on purpose to check the milestone 6 behavior (O8, O10, TO10) run with `APPTORIA_SYNC=off`. O13 allows `commitFiles` in `sync/sync.ts` (the lockfile commit, 8.2).
+
 ---
 
 ## 7. Shared-file combine rules (`core/src/shared-files.ts`, `sync/combine.ts`)
@@ -1127,6 +1137,8 @@ Steps and assertions:
 8. The default branch holds `docs/guide.md` with both lines `one` and `two` and `src/b.txt` from T3, the product's tests pass at the tip, every claim is `released`, and no task is `blocked` or at `human_review`.
 
 As built (WP3): T3's builder waits until T2 is done, so T1 and T2 merge first and step 5 sees the merge of T1. T3 then merges last from a branch that is behind the default branch. Without the merge-time sync of WP4 the gate sends it to `human_review` (`base_moved`), and the test approves it as the Operator, so the end state of step 8 holds. WP4 removes that approval from the test: T3 must sync and merge on its own.
+
+As built (WP4): T3 is synced (`clean`: no common file), verified again, carried, and merged on its own; the test asserts no `human_review` for any of the three tasks.
 
 ### 15.2 TO2: two tasks that each only add a dependency
 

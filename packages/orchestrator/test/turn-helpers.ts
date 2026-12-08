@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -280,4 +281,90 @@ export async function testRunner(
     },
   };
   return runner;
+}
+
+/**
+ * `tools/lock.js` of the fixture (design 15.2): writes `package-lock.json` from `package.json`
+ * and copies every `file:` dependency into `node_modules`, so a test needs no package manager.
+ */
+const LOCK_SCRIPT = `import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+const deps = pkg.dependencies ?? {};
+const packages = { "": { name: pkg.name, dependencies: deps } };
+for (const name of Object.keys(deps).sort()) {
+  const spec = String(deps[name]);
+  if (!spec.startsWith("file:")) throw new Error("only file: dependencies: " + name);
+  const from = spec.slice(5).replace(/^\\.\\//, "");
+  const to = join("node_modules", name);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync("node_modules", { recursive: true });
+  cpSync(from, to, { recursive: true });
+  packages["node_modules/" + name] = { resolved: from, link: true };
+}
+const lock = { name: pkg.name, lockfileVersion: 3, requires: true, packages };
+writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\\n");
+`;
+
+/** The product test of the fixture: every dependency of `package.json` can be imported. */
+const DEPS_TEST = `import test from "node:test";
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+for (const name of Object.keys(pkg.dependencies ?? {})) {
+  test("imports " + name, async () => {
+    const mod = await import(name);
+    assert.strictEqual(mod[name](), name);
+  });
+}
+`;
+
+function vendor(name: string): Record<string, string> {
+  return {
+    [`vendor/${name}/package.json`]: `${JSON.stringify({ name, version: "1.0.0", type: "module", main: "index.js" }, null, 2)}\n`,
+    [`vendor/${name}/index.js`]: `export const ${name} = () => "${name}";\n`,
+  };
+}
+
+/** The lockfile `tools/lock.js` writes for the fixture's `package.json` with no dependency. */
+const BASE_LOCK = `${JSON.stringify(
+  {
+    name: "demo-product",
+    lockfileVersion: 3,
+    requires: true,
+    packages: { "": { name: "demo-product", dependencies: {} } },
+  },
+  null,
+  2,
+)}\n`;
+
+/** `turnRepo()` of design section 14: the turn files, the vendor packages, and the lock script. */
+export const DEPS_REPO_FILES: Record<string, string> = {
+  ...TURN_REPO_FILES,
+  ".gitignore": "node_modules/\n",
+  "package-lock.json": BASE_LOCK,
+  "tools/lock.js": LOCK_SCRIPT,
+  "test/deps.test.mjs": DEPS_TEST,
+  ...vendor("left"),
+  ...vendor("right"),
+  "brain/factory.json": `${JSON.stringify({ stack: "web", files: { regenerate: "node tools/lock.js" } }, null, 2)}\n`,
+};
+
+/** Adds `name` as a `file:` dependency in `dir` and regenerates the lockfile there. */
+export function addDependency(dir: string, name: string): void {
+  const path = join(dir, "package.json");
+  const pkg = JSON.parse(readFileSync(path, "utf8")) as { dependencies?: Record<string, string> };
+  pkg.dependencies = { ...(pkg.dependencies ?? {}), [name]: `file:./vendor/${name}` };
+  writeFileSync(path, `${JSON.stringify(pkg, null, 2)}\n`);
+  execFileSync(process.execPath, ["tools/lock.js"], { cwd: dir, stdio: "pipe" });
+}
+
+/** A builder step that adds a dependency, uses it in `file`, and commits. */
+export function dependencyBuilder(name: string, file: string): FakeHandler {
+  return async (req) => {
+    addDependency(req.cwd, name);
+    writeFileSync(join(req.cwd, ...file.split("/")), `uses ${name}\n`);
+    commitAll(req, `feat(${req.taskId}): add ${name}`);
+    return { structuredOutput: builderOutput };
+  };
 }

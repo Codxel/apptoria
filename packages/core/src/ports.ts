@@ -364,6 +364,11 @@ export interface ProjectHost {
   ): Promise<{ inProgress: boolean; unmerged: string[]; markers: string[] }>;
   /** `git merge-file -p --union` over three texts; the result keeps the line endings of `theirs`. */
   unionMerge(input: { base: string; ours: string; theirs: string }): Promise<string>;
+  /**
+   * The best common ancestor of two commits, or undefined when they share none (milestone 7
+   * design 6.2: the base `B` of a sync). Read-only.
+   */
+  mergeBase(project: Project, input: { a: string; b: string }): Promise<string | undefined>;
   /** The first-parent commits of the default branch from `from` to `to`, and whether `to` descends from `from`. */
   defaultBranchMoves(
     project: Project,

@@ -1098,6 +1098,21 @@ export class LocalGitProjectHost implements ProjectHost {
     }
   }
 
+  /** The best common ancestor of two commits (`git merge-base`), or undefined when there is none. */
+  async mergeBase(project: Project, input: { a: string; b: string }): Promise<string | undefined> {
+    checkRef(input.a);
+    checkRef(input.b);
+    const out = await this.git(["merge-base", input.a, input.b], {
+      cwd: project.location,
+      allowFailure: true,
+    });
+    if (out.exitCode === 1) return undefined;
+    if (out.exitCode !== 0) {
+      throw new Error(`git merge-base ${input.a} ${input.b} failed: ${out.stderr.trim()}`);
+    }
+    return out.stdout.trim() || undefined;
+  }
+
   /**
    * The first-parent commits of the default branch from `from` to `to`, oldest first, with their
    * committer emails, and whether `to` descends from `from` (design 5.9). Read-only.
