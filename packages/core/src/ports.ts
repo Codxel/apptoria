@@ -335,7 +335,58 @@ export interface ProjectHost {
   removeSnapshot(project: Project, name: string): Promise<boolean>;
   /** Tracked files of a workspace, with forward slashes (`git ls-files`). */
   listFiles(ws: Workspace): Promise<string[]>;
+
+  // Milestone 7 (design 8.2).
+
+  /**
+   * Files changed between two commits, limited to `paths` (files, or folders as prefixes) when
+   * given, taken literally. No worktree needed. `patch` adds the unified patch of those files.
+   */
+  compare(
+    project: Project,
+    input: { from: string; to: string; paths?: string[]; patch?: boolean },
+  ): Promise<{ files: CompareFile[]; patch?: string }>;
+  /**
+   * Merges the default branch at `targetSha` into the workspace branch. `commit: false` leaves a
+   * clean merge staged and uncommitted. A fast-forward is taken when the branch has no commit of
+   * its own. Factory identity, hooks off. Called with a merge in progress it answers from the
+   * index. On GitHub: "update branch".
+   */
+  mergeDefaultInto(ws: Workspace, input: MergeDefaultInput): Promise<MergeDefaultResult>;
+  /** Writes these files in a merge in progress and stages them. */
+  resolveMergePaths(ws: Workspace, files: { path: string; text: string }[]): Promise<void>;
+  /** Commits a merge in progress whose paths are all resolved. Throws when unmerged paths remain. */
+  concludeMerge(ws: Workspace, input: { message: string }): Promise<{ headSha: string }>;
+  /** Whether a merge is in progress, its unmerged paths, and files of `check` with a conflict marker. */
+  mergeState(
+    ws: Workspace,
+    check?: string[],
+  ): Promise<{ inProgress: boolean; unmerged: string[]; markers: string[] }>;
+  /** `git merge-file -p --union` over three texts; the result keeps the line endings of `theirs`. */
+  unionMerge(input: { base: string; ours: string; theirs: string }): Promise<string>;
+  /** The first-parent commits of the default branch from `from` to `to`, and whether `to` descends from `from`. */
+  defaultBranchMoves(
+    project: Project,
+    input: { from: string; to: string },
+  ): Promise<{ forward: boolean; commits: { sha: string; committerEmail: string }[] }>;
 }
+
+/** One file of `ProjectHost.compare`. A rename carries its old path. */
+export type CompareFile = {
+  path: string;
+  oldPath?: string;
+  status: "added" | "modified" | "deleted" | "renamed";
+  additions: number;
+  deletions: number;
+  binary: boolean;
+};
+
+export type MergeDefaultInput = { targetSha: string; message?: string; commit?: boolean };
+
+export type MergeDefaultResult =
+  | { status: "up_to_date" | "fast_forwarded" | "merged"; headSha: string }
+  | { status: "ready" }
+  | { status: "conflicts"; files: string[] };
 
 /** The result of pushing one ref (design 10). */
 export type PushResult = {

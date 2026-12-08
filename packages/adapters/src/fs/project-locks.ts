@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { ProjectLocks, ProjectRef } from "@apptoria/core";
+import type { ProjectLockName, ProjectLocks, ProjectRef } from "@apptoria/core";
 import { acquirePidLock } from "./pid-lock.js";
 
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -42,7 +42,7 @@ export class FsProjectLocks implements ProjectLocks {
 
   async acquire(
     ref: ProjectRef,
-    name: "brain",
+    name: ProjectLockName,
     waitMs: number,
   ): Promise<{ release(): Promise<void> } | undefined> {
     const file = this.path(ref, name);
