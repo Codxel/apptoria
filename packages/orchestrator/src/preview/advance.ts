@@ -8,6 +8,7 @@ import {
 } from "@apptoria/core";
 import { startOfLocalDay } from "../budget.js";
 import { type Ctx, event, moveTask } from "../context.js";
+import { scopedDiff } from "../handlers/reviewing.js";
 import type { Outcome } from "../handlers/types.js";
 import type { BuildUnit } from "../handlers/unit.js";
 import { requireRunState, updateRunState, without, writeRunState } from "../run-state.js";
@@ -136,6 +137,14 @@ export async function advance(
       if (!sync.builder && sync.syncedHeadSha === head) {
         await carryApproval(ctx, { record: sync, headSha: head });
         return "continue";
+      }
+      // Design 6.7 step 6: an integration that changed no file of the change also carries.
+      if (sync.builder) {
+        const delta = await scopedDiff(ctx, state.workspace, unit.round + 1);
+        if (delta.diff.files.length === 0) {
+          await carryApproval(ctx, { record: sync, headSha: head, emptyDelta: true });
+          return "continue";
+        }
       }
     }
     // Both round values come from the unit (milestone 2 design 8.4).

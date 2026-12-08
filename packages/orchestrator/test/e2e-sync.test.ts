@@ -32,6 +32,7 @@ import {
   drive,
   fileAt,
   runEvents,
+  stateOf,
   type TaskScript,
   TURN_REPO_FILES,
   transitions,
@@ -126,6 +127,41 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
     ).toBe(true);
     expect(git(h.repo, "rev-parse", "main^2")).toBe(verdict.headSha);
     expect(requests(h, "riskClassifier")).toHaveLength(1);
+  });
+
+  it("a rule approval after a sync with no builder covers only the head the sync made", async () => {
+    const h = await harness((hh) => commitOnMain(hh, "src/b.txt", "b\ntheirs\n"));
+    const id = await create(h);
+    // Stop at the second arrival at risk: the sync was verified and the approval carried.
+    let risks = 0;
+    await h.orchestrator.run(h.env.tenantId, id, {
+      shouldContinue: (r) => {
+        if (r.state === "risk") risks += 1;
+        return risks < 2;
+      },
+    });
+    expect(await stateOf(h, id)).toBe("risk");
+    const record = await syncRecord(h, id, 2);
+    const carried = VerdictSchema.parse(await readJson(h, id, "05-approve/verdict-3.json"));
+    expect(carried).toMatchObject({ decidedBy: "rule", headSha: record.syncedHeadSha });
+
+    // A rule verdict that names another head (here the reviewed one) is not merged.
+    await h.runLog.writeJson(
+      ref(h, id),
+      "05-approve/verdict-3.json",
+      { ...carried, headSha: record.reviewedHeadSha },
+      "internal",
+    );
+    expect((await drive(h, id)).state).toBe("blocked");
+    expect((await transitions(h, id)).at(-1)).toBe("risk->blocked");
+    expect(
+      (await runEvents(h, id)).some((e) =>
+        e.note?.includes(
+          `The approval of round 3 was carried to ${record.reviewedHeadSha}, not to the head the sync made`,
+        ),
+      ),
+    ).toBe(true);
+    expect(git(h.repo, "log", "--format=%s", "main")).not.toContain(`Merge ${id}`);
   });
 
   it("TO16: a move in another file is synced, verified, carried, gated for the new head, and merged", async () => {

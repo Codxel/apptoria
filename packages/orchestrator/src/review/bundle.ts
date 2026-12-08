@@ -62,6 +62,21 @@ export function splitPatch(patch: string, files: readonly Pick<HostFile, "path">
 }
 
 /**
+ * Keeps only the files of `keep` in a host diff, patch included (milestone 7 design 6.7 step 3).
+ */
+export function filterDiff(diff: HostDiff, keep: ReadonlySet<string>): HostDiff {
+  const chunks = splitPatch(diff.patch, diff.files);
+  const files: HostDiff["files"] = [];
+  const patch: string[] = [];
+  diff.files.forEach((file, i) => {
+    if (!keep.has(file.path)) return;
+    files.push(file);
+    patch.push(chunks[i] ?? "");
+  });
+  return { files, patch: patch.join("") };
+}
+
+/**
  * Shapes the diff for the reviewers (design 3.5): which files are inline, truncated, or
  * withheld; the diff text for the prompt; and the patch for `diff.patch`, which holds every
  * file except secret-like paths.
@@ -145,6 +160,8 @@ export function buildReviewBundle(input: {
   ci: readonly CiReport[];
   changedSinceLastReview: readonly string[];
   ui: ReviewBundle["ui"];
+  /** The scope of the round after an integration (milestone 7 design 6.7). */
+  scope?: ReviewBundle["scope"];
 }): { bundle: ReviewBundle; promptDiff: string; patch: string } {
   const shaped = shapeDiff(input.diff);
   const bundle: ReviewBundle = {
@@ -156,6 +173,7 @@ export function buildReviewBundle(input: {
     branch: input.branch,
     files: shaped.files,
     changedSinceLastReview: input.round === 1 ? [] : [...input.changedSinceLastReview].sort(),
+    ...(input.scope ? { scope: input.scope } : {}),
     diffPath: paths.reviewDiff(input.round),
     ci: input.ci.map(bundleCi),
     ui: input.ui,

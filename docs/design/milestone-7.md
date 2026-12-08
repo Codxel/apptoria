@@ -771,6 +771,16 @@ As built (WP4):
 - The approval is carried only from `verifying`; a green sync unit that goes to a preview first takes the review path.
 - Tests of milestones 4 to 7 that move the default branch on purpose to check the milestone 6 behavior (O8, O10, TO10) run with `APPTORIA_SYNC=off`. O13 allows `commitFiles` in `sync/sync.ts` (the lockfile commit, 8.2).
 
+As built (WP5):
+- The builder's sync item is `SyncFixItem` (`machines/src/builder/prompt.ts`). It replaces the fix role lines and the `never` line, which reads "Never push, rebase, start a merge, ..." and says the factory started the merge, so the builder may conclude it with `git commit`. The item carries the compare patch of the common files (capped at 12000 characters) and the tail of a failed install (capped at 3000).
+- A common shared file whose rule refuses is not in the left list of the record, so a refused `package.json` gives `combine_refused`, not `common_files`.
+- A sync round that turned red with no builder (the tests failed on the combined tree) goes to the builder with reason `tests_failed`: the record gets `builder: true`, a failure record is written, and any pending approval is dropped.
+- `ensureSyncMerge` starts the merge again when a `conflicted` record has no merge in progress and `M` is not an ancestor of the head (a crash or a builder that ran `git merge --abort`), re-staging the combined shared files, with a notice.
+- The commit check of a sync round starts from the reviewed head, not from the last build's start.
+- The reviewer's scope paragraph names the reviewed round and the kept files; it does not point to the full diff, since reviewers cannot read the run folder.
+- An integration whose delta is empty (the builder kept every file of the change as reviewed) is carried by rule with `emptyDelta`, from `verifying`.
+- A rule verdict after a sync with no builder whose head is not `syncedHeadSha` blocks the task at `risk`.
+
 ---
 
 ## 7. Shared-file combine rules (`core/src/shared-files.ts`, `sync/combine.ts`)

@@ -67,6 +67,8 @@ const USER = {
   noScreenshots:
     "No screenshots are available ({reason}). Review from the code only and say so in the summary.",
   screenshots: "Screenshots of the running product (absolute paths; open them with Read):",
+  scope:
+    "This change was approved at review round {reviewedRound}. The default branch was merged in since then, and only the files in <changed_files> changed: {files}. Review these files and how they fit the rest of the change. Do not report on files outside the list unless a listed file breaks them. The rest of the change is unchanged since round {reviewedRound} and is in the working directory; read any file you need.",
 };
 
 export const PROMPT_VERSION = promptVersion(
@@ -147,6 +149,14 @@ export function reviewerCall(input: {
   const blocks = [
     fill(USER.intro, { taskId: input.task.id, round: String(bundle.round) }),
     `${USER.focus} ${fill(profile.focus, { language })}`,
+    ...(bundle.scope
+      ? [
+          fill(USER.scope, {
+            reviewedRound: String(bundle.scope.reviewedRound),
+            files: bundle.files.map((f) => f.path).join(", "),
+          }),
+        ]
+      : []),
     jsonBlock("spec", specJson(input.spec)),
     jsonBlock("changed_files", files),
     ...(bundle.round >= 2

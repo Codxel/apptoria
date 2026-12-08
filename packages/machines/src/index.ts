@@ -28,6 +28,7 @@ export {
   type OperatorFixItem,
   PREVIEW_CONVENTION,
   PROMPT_VERSION as BUILDER_PROMPT_VERSION,
+  type SyncFixItem,
 } from "./builder/prompt.js";
 export { type BuilderOutput, BuilderOutputSchema } from "./builder/schema.js";
 export {

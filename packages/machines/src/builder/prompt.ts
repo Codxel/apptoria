@@ -31,8 +31,40 @@ export type FindingFixItem = {
 /** One paragraph of an Operator change request (`apptoria reject --comments`): no finding. */
 export type OperatorFixItem = { source: "operator"; instruction: string };
 
+/**
+ * The item of a sync round that needs the builder (milestone 7 design 6.6): the factory merged
+ * the default branch into the task branch, and the merge needs the builder's work.
+ */
+export type SyncFixItem = {
+  source: "sync";
+  /** Why the sync needs the builder (`SYNC_INTEGRATE_REASONS`). */
+  reason:
+    | "common_files"
+    | "merge_conflict"
+    | "combine_refused"
+    | "regenerate_failed"
+    | "install_failed"
+    | "tests_failed";
+  /** The fixed instruction of the round's verdict. */
+  instruction: string;
+  defaultBranch: string;
+  defaultSha: string;
+  /** True while the merge is in progress in the worktree (a conflict or a refused combine). */
+  mergeInProgress: boolean;
+  /** Files both sides changed. */
+  commonFiles: string[];
+  /** Files with conflicts when the merge stopped. */
+  conflicts: string[];
+  /** Combine rules that refused, in words: `package.json: both sides added ...`. */
+  refusals: string[];
+  /** What the default branch changed in the common files (the patch, capped). */
+  theirChanges?: string;
+  /** The tail of a failed install or regeneration. */
+  outputTail?: string;
+};
+
 /** One item of a fix round. */
-export type FixItem = FindingFixItem | OperatorFixItem;
+export type FixItem = FindingFixItem | OperatorFixItem | SyncFixItem;
 
 /** What one builder run works on: an increment of the spec or a fix round after review. */
 export type BuilderUnit =
@@ -69,6 +101,25 @@ const FIX_APPEND = {
     "Report the result in the output schema: status, a summary, the tests you added, which tests cover each criterion you touched, any scope questions, and in findingsAddressed one entry per finding id saying what you did.",
 };
 
+/**
+ * Role lines of a sync unit (milestone 7 design 6.6); they replace the fix role lines, and the
+ * `never` line, which forbids starting a merge, gets the sync form.
+ */
+const SYNC_APPEND = {
+  role: "The factory merged the default branch into this branch because it moved while this change was reviewed. You integrate the two: keep both changes working. Every increment of the spec is already built. Do not change scope.",
+  never:
+    "Never push, rebase, start a merge, switch or create branches, or touch the default branch. The factory started the merge in this worktree; when one is in progress, you conclude it with git commit, which is allowed. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.",
+  inProgress:
+    "A merge is in progress in this worktree. Resolve every conflict marker in the conflicted files, stage the files with git add, run the tests, and conclude the merge with git commit. Do not use git reset, git stash, or git restore --staged while the merge is in progress: they lose the merge.",
+  concluded:
+    "The merge is already committed. Check that the combined files work together, fix what breaks, run the tests, and commit your changes.",
+  untouched: "Do not change anything the merge did not touch unless a test needs it.",
+  lockfile:
+    "When package.json changed, settle it first, then run the product's install command to update the lockfile. Never edit the lockfile by hand.",
+  output:
+    "Report the result in the output schema: status, a summary of how you integrated the two changes, the tests you added, which tests cover each criterion you touched, and any scope questions.",
+};
+
 const USER = {
   intro:
     "Implement increment {incrementId} of the spec for task {taskId}. This is build attempt {attempt}.",
@@ -82,6 +133,15 @@ const USER = {
   fixIntro:
     "Fix the review findings below for task {taskId}. This is fix round {round}, build attempt {attempt}. All increments of the spec are already built.",
   fixes: "The review findings to fix, highest priority first:",
+  syncIntro:
+    "Integrate the default branch into the change of task {taskId}. This is sync round {round}, build attempt {attempt}. All increments of the spec are already built.",
+  syncWhat:
+    "The default branch moved while this change was reviewed. The factory merged {defaultBranch} at {defaultSha} into your branch.",
+  syncCommon: "Files both sides changed:",
+  syncConflicts: "Files with conflicts:",
+  syncRefusals: "Shared files the factory could not combine by rule:",
+  syncTheirs: "What the default branch changed in the files both sides changed:",
+  syncOutput: "The output of the failed install or regeneration:",
   changedSincePlan:
     "The default branch changed after this plan was written. These changes are already in your worktree:",
   changedSincePlanEnd:
@@ -107,6 +167,7 @@ export const PROMPT_VERSION = promptVersion(
     RULES_BLOCK,
     JSON.stringify(APPEND),
     JSON.stringify(FIX_APPEND),
+    JSON.stringify(SYNC_APPEND),
     JSON.stringify(USER),
     PREVIEW_CONVENTION,
   ].join("\n"),
@@ -152,10 +213,23 @@ export function builderCall(input: {
     ...(input.verifyCommands.types ? [`- types: \`${input.verifyCommands.types}\``] : []),
     `- test: \`${input.verifyCommands.test}\``,
   ];
+  const sync =
+    unit.kind === "fix"
+      ? unit.changes.find((c): c is SyncFixItem => "source" in c && c.source === "sync")
+      : undefined;
   const roleLines =
     unit.kind === "increment"
       ? [APPEND.role, APPEND.tdd]
-      : [FIX_APPEND.role, FIX_APPEND.tests, FIX_APPEND.clarify];
+      : sync
+        ? [
+            SYNC_APPEND.role,
+            sync.mergeInProgress ? SYNC_APPEND.inProgress : SYNC_APPEND.concluded,
+            SYNC_APPEND.untouched,
+            SYNC_APPEND.lockfile,
+            FIX_APPEND.tests,
+            FIX_APPEND.clarify,
+          ]
+        : [FIX_APPEND.role, FIX_APPEND.tests, FIX_APPEND.clarify];
   const append = [
     ...(input.brain
       ? [
@@ -168,11 +242,11 @@ export function builderCall(input: {
     ...roleLines.map((line) => `- ${line}`),
     ...(hasBrainTools ? [`- ${APPEND.brainTools}`] : []),
     `- ${fill(APPEND.commit, { taskId: input.task.id })}`,
-    `- ${APPEND.never}`,
+    `- ${sync ? SYNC_APPEND.never : APPEND.never}`,
     `- ${APPEND.shell}`,
     `- ${APPEND.commands}`,
     ...commands.map((c) => `  ${c}`),
-    `- ${unit.kind === "increment" ? APPEND.output : FIX_APPEND.output}`,
+    `- ${unit.kind === "increment" ? APPEND.output : sync ? SYNC_APPEND.output : FIX_APPEND.output}`,
     "</instructions>",
   ].join("\n");
 
@@ -211,6 +285,36 @@ export function builderCall(input: {
         `<changed_since_plan>\n${USER.changedSincePlan}\n${note}\n${USER.changedSincePlanEnd}\n</changed_since_plan>`,
       );
     }
+  } else if (unit.kind === "fix" && sync) {
+    const { theirChanges, outputTail, ...facts } = sync;
+    unitBlocks.push(
+      fill(USER.syncIntro, {
+        taskId: input.task.id,
+        round: String(unit.round),
+        attempt: String(input.attempt),
+      }),
+      `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
+      fill(USER.syncWhat, {
+        defaultBranch: sync.defaultBranch,
+        defaultSha: sync.defaultSha.slice(0, 12),
+      }),
+      jsonBlock("sync", facts),
+      ...(sync.commonFiles.length > 0
+        ? [`${USER.syncCommon}\n${sync.commonFiles.map((f) => `- ${f}`).join("\n")}`]
+        : []),
+      ...(sync.conflicts.length > 0
+        ? [`${USER.syncConflicts}\n${sync.conflicts.map((f) => `- ${f}`).join("\n")}`]
+        : []),
+      ...(sync.refusals.length > 0
+        ? [`${USER.syncRefusals}\n${sync.refusals.map((f) => `- ${f}`).join("\n")}`]
+        : []),
+      ...(theirChanges?.trim()
+        ? [`${USER.syncTheirs}\n<their_changes>\n${theirChanges.trim()}\n</their_changes>`]
+        : []),
+      ...(outputTail?.trim()
+        ? [`${USER.syncOutput}\n<install_output>\n${outputTail.trim()}\n</install_output>`]
+        : []),
+    );
   } else if (unit.kind === "fix") {
     unitBlocks.push(
       fill(USER.fixIntro, {

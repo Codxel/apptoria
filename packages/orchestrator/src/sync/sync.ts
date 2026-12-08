@@ -279,8 +279,12 @@ async function continueSync(
       const state = await host.mergeState(ws);
       const written = new Set(writes.map((c) => c.path));
       const conflicts = merged.status === "conflicts" ? merged.files : [];
-      const left = state.unmerged.filter((p) => !written.has(p));
       const refused = combined.find((c) => c.result === "refused");
+      const refusedPaths = new Set(
+        combined.filter((c) => c.result === "refused").map((c) => c.path),
+      );
+      // Unmerged paths that no rule covers: a conflict; a refused shared file is a refusal.
+      const left = state.unmerged.filter((p) => !written.has(p) && !refusedPaths.has(p));
       record = await writeSyncRecord(ctx, {
         ...record,
         shared: combined.map(({ text: _text, ...rest }) => rest),
@@ -344,6 +348,51 @@ async function continueSync(
     `Sync ${record.n}: merged ${record.defaultBranch} at ${record.defaultSha.slice(0, 7)}; verifying again`,
   );
   return { status: "started" };
+}
+
+/**
+ * Starts the merge of a sync again when it should be in progress and was lost (design 6.6): a
+ * builder attempt ran `git reset` or `git stash`, or the worker crashed in between. Nothing when
+ * a merge is in progress or the default branch tip is already part of the head. The combined
+ * shared files are written and staged again. Idempotent.
+ */
+export async function ensureSyncMerge(
+  ctx: Ctx,
+  input: { record: SyncRecord; project: Project; ws: Workspace },
+): Promise<void> {
+  const { record, project, ws } = input;
+  if (record.status !== "conflicted") return;
+  const { host } = ctx.d;
+  if ((await host.mergeState(ws)).inProgress) return;
+  const head = (await host.head(ws)).sha;
+  if ((await host.mergeBase(project, { a: record.defaultSha, b: head })) === record.defaultSha) {
+    return;
+  }
+  const merged = await host.mergeDefaultInto(ws, {
+    targetSha: record.defaultSha,
+    message: mergeMessage(ctx, record),
+    commit: false,
+  });
+  if (merged.status === "ready" || merged.status === "conflicts") {
+    const product = await readTurnProductConfig(ctx, project);
+    const combined = await combineSharedFiles(ctx, {
+      project,
+      round: record.round,
+      base: record.oldBaseSha,
+      ours: record.reviewedHeadSha,
+      theirs: record.defaultSha,
+      rules: commonShared(record, resolveSharedFiles(product.config)),
+    });
+    await host.resolveMergePaths(
+      ws,
+      combined.flatMap((c) => (c.text !== undefined ? [{ path: c.path, text: c.text }] : [])),
+    );
+  }
+  await event(ctx, {
+    type: "notice",
+    step: "build",
+    note: `Sync ${record.n}: the merge in progress was lost; started it again (${merged.status})`,
+  });
 }
 
 /** The package manager of a commit, from its manifest and lockfile (as verification detects it). */

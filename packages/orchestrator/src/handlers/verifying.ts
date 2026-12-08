@@ -51,7 +51,10 @@ async function commitCheck(
   const report = BuildReportSchema.safeParse(
     await ctx.d.runLog.readJson(ctx.ref, `${paths.build(unitId, attempt)}/build-report.json`),
   );
-  const startSha = (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
+  // Milestone 7 design 6.4: a sync round starts at the reviewed head, so the merge counts.
+  const sync = unit.kind === "fix" ? await syncRoundOf(ctx, unit.round) : undefined;
+  const startSha =
+    sync?.reviewedHeadSha ?? (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
   const commits = startSha ? await ctx.d.host.commitsSince(ws, startSha) : [];
   const problems: string[] = [];
   if (commits.length === 0) {
@@ -68,7 +71,6 @@ async function commitCheck(
     problems.push(`The builder did not finish: ${report.data.summary}`);
   }
   // Milestone 7 design 6.4: a sync round also needs the merge concluded and no markers left.
-  const sync = unit.kind === "fix" ? await syncRoundOf(ctx, unit.round) : undefined;
   if (sync) problems.push(...(await syncCommitProblems(ctx, ws, sync, head.sha)));
   const output = [
     `HEAD ${head.sha}`,

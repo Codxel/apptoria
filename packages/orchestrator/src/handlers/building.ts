@@ -6,6 +6,7 @@ import {
   mergedTaskIds,
   NON_RETRYABLE,
   type Project,
+  type SyncRecord,
   type Workspace,
 } from "@apptoria/core";
 import { builderPolicy, guardFor, type ToolPolicy } from "@apptoria/hooks";
@@ -14,6 +15,7 @@ import {
   builderCall,
   type FixItem,
   type MachineResult,
+  type SyncFixItem,
 } from "@apptoria/machines";
 import {
   block,
@@ -24,13 +26,17 @@ import {
   event,
   finishStep,
   gate,
+  loadProject,
   moveTask,
   runStep,
   summarize,
 } from "../context.js";
 import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
+import { recordFailure } from "../learning/failures.js";
 import { requireRunState } from "../run-state.js";
+import { syncRoundOf, writeSyncRecord } from "../sync/carry.js";
+import { dropPendingApproval, ensureSyncMerge } from "../sync/sync.js";
 import { prepareBuildStart } from "../turns/start.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
@@ -114,6 +120,21 @@ async function builderUnit(
     return {
       ok: false,
       note: `${unit.id}: no verdict with requested changes for review round ${unit.round}`,
+    };
+  }
+  if (verdict.decidedBy === "factory") {
+    // Milestone 7 design 6.6: the round a sync opened.
+    const record = await syncRoundOf(ctx, unit.round);
+    if (!record) {
+      return { ok: false, note: `${unit.id}: the sync record of round ${unit.round} is missing` };
+    }
+    return {
+      ok: true,
+      unit: {
+        kind: "fix",
+        round: unit.round,
+        changes: [await syncFixItem(ctx, record, verdict.changes[0]?.instruction ?? "")],
+      },
     };
   }
   const reviews = Object.values(await readReviews(ctx, unit.round));
@@ -207,6 +228,18 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       step: "build",
       note: `Removed a git lock left by a stopped step: ${stale.join(", ")}`,
     });
+  }
+  // Milestone 7 design 6.4 and 6.6: a sync round the builder works on.
+  if (unit.kind === "fix" && builder.unit.kind === "fix") {
+    const record = await syncRoundOf(ctx, unit.round);
+    if (record) {
+      await startSyncBuild(ctx, { record, project, ws });
+      for (const item of builder.unit.changes) {
+        if ("source" in item && item.source === "sync") {
+          item.mergeInProgress = (await ctx.d.host.mergeState(ws)).inProgress;
+        }
+      }
+    }
   }
   // Milestone 7 design 5.6: an increment starts from the current default branch when the branch
   // has no commit of its own, and the builder hears what changed in the plan's files.
@@ -396,6 +429,89 @@ async function defaultBranchMove(
     // When the move cannot be read, the check fails closed, as before milestone 7.
     return { builder: true, merged: [] };
   }
+}
+
+/** The cap of the default branch's patch in a sync item, like the note of design 5.6. */
+const THEIR_CHANGES_MAX_CHARS = 12_000;
+const OUTPUT_TAIL_MAX_CHARS = 3_000;
+
+/** The builder's item of a sync round (milestone 7 design 6.6), from the sync record. */
+async function syncFixItem(
+  ctx: Ctx,
+  record: SyncRecord,
+  instruction: string,
+): Promise<SyncFixItem> {
+  const project = await loadProject(ctx);
+  let theirChanges: string | undefined;
+  if (record.common.length > 0) {
+    try {
+      const compared = await ctx.d.host.compare(project, {
+        from: record.oldBaseSha,
+        to: record.defaultSha,
+        paths: record.common,
+        patch: true,
+      });
+      const patch = compared.patch ?? "";
+      theirChanges =
+        patch.length > THEIR_CHANGES_MAX_CHARS
+          ? `${patch.slice(0, THEIR_CHANGES_MAX_CHARS)}\n[cut at ${THEIR_CHANGES_MAX_CHARS} characters; open the files for the rest]`
+          : patch;
+    } catch {
+      theirChanges = undefined;
+    }
+  }
+  let outputTail: string | undefined;
+  if (
+    record.integrateReason === "regenerate_failed" ||
+    record.integrateReason === "install_failed"
+  ) {
+    const log = (await ctx.d.runLog.readText(ctx.ref, paths.syncInstallLog(record.round))) ?? "";
+    outputTail = log.length > OUTPUT_TAIL_MAX_CHARS ? log.slice(-OUTPUT_TAIL_MAX_CHARS) : log;
+  }
+  return {
+    source: "sync",
+    reason: record.integrateReason ?? "tests_failed",
+    instruction: instruction || "Keep both changes working.",
+    defaultBranch: record.defaultBranch,
+    defaultSha: record.defaultSha,
+    mergeInProgress: record.status === "conflicted",
+    commonFiles: record.common,
+    conflicts: record.conflicts,
+    refusals: record.shared
+      .filter((s) => s.result === "refused")
+      .map((s) => `${s.path}: ${s.detail ?? "not combined by rule"}`),
+    ...(theirChanges ? { theirChanges } : {}),
+    ...(outputTail ? { outputTail } : {}),
+  };
+}
+
+/**
+ * Before the builder works on a sync round (milestone 7 design 6.4 and 6.6): a round verified red
+ * after a sync with no builder becomes an integration (`tests_failed`, the pending approval is
+ * dropped, one `sync_integrate` record), and a merge that should be in progress but was lost is
+ * started again from the current head.
+ */
+async function startSyncBuild(
+  ctx: Ctx,
+  input: { record: SyncRecord; project: Project; ws: Workspace },
+): Promise<void> {
+  let record = input.record;
+  if (!record.builder) {
+    record = await writeSyncRecord(ctx, {
+      ...record,
+      builder: true,
+      integrateReason: record.integrateReason ?? "tests_failed",
+    });
+    await recordFailure(ctx, {
+      kind: "sync_integrate",
+      step: "build",
+      code: "tests_failed",
+      reason: "sync needs the builder: tests_failed",
+      summary: `Sync ${record.n}: verification failed after the sync; back to the builder`,
+    });
+    await dropPendingApproval(ctx);
+  }
+  await ensureSyncMerge(ctx, { record, project: input.project, ws: input.ws });
 }
 
 function clarificationNote(report: Pick<BuilderOutput, "scopeQuestions" | "summary">): string {

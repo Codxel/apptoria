@@ -1,0 +1,184 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`prompt version change detection (TA5) > matches the snapshots of a sync builder prompt and a scoped reviewer prompt 1`] = `
+{
+  "prompt": "Integrate the default branch into the change of task T-0001. This is sync round 2, build attempt 1. All increments of the spec are already built.
+
+The approved spec:
+<spec>
+{
+  "schemaVersion": 1,
+  "taskId": "T-0001",
+  "goal": "Drivers see their orders for today.",
+  "stack": {
+    "name": "Next.js",
+    "reason": "The existing codebase uses it."
+  },
+  "scope": [
+    "Order list screen"
+  ],
+  "outOfScope": [
+    "Editing orders"
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "text": "The list shows only today's orders.",
+      "checkedBy": "test",
+      "pointIds": [
+        "P1"
+      ]
+    },
+    {
+      "id": "AC2",
+      "text": "A driver sees only their own orders.",
+      "checkedBy": "test",
+      "pointIds": []
+    }
+  ],
+  "increments": [
+    {
+      "id": "I1",
+      "title": "Order list",
+      "criteria": [
+        "AC1"
+      ],
+      "usable": true,
+      "description": "List screen."
+    },
+    {
+      "id": "I2",
+      "title": "Visibility",
+      "criteria": [
+        "AC2"
+      ],
+      "usable": true
+    }
+  ],
+  "affectedFiles": [
+    "src/orders.ts"
+  ],
+  "sensitiveAreas": [],
+  "contradictsBrain": []
+}
+</spec>
+
+The default branch moved while this change was reviewed. The factory merged main at 0123456789ab into your branch.
+
+<sync>
+{
+  "source": "sync",
+  "reason": "merge_conflict",
+  "instruction": "Integrate main into this change.",
+  "defaultBranch": "main",
+  "defaultSha": "0123456789abcdef",
+  "mergeInProgress": true,
+  "commonFiles": [
+    "src/cart.ts"
+  ],
+  "conflicts": [
+    "src/cart.ts"
+  ],
+  "refusals": []
+}
+</sync>
+
+Files both sides changed:
+- src/cart.ts
+
+Files with conflicts:
+- src/cart.ts",
+  "promptVersion": "6109a36f1d45",
+  "system": "<rules>
+- Output only the structured result. Your final answer must match the output schema exactly; nothing outside it is read.
+- Before proposing a technology, pattern, or structure, check the brain. If you contradict an accepted decision, say so in the output instead of continuing as if it did not exist.
+- Never read secrets: .env files, credentials, keys, tokens, or production data. Attempts are blocked by the factory and recorded.
+- You cannot run the next step of the process, only solve this one.
+</rules>
+<instructions>
+- The factory merged the default branch into this branch because it moved while this change was reviewed. You integrate the two: keep both changes working. Every increment of the spec is already built. Do not change scope.
+- A merge is in progress in this worktree. Resolve every conflict marker in the conflicted files, stage the files with git add, run the tests, and conclude the merge with git commit. Do not use git reset, git stash, or git restore --staged while the merge is in progress: they lose the merge.
+- Do not change anything the merge did not touch unless a test needs it.
+- When package.json changed, settle it first, then run the product's install command to update the lockfile. Never edit the lockfile by hand.
+- For each security or correctness finding, add a regression test that fails before the fix and passes after it, where practical. Never delete or weaken a test to make it pass.
+- If an item cannot be fixed within the approved spec, stop and return status needs_clarification with your questions in scopeQuestions.
+- Commit your work on the current branch before you finish, using Conventional Commits that include the task id, for example \`feat(T-0001): add order list\`. Leave the working tree clean: nothing uncommitted.
+- Never push, rebase, start a merge, switch or create branches, or touch the default branch. The factory started the merge in this worktree; when one is in progress, you conclude it with git commit, which is allowed. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.
+- The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with \`git commit -m "<subject>"\` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.
+- The factory will run these exact commands after you finish. Run them yourself first and make them pass:
+  - test: \`pnpm test\`
+- Report the result in the output schema: status, a summary of how you integrated the two changes, the tests you added, which tests cover each criterion you touched, and any scope questions.
+</instructions>",
+}
+`;
+
+exports[`prompt version change detection (TA5) > matches the snapshots of a sync builder prompt and a scoped reviewer prompt 2`] = `
+{
+  "prompt": "Review the change of task T-0001. This is review round 3.
+
+Focus on: The change follows the architecture and conventions, each acceptance criterion has a real test, no obvious duplication, error handling, dead code, naming, and tests not weakened. Use high only for a broken criterion or a clear correctness bug.
+
+This change was approved at review round 1. The default branch was merged in since then, and only the files in <changed_files> changed: src/cart.ts. Review these files and how they fit the rest of the change. Do not report on files outside the list unless a listed file breaks them. The rest of the change is unchanged since round 1 and is in the working directory; read any file you need.
+
+<spec>
+{
+  "goal": "Drivers see their orders for today.",
+  "scope": [
+    "Order list screen"
+  ],
+  "outOfScope": [
+    "Editing orders"
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "text": "The list shows only today's orders.",
+      "checkedBy": "test",
+      "pointIds": [
+        "P1"
+      ]
+    },
+    {
+      "id": "AC2",
+      "text": "A driver sees only their own orders.",
+      "checkedBy": "test",
+      "pointIds": []
+    }
+  ],
+  "sensitiveAreas": []
+}
+</spec>
+
+<changed_files>
+[
+  {
+    "path": "src/cart.ts",
+    "status": "modified",
+    "additions": 1,
+    "deletions": 0,
+    "inPrompt": "inline"
+  }
+]
+</changed_files>
+
+<changed_since_last_review>
+[
+  "src/cart.ts"
+]
+</changed_since_last_review>
+
+<test_results>
+[]
+</test_results>
+
+<previous_findings>
+[]
+</previous_findings>
+
+<diff>
+diff --git a/src/cart.ts b/src/cart.ts
++x
+</diff>",
+  "promptVersion": "a3ff83ff9117",
+}
+`;

@@ -67,10 +67,17 @@ export class CarryRefused extends Error {}
  */
 export async function carryApproval(
   ctx: Ctx,
-  input: { record: SyncRecord; headSha: string },
+  input: {
+    record: SyncRecord;
+    headSha: string;
+    /** An integration whose head has every file of the change as reviewed (design 6.7 step 6). */
+    emptyDelta?: boolean;
+  },
 ): Promise<void> {
   const { record, headSha } = input;
-  if (record.builder || record.syncedHeadSha === undefined || record.syncedHeadSha !== headSha) {
+  const byCode =
+    !record.builder && record.syncedHeadSha !== undefined && record.syncedHeadSha === headSha;
+  if (!byCode && !input.emptyDelta) {
     throw new CarryRefused(
       `${ctx.task.id}: an approval is carried only to the head a sync with no builder made (${record.syncedHeadSha ?? "none"}), not ${headSha}`,
     );
@@ -87,12 +94,12 @@ export async function carryApproval(
     changes: [],
     waived: reviewed?.waived ?? [],
     outOfScope: reviewed?.outOfScope ?? [],
-    reasoning: `Carried from round ${record.reviewedRound} (head ${record.reviewedHeadSha}): the default branch was merged in, no reviewed file changed. Verified again at ${headSha}`,
+    reasoning: `Carried from round ${record.reviewedRound} (head ${record.reviewedHeadSha}): the default branch was merged in, ${byCode ? "no reviewed file changed" : "the integration changed no file of the change"}. Verified again at ${headSha}`,
   });
   await ctx.d.runLog.writeJson(ctx.ref, paths.verdict(next), verdict, "internal");
   await writeSyncRecord(ctx, {
     ...record,
-    status: "verified",
+    status: byCode ? "verified" : "integrated",
     finishedAt: ctx.d.now().toISOString(),
   });
   const state = await requireRunState(ctx.d.runLog, ctx.ref);

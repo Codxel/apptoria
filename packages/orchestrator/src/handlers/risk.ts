@@ -41,7 +41,7 @@ import {
   riskSettings,
 } from "../risk/assess.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
-import { gateSyncField, mergeUnderLock, syncRoundOf } from "../sync/carry.js";
+import { gateSyncField, mergeUnderLock, syncRoundOf, writeSyncRecord } from "../sync/carry.js";
 import { brainOnlyMove, syncBeforeGate } from "../sync/sync.js";
 import { recordMergeRefused } from "./decision.js";
 import { readSpec } from "./load.js";
@@ -417,8 +417,17 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
   }
   const { project, ws } = await ensureWorkspace(ctx);
   // Milestone 7 design 13: an approval carried by rule covers only the head the sync made.
+  const lastSync = await syncRoundOf(ctx, round - 1);
+  if (lastSync?.builder && lastSync.status !== "integrated") {
+    // Design 6.7: the integration was reviewed and approved.
+    await writeSyncRecord(ctx, {
+      ...lastSync,
+      status: "integrated",
+      finishedAt: ctx.d.now().toISOString(),
+    });
+  }
   if (verdict.decidedBy === "rule") {
-    const record = await syncRoundOf(ctx, round - 1);
+    const record = lastSync;
     if (record && !record.builder && record.syncedHeadSha !== verdict.headSha) {
       await block(
         ctx,
