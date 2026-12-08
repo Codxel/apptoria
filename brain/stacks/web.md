@@ -10,6 +10,7 @@ The default stack for a web app with a database (decision 0004, still proposed).
 - Next.js with the App Router, TypeScript in strict mode, Tailwind for styles.
 - Postgres as the database once the product needs one.
 - npm as the package manager. Scripts in `package.json`: `lint`, `typecheck`, `test`, `dev`, `build`, `preview`, `seed:preview`.
+- Shared files (milestone 7): `package.json`, `package-lock.json`, `pnpm-lock.yaml`, and `yarn.lock`. They hold nothing in the turn check, so two tasks that each add a dependency build at the same time. At merge time `package.json` is combined by keys when each side only added dependencies or scripts, and the lockfile is never merged: it is regenerated with the product's package manager (or the command in `files.regenerate` of `brain/factory.json`). A product adds its own shared files, such as an index file combined by lines, under `files.shared`, and names its profile with `"stack": "web"`.
 - Previews follow the "Previews" section of the template's `brain/conventions.md`: `preview` binds to `127.0.0.1` on `PORT`, the app shows the banner from the `APP_PREVIEW` variables, and `seed:preview` with `PREVIEW.md` give fictional sample data.
 
 ## How to build it
