@@ -618,6 +618,8 @@ A script is run as `<package manager> run <name>`. `sampleData` is `seed_script`
 
 `stop(handle)` calls `killTree(handle.pid)`, waits for the exit (5 seconds at most, like the screenshots server), then waits until `isPortFree` or 10 seconds.
 
+As built (WP3): the port is chosen before install and seed run (step 2 before step 1), so those commands get the same variables as the app, `PORT` and `APP_PREVIEW_URL` included, as 10.1 asks; a port taken while the install runs is caught by step 5. The loopback check of step 6 opens a TCP connection instead of sending an HTTP request: an app that accepts a connection on another address is reachable from the network whatever it answers. `startDevServer` creates the folder of `logFile` and caps it at `logMaxBytes` (default 256 KB).
+
 ### 7.4 The code checks (the Operator's decision: no model review in phase 1)
 
 | Check | What | When it fails |
@@ -628,6 +630,8 @@ A script is run as `<package manager> run <name>`. `sampleData` is `seed_script`
 | `loopback` | 7.3 step 6, plus `HOST` and `HOSTNAME` set to `127.0.0.1` | `not_loopback` |
 
 `checkPreviewSource({ files, patch, secrets })` (pure, `core/src/preview.ts`) returns the first two checks and the list of files to delete. What these checks do not cover is stated in section 14.
+
+As built (WP1): `core` does not depend on `hooks`, so `checkPreviewSource` takes the rule as a fourth input, `isSecretPath`, which the caller passes from `@apptoria/hooks`. Secret values are searched in the added lines of the patch; the key patterns are not searched in files that are deleted from the preview anyway. `SECRET_PATTERNS` lives in `core/src/secret-patterns.ts`. The install command of a package manager moved to `core` as `packageInstallCommand`, shared with `discoverVerification`.
 
 ---
 
@@ -737,6 +741,7 @@ From here the existing path runs unchanged: `handleAnalyzing` starts a new round
   }): ApprovalReason[];
   ```
   The result is every reason of `base` that is not in `approvedBefore`, plus `feedback_changes_scope` when `scopeChanged`. `specScopeChanged(previous, next, builtCount)` (pure) is true when any of these differ: `scope` or `outOfScope` as sets of trimmed lines, the acceptance criteria (ids or texts), the number of increments, the criteria list of an increment that is not built, `sensitiveAreas`, or `stack.name`. A new description of an increment that is not built is not a scope change.
+  As built (WP1): `feedbackPlanReasons` is pure and lives in `core/src/plan.ts` next to `ApprovalReasonSchema` (test K10 is a core test); `approval-rules.ts` re-exports it. `decideGate` takes an optional `feedbackPending` and adds `feedback_pending` last, so WP7 only passes the flag from `handleRisk`.
 - No reason: the plan is approved automatically (the existing record with `decision: "auto"`) and the build continues. A reason: `plan_review`, the existing notice, `apptoria plan T-NNNN --show`, `--approve`, `--refine`, `--cancel`. `refine` keeps `feedbackResume`. `cancel` cancels the task, as it does today; the Operator who wants the old plan back refines with "leave the plan as it was".
 - `resumeAfterPlan(ctx, state, from)` replaces `resetBuildCursor` at its two call sites. Without `feedbackResume` it does what `resetBuildCursor` does. With it: `incrementIndex = builtCount`, `attempt: 1`, `feedbackResume` removed; when `builtCount < spec.increments.length` move `from -> building`, else `reviewRound: 1` and move `from -> reviewing` with `reviewingNote`.
 
