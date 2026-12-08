@@ -132,7 +132,21 @@ As built (design: [docs/design/milestone-6.md](design/milestone-6.md); details: 
 
 **Done when:** a three-increment task with `per_milestone` publishes three usable URLs and a comment on the second one reaches the analysis.
 
-Total estimate: 4 to 5 weeks of work, with Claude building and the Operator reviewing.
+### Milestone 7. File turns (4 to 5 days)
+
+Added at the Operator's request after milestone 6. It takes over the item deferred from milestone 4 (and listed again under milestone 5): syncing a task branch when the default branch moved, and waiting on tasks that touch the same files. Design: [docs/design/milestone-7.md](design/milestone-7.md); draft decision `brain/decisions/0026`, proposed until the Operator accepts it.
+
+- After a task's plan is approved and before it builds, code compares the plan's expected files (`affectedFiles`) with those of the other active tasks of the same product: exact paths, a folder only when the plan names one, the product's shared files left out. No overlap: the task builds at once, in parallel. Overlap: it waits its turn, first come first served, in the new state `awaiting_turn`, which has no run, no lease, and no runner slot, and spends nothing.
+- When the task ahead reaches the default branch or is cancelled, the waiting task starts from the updated default branch with the same plan and a note for the builder of what changed in its files. Code checks that the plan is still valid (a file to change is gone, a file to create exists) and sends it back to the analysis only then.
+- `apptoria turn` shows the line; `apptoria turn T-NNNN --skip` lets the Operator, and nobody else, skip a turn. `apptoria status` gains a `Waiting for a turn` block, and `apptoria status T-NNNN` shows the expected files and the place in line.
+- At merge time a moved default branch is synced instead of handed to the Operator: unchanged or brain only, merge as before; no file in common, merge the default branch into the task branch, verify again, carry the approval, and check the risk gate for the new head; only shared files in common, combine them by rule first; files in common or a conflict, back to the builder, and the reviewers look only at what changed since the reviewed head.
+- Shared files per product in `brain/factory.json`, with defaults by stack profile (`web`: `package.json` and the lockfile). `package.json` is combined by keys when each side only added dependencies or scripts; the lockfile is never merged and is regenerated with the product's package manager; index files a product lists are combined when each side only added lines. Tests always run again.
+- A lock per product around the last gate check and the merge, at most three syncs per task, and a builder tripwire that tells a factory merge from a builder that moved the default branch.
+- The risk rules, the single merge function, the merge hooks, and "nothing is pushed" stay as they are. No new dependency.
+
+**Done when:** two tasks of one product that touch the same file finish one after the other (the second waits without using a slot and starts from the updated default branch) with no conflict for the Operator to resolve, and two tasks that each only add a dependency to `package.json` run at the same time and both reach the default branch with the lockfile regenerated and the tests passing.
+
+Total estimate: 5 to 6 weeks of work, with Claude building and the Operator reviewing.
 
 ## How we measure that it works
 
