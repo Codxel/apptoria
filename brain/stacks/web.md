@@ -9,7 +9,8 @@ The default stack for a web app with a database (decision 0004, still proposed).
 ## Stack
 - Next.js with the App Router, TypeScript in strict mode, Tailwind for styles.
 - Postgres as the database once the product needs one.
-- npm as the package manager. Scripts in `package.json`: `lint`, `typecheck`, `test`, `dev`, `build`.
+- npm as the package manager. Scripts in `package.json`: `lint`, `typecheck`, `test`, `dev`, `build`, `preview`, `seed:preview`.
+- Previews follow the "Previews" section of the template's `brain/conventions.md`: `preview` binds to `127.0.0.1` on `PORT`, the app shows the banner from the `APP_PREVIEW` variables, and `seed:preview` with `PREVIEW.md` give fictional sample data.
 
 ## How to build it
 - No project generator. The builder writes `package.json` and the files itself, then runs `npm install`. The guard refuses `npx` without `--no-install` and `pnpm dlx`.

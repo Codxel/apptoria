@@ -1113,6 +1113,8 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 
 ---
 
+As built (WP9): `examples/preview-smoke/README.md` is the procedure to run. It differs from the steps above in four places: `APPTORIA_FAKE_SCRIPT` is set before `runner start` (in a fake session every factory process, the runner included, builds the whole factory and refuses to start without a script); the ready notices are read with `runner logs --notices`, because the runner sends them; step 6 adds a late comment and `review` before the restart; and the test repo's merge hooks are removed at the end, as in the other smokes. The scripted task stops at `human_review` (risk medium by the rules), so the cancel, not a merge, removes the previews.
+
 ## 18. Draft decision record
 
 `brain/decisions/0025-local-previews.md`, status `proposed` until the Operator accepts it. Its text is in that file; in short: local previews served by the runner from a pinned worktree, code checks instead of a model review in phase 1, conventions for sample data and the banner, a limit of three, feedback through the existing "keep refining" path, and the `PreviewHost` port for phase 2.
