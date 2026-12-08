@@ -8,24 +8,38 @@ import {
   browserCommand,
   CLAUDE_ENGINE,
   FAKE_ENGINE,
+  FsRunLog,
   findBrowsers,
   isPortFree,
+  LocalGitProjectHost,
+  localLiveness,
   MIN_GIT_FOR_HOOKS,
   noBrowserReason,
   parseGitVersion,
   planGateHooks,
+  SqliteFileClaimStore,
   SqlitePreviewStore,
   SqliteProjectRegistry,
+  SqliteTaskStore,
 } from "@apptoria/adapters";
 import {
+  DEFAULT_SHARED_STACK,
   type FactoryConfig,
   learningSettings,
+  leaseIsDead,
   loadRuntimeEnv,
   type PreviewRow,
   type Project,
+  type ProjectVerifyConfig,
+  ProjectVerifyConfigSchema,
   previewSettings,
   type RunnerInfo,
+  RunStateSchema,
   type RuntimeEnv,
+  resolveSharedFiles,
+  syncSettings,
+  TERMINAL_STATES,
+  turnSettings,
 } from "@apptoria/core";
 import { riskSettings } from "@apptoria/orchestrator";
 import {
@@ -65,7 +79,177 @@ export type DoctorProbes = {
   commandFound?(file: string): boolean;
   /** The preview rows of the tenant. */
   previews?(env: RuntimeEnv): Promise<PreviewRow[]>;
+  /** What the file turns and the sync look at per product (milestone 7 design 9.2). */
+  turns?(env: RuntimeEnv): Promise<TurnFacts>;
 };
+
+/** The facts behind the turn lines of `apptoria doctor`. */
+export type TurnFacts = {
+  products: {
+    projectId: string;
+    /** The `stack` key of `brain/factory.json` at the default branch tip. */
+    stack?: string;
+    /** The shared files in use, by path. */
+    shared: string[];
+    /** Shared files the product lists that do not exist at the default branch tip. */
+    missing: string[];
+    /** `brain/factory.json` could not be read. */
+    problem?: string;
+    /** `files.turns` or `files.sync` set to false by the product. */
+    turnsOff?: boolean;
+    syncOff?: boolean;
+  }[];
+  /** Open claims whose task is finished (the next runner tick releases them). */
+  staleClaims: string[];
+  /** Task worktrees with a merge in progress and no live run. */
+  mergesInProgress: string[];
+};
+
+/**
+ * `Turns: on` and `Sync: on`, or off and which switch turned them off (milestone 7 design 9.2).
+ * A product's own `files.turns` or `files.sync` can still turn either off for that product.
+ */
+export function turnSwitchLines(
+  env: Pick<RuntimeEnv, "turnsOff" | "syncOff">,
+  config?: FactoryConfig,
+): string[] {
+  const turns = turnSettings(config ?? {});
+  const sync = syncSettings(config ?? {});
+  const turnsOff = !turns.enabled
+    ? "off (turns.enabled: false in the config)"
+    : env.turnsOff
+      ? "off in this session (APPTORIA_TURNS)"
+      : undefined;
+  const syncOff = !sync.enabled
+    ? "off (sync.enabled: false in the config)"
+    : env.syncOff
+      ? "off in this session (APPTORIA_SYNC)"
+      : undefined;
+  return [
+    turnsOff
+      ? `Turns: ${turnsOff}; every approved plan builds at once`
+      : "Turns: on (tasks of one product whose plans name the same files take turns; a waiting task uses no slot)",
+    syncOff
+      ? `Sync: ${syncOff}; a change whose default branch moved waits for approve`
+      : `Sync: on (a change whose default branch moved is synced before it merges, at most ${sync.maxPerTask} times per task)`,
+  ];
+}
+
+/** The per-product turn lines of `apptoria doctor` from the facts. */
+export function turnProductLines(facts: TurnFacts, prefix: string): string[] {
+  const lines: string[] = [];
+  for (const p of facts.products) {
+    const stack = p.stack
+      ? `stack ${p.stack}`
+      : `no stack key (the ${DEFAULT_SHARED_STACK} defaults apply)`;
+    const off = [p.turnsOff ? "turns off" : "", p.syncOff ? "sync off" : ""].filter(Boolean);
+    lines.push(
+      `Shared files (${p.projectId}): ${p.shared.length > 0 ? p.shared.join(", ") : "none"}; ${stack}${off.length > 0 ? `; ${off.join(", ")} for this product` : ""}`,
+    );
+    if (p.problem) {
+      lines.push(
+        `Shared files (${p.projectId}): brain/factory.json cannot be read (${p.problem}); the turn check and the sync use the defaults`,
+      );
+    }
+    for (const path of p.missing) {
+      lines.push(
+        `Shared files (${p.projectId}): ${path} is listed in brain/factory.json but does not exist on the default branch`,
+      );
+    }
+  }
+  if (facts.staleClaims.length > 0) {
+    lines.push(
+      `File turns: ${facts.staleClaims.length} open claim${facts.staleClaims.length === 1 ? "" : "s"} of finished tasks (${facts.staleClaims.join(", ")}); the runner releases them: ${prefix} runner start`,
+    );
+  }
+  for (const id of facts.mergesInProgress) {
+    lines.push(
+      `Sync: ${id} has a merge in progress in its worktree and no live run; continue it: ${prefix} resume ${id}`,
+    );
+  }
+  return lines;
+}
+
+/** Gathers the turn facts from the database and the product repos. Never throws. */
+async function readTurnFacts(env: RuntimeEnv): Promise<TurnFacts> {
+  const facts: TurnFacts = { products: [], staleClaims: [], mergesInProgress: [] };
+  if (!existsSync(env.dbPath)) return facts;
+  const registry = new SqliteProjectRegistry({ path: env.dbPath });
+  const claims = new SqliteFileClaimStore({ path: env.dbPath });
+  const store = new SqliteTaskStore({ path: env.dbPath });
+  const host = new LocalGitProjectHost({
+    worktreesDir: env.worktreesDir,
+    noHooksDir: join(env.tempDir, "no-hooks"),
+  });
+  try {
+    for (const project of await registry.list(env.tenantId)) {
+      try {
+        const { headSha } = await host.inspect(project);
+        const text = await host.readFileAt(project, headSha, "brain/factory.json");
+        let product: ProjectVerifyConfig = {};
+        let problem: string | undefined;
+        if (text !== undefined) {
+          try {
+            const parsed = ProjectVerifyConfigSchema.safeParse(JSON.parse(text));
+            if (parsed.success) product = parsed.data;
+            else problem = parsed.error.issues[0]?.message ?? "invalid";
+          } catch (error) {
+            problem = `not valid JSON (${(error as Error).message})`;
+          }
+        }
+        const missing: string[] = [];
+        for (const entry of product.files?.shared ?? []) {
+          if ((await host.readFileAt(project, headSha, entry.path)) === undefined) {
+            missing.push(entry.path);
+          }
+        }
+        facts.products.push({
+          projectId: project.projectId,
+          ...(product.stack ? { stack: product.stack } : {}),
+          shared: resolveSharedFiles(product).map((r) => r.path),
+          missing,
+          ...(problem ? { problem } : {}),
+          ...(product.files?.turns === false ? { turnsOff: true } : {}),
+          ...(product.files?.sync === false ? { syncOff: true } : {}),
+        });
+      } catch {
+        // A product whose repo cannot be read is reported by the merge hook lines.
+      }
+    }
+    for (const claim of await claims.list(env.tenantId)) {
+      const record = await store.get(env.tenantId, claim.taskId);
+      if (!record || ["merged", "learning", "done", "cancelled"].includes(record.state)) {
+        facts.staleClaims.push(claim.taskId);
+      }
+    }
+    const leased = new Set(
+      (await store.liveLeases(env.tenantId))
+        .filter((l) => !leaseIsDead(l, localLiveness()))
+        .map((l) => l.taskId),
+    );
+    const runLog = new FsRunLog({ runsDir: env.runsDir });
+    for (const record of await store.list(env.tenantId)) {
+      if (TERMINAL_STATES.has(record.state) || leased.has(record.task.id)) continue;
+      const run = RunStateSchema.safeParse(
+        await runLog
+          .readJson({ tenantId: env.tenantId, taskId: record.task.id }, "run.json")
+          .catch(() => undefined),
+      );
+      const ws = run.success ? run.data.workspace : undefined;
+      if (!ws || !existsSync(ws.path)) continue;
+      if ((await host.mergeState(ws).catch(() => undefined))?.inProgress) {
+        facts.mergesInProgress.push(record.task.id);
+      }
+    }
+  } catch {
+    // Best effort: doctor never fails on these lines.
+  } finally {
+    await registry.close();
+    await claims.close();
+    await store.close();
+  }
+  return facts;
+}
 
 /** Whether `file` is an executable on the path (with the Windows extensions there). */
 export function onPath(
@@ -226,6 +410,7 @@ export const defaultProbes: DoctorProbes = {
   portFree: (port) => isPortFree(port),
   portAnswers: (port) => accepts("127.0.0.1", port, 300),
   commandFound: (file) => onPath(file),
+  turns: (env) => readTurnFacts(env),
   previews: async (env) => {
     if (!existsSync(env.dbPath)) return [];
     const store = new SqlitePreviewStore({ path: env.dbPath });
@@ -437,6 +622,13 @@ export async function doctorCommand(
 
   line(autoMergeLine(env, report.config));
   for (const text of learningLines(env, report.config)) line(text);
+  for (const text of turnSwitchLines(env, report.config)) line(text);
+  if (report.config) {
+    const facts = await (probes.turns ?? defaultProbes.turns ?? readTurnFacts)(env).catch(
+      () => undefined,
+    );
+    if (facts) for (const text of turnProductLines(facts, commandPrefix(io.env))) line(text);
+  }
   for (const text of await brainLines(env)) line(text);
   if (report.config) {
     const projects = await probes.projects(env).catch(() => []);

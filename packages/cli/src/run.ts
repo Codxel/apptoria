@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import {
   FsRunLog,
   SqliteCostLedger,
+  SqliteFileClaimStore,
   SqlitePreviewStore,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -29,8 +30,10 @@ import {
   type RunLog,
   RunStateSchema,
   type RuntimeEnv,
+  syncSettings,
   type TaskRecord,
   type TaskRef,
+  turnSettings,
   type Verdict,
   VerdictSchema,
 } from "@apptoria/core";
@@ -47,7 +50,7 @@ import { brainCommand, renderBrainWaiting, waitingRows } from "./brain-command.j
 import { describeEngines } from "./compose.js";
 import { costCommand, spentToday, todayLine } from "./cost-command.js";
 import { approveCommand, rejectCommand } from "./decision-command.js";
-import { doctorCommand, learningLines } from "./doctor.js";
+import { doctorCommand, learningLines, turnSwitchLines } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
 import { failuresCommand, newDefectCount } from "./failures-command.js";
 import { gateCommand } from "./gate-command.js";
@@ -85,6 +88,14 @@ import {
   taskCommand,
   UsageError,
 } from "./task-command.js";
+import { turnCommand } from "./turn-command.js";
+import {
+  readClaimFileEntries,
+  readSyncRecords,
+  readTurnStart,
+  turnDetailLines,
+  waitingTurns,
+} from "./turn-view.js";
 import { workerCommand } from "./worker-command.js";
 
 export { apiKeyLine, apiKeyLines, providersInUse } from "./engine-report.js";
@@ -135,7 +146,9 @@ Commands:
       --json                                    Machine-readable output
   approve T-NNNN                Merge the reviewed change into the product's local default branch
                                 at any risk level (a merge commit; nothing is pushed), then
-                                finish the task
+                                finish the task; when the default branch moved, the change is
+                                synced first and merges under your approval when the tests pass
+                                and the risk is not higher
       --comments "<text>"                       A note recorded with your decision (optional)
       --comments-file <path>                    The same, read from a text file
   reject T-NNNN                 Send the reviewed change back to the builder; one change per
@@ -156,7 +169,15 @@ Commands:
       --on Pn                                   With --feedback: comment on this preview
       --json                                    Machine-readable output
   cancel T-NNNN                 Cancel a task (a running one is stopped first); its worktree goes
-                                away, a branch with commits stays
+                                away, a branch with commits stays; tasks that waited for its files start
+  turn [T-NNNN]                 File turns: the tasks of a product that wait for files another task
+                                holds (they use no slot and spend nothing), or one task's place in
+                                line and its expected files
+      --skip                                    Start the waiting task now, before its turn (only
+                                                you can); a collision is settled when the second
+                                                of the two merges
+      --foreground                              With --skip: run it here, even when a runner runs
+      --json                                    Machine-readable output
   status [T-NNNN]               Show the runner, every task and its state, and what waits for
                                 you; or the details of one task
   cost [T-NNNN]                 Show spend: today, 7 days, month, all time, top tasks; or one task
@@ -244,9 +265,11 @@ When a runner is running, task, resume, answer, plan, approve, and reject hand t
 and return at once; --foreground keeps it in this terminal. A human wait is always handled here.
 After the approval, a low-risk change that is up to date with the default branch is merged into
 the local default branch on its own (never pushed); anything else waits for review and approve.
+When the default branch moved, the change is synced with it first (at most 3 times per task).
+Tasks of one product whose plans name the same files take turns (apptoria turn).
 
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
-ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
+ready for review, 2 blocked, 3 cancelled. approve: 0 merged or syncing, 2 refused (the task is unchanged). turn: 2 refused (the task does not wait). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. preview: 2 refused (no runner, previews off,
@@ -276,6 +299,10 @@ Environment:
   APPTORIA_LEARNING      off (or 0, false): no learning step in this session; tasks end done
                          with "learning is off"
   APPTORIA_PREVIEWS      off (or 0, false): no preview is recorded or started in this session
+  APPTORIA_TURNS         off (or 0, false): no file turns in this session; every approved plan
+                         builds at once
+  APPTORIA_SYNC          off (or 0, false): no sync in this session; a change whose default
+                         branch moved waits for approve
   APPTORIA_BACKUP_DIR    Off-machine folder every backup is copied to (it must exist)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
@@ -428,6 +455,34 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
       .list(env.tenantId, { taskId: id })
       .finally(() => previewStore.close());
     const liveRunnerId = (await runnerBoard(env, store)).runner?.runnerId;
+    const claims = new SqliteFileClaimStore({ path: env.dbPath });
+    const turn = await (async () => {
+      try {
+        const claim = await claims.get(ref);
+        return {
+          ...(claim ? { claim } : {}),
+          open: await claims.list(env.tenantId, { projectId: record.task.projectId }),
+          blockers: claim?.status === "waiting" ? await claims.blockers(ref) : [],
+        };
+      } finally {
+        await claims.close();
+      }
+    })();
+    const entries = turn.claim ? undefined : await readClaimFileEntries(runLog, ref);
+    const turnStart = await readTurnStart(runLog, ref);
+    const config = await loadFactoryConfig(env.configPath).catch(() => undefined);
+    const turnLines = turnDetailLines({
+      record,
+      ...(run.success ? { run: run.data } : {}),
+      ...turn,
+      events,
+      ...(entries ? { entries } : {}),
+      ...(turnStart ? { turn: turnStart } : {}),
+      syncs: await readSyncRecords(runLog, ref, run.success ? run.data : undefined),
+      maxSyncs: syncSettings(config ?? {}).maxPerTask,
+      prefix: commandPrefix(io.env),
+      now: new Date(),
+    });
     const shownRows = previewRows.filter((r) => r.status !== "removed");
     const showPreviews = record.task.previews.mode !== "off" || previewRows.length > 0;
     const brainWaiting = proposal.success
@@ -452,6 +507,7 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...(learning.success ? { learning: learning.data } : {}),
           ...(proposal.success ? { entries: proposal.data.entries } : {}),
           ...(failureClasses ? { failureClasses } : {}),
+          ...(turnLines.length > 0 ? { turnLines } : {}),
           ...(showPreviews
             ? {
                 previews: {
@@ -487,6 +543,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return resumeCommand(rest, io);
     case "cancel":
       return cancelCommand(rest, io);
+    case "turn":
+      return turnCommand(rest, io);
     case "preview":
       return previewCommand(rest, io);
     case "status": {
@@ -500,6 +558,12 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         const records = await store.list(env.tenantId);
         const prefix = commandPrefix(io.env);
         const board = await runnerBoard(env, store);
+        const claims = new SqliteFileClaimStore({ path: env.dbPath });
+        try {
+          board.turns = await waitingTurns(claims, env.tenantId);
+        } finally {
+          await claims.close();
+        }
         const catalog = describeEngines(env, io);
         const report = await engineReport(env, catalog);
         const served = await servedPreviews(env, board.runner?.runnerId);
@@ -607,6 +671,13 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const previews = previewSettings(config);
       const previewsWhy = env.previewsOff ? " (off in this session: APPTORIA_PREVIEWS)" : "";
       io.out(`previews: ${JSON.stringify(previews)}${previewsWhy}`);
+      io.out(
+        `turns: ${JSON.stringify(turnSettings(config))}${env.turnsOff ? " (off in this session: APPTORIA_TURNS)" : ""}`,
+      );
+      io.out(
+        `sync: ${JSON.stringify(syncSettings(config))}${env.syncOff ? " (off in this session: APPTORIA_SYNC)" : ""}`,
+      );
+      for (const line of turnSwitchLines(env, config)) io.out(line);
       const note = config.machines.previewNote;
       io.out(`preview note: ${note.provider}/${note.model}, max $${note.maxBudgetUsd} per note`);
       const writer = config.machines.brainWriter;

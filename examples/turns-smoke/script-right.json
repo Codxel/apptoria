@@ -1,0 +1,137 @@
+{
+  "normalizer": [
+    {
+      "title": "Add the right package",
+      "kind": "feature",
+      "description": "Add the right package and use it in src/b.txt.",
+      "language": "en"
+    }
+  ],
+  "supervisor:analyze": [
+    {
+      "summary": "Add the local right package as a dependency and use it in src/b.txt.",
+      "points": [
+        {
+          "id": "P1",
+          "topic": "dependencies",
+          "statement": "The product depends on the right package.",
+          "resolution": "Add right from vendor/right to dependencies, regenerate the lockfile, and name it in src/b.txt.",
+          "source": {
+            "kind": "user",
+            "quote": "right package"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        },
+        {
+          "id": "P2",
+          "topic": "quality",
+          "statement": "Code and tests follow the project conventions.",
+          "resolution": "The change is written in English and the existing tests keep passing.",
+          "source": {
+            "kind": "brain",
+            "layer": "factory",
+            "path": "brain/conventions.md"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        }
+      ],
+      "questions": [],
+      "proposeClosing": false
+    }
+  ],
+  "supervisor:plan": [
+    {
+      "goal": "Use the right package.",
+      "stack": {
+        "name": "Node.js",
+        "reason": "The product already runs on Node.js."
+      },
+      "scope": ["The right dependency in package.json and the lockfile", "src/b.txt names it"],
+      "outOfScope": ["Anything else in the product"],
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "The right package can be imported and src/b.txt names it",
+          "checkedBy": "test",
+          "pointIds": ["P1", "P2"]
+        }
+      ],
+      "increments": [
+        {
+          "id": "I1",
+          "title": "The right package",
+          "criteria": ["AC1"],
+          "usable": true,
+          "description": "Add the dependency and use it in src/b.txt."
+        }
+      ],
+      "affectedFiles": ["package.json", "package-lock.json", "src/b.txt"],
+      "sensitiveAreas": [],
+      "contradictsBrain": [],
+      "language": "en"
+    }
+  ],
+  "builder": [
+    {
+      "files": {
+        "package.json": "{\n  \"name\": \"turns-app\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  },\n  \"dependencies\": {\n    \"right\": \"file:./vendor/right\"\n  }\n}\n",
+        "package-lock.json": "{\n  \"name\": \"turns-app\",\n  \"lockfileVersion\": 3,\n  \"requires\": true,\n  \"packages\": {\n    \"\": {\n      \"name\": \"turns-app\",\n      \"dependencies\": {\n        \"right\": \"file:./vendor/right\"\n      }\n    },\n    \"node_modules/right\": {\n      \"resolved\": \"vendor/right\",\n      \"link\": true\n    }\n  }\n}\n",
+        "src/b.txt": "uses right\n"
+      },
+      "commit": "feat: add the right package",
+      "output": {
+        "status": "completed",
+        "summary": "Added the right package and used it in src/b.txt; the lockfile names it.",
+        "testsAdded": [],
+        "criteriaCovered": [
+          {
+            "criterionId": "AC1",
+            "tests": ["test/deps.test.mjs"]
+          }
+        ],
+        "scopeQuestions": []
+      }
+    }
+  ],
+  "securityReviewer": [
+    {
+      "summary": "No security issue in this change.",
+      "findings": []
+    }
+  ],
+  "codeReviewer": [
+    {
+      "summary": "The change is small and follows the conventions.",
+      "findings": []
+    }
+  ],
+  "riskClassifier": [
+    {
+      "level": "low",
+      "reasons": [
+        "package.json gains the local package right from vendor/right; src/b.txt names it."
+      ]
+    },
+    {
+      "level": "low",
+      "reasons": [
+        "package.json gains the local package right from vendor/right; src/b.txt names it."
+      ]
+    },
+    {
+      "level": "low",
+      "reasons": [
+        "package.json gains the local package right from vendor/right; src/b.txt names it."
+      ]
+    }
+  ],
+  "brainWriter": [
+    {
+      "entries": [],
+      "covered": [],
+      "summary": "Nothing new."
+    }
+  ]
+}

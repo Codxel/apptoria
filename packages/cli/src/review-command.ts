@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { LearningSchema, TERMINAL_STATES } from "@apptoria/core";
+import { LearningSchema, type RunLog, RunStateSchema, TERMINAL_STATES } from "@apptoria/core";
 import {
   type ReviewSummary,
   RUN_PATHS,
@@ -12,6 +12,7 @@ import type { Io } from "./io.js";
 import { feedbackState, localDateTime, type WaitingFeedback } from "./preview-view.js";
 import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
 import { parse, requireTaskId, setup, UsageError } from "./task-command.js";
+import { readBundle, readSyncRecords, scopedRoundLine, syncLine } from "./turn-view.js";
 
 const USAGE = "apptoria review T-NNNN [--diff] [--json]";
 
@@ -154,6 +155,29 @@ export function feedbackPendingText(waiting: WaitingFeedback[]): string {
 }
 
 /**
+ * The sync lines of a change that was synced, and the coverage of each scoped review round
+ * (milestone 7 design 9.2). Empty for a change that was never synced.
+ */
+export async function syncReviewLines(
+  runLog: Pick<RunLog, "readJson">,
+  ref: { tenantId: string; taskId: string },
+): Promise<string[]> {
+  const run = RunStateSchema.safeParse(
+    await runLog.readJson(ref, "run.json").catch(() => undefined),
+  );
+  if (!run.success) return [];
+  const syncs = await readSyncRecords(runLog, ref, run.data);
+  const lines = syncs.map(syncLine);
+  if (syncs.length === 0) return lines;
+  for (let round = 2; round <= (run.data.reviewRound ?? 1); round++) {
+    const bundle = await readBundle(runLog, ref, round);
+    const line = bundle ? scopedRoundLine(round, bundle) : undefined;
+    if (line) lines.push(line);
+  }
+  return lines;
+}
+
+/**
  * `apptoria review T-NNNN [--diff] [--json]` (design section 7): what was built, how it was
  * reviewed, and the decision commands. Read-only: no lease, no lock, no cost.
  */
@@ -192,6 +216,9 @@ export async function reviewCommand(argv: string[], io: Io): Promise<number> {
     const note = learning.success ? learning.data.note : undefined;
     const prefix = commandPrefix(io.env);
     for (const line of renderReview(summary, prefix, project?.location, note)) {
+      io.out(line);
+    }
+    for (const line of await syncReviewLines(app.runLog, { tenantId: env.tenantId, taskId: id })) {
       io.out(line);
     }
     if (!TERMINAL_STATES.has(summary.record.state)) {

@@ -394,6 +394,18 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
         `Raised the budget of ${id} by $${addUsd.toFixed(2)}: $${before.toFixed(2)} to $${raised.task.budgetUsd.toFixed(2)}.`,
       );
     }
+    if (record.state === "awaiting_turn") {
+      // Milestone 7 design 9.2: a waiting task moves only when its turn comes or is skipped; the
+      // one repair is a claim that already holds its files (a crash before the move, section 11).
+      if (!(await app.orchestrator.finishTurn(env.tenantId, id))) {
+        const blockers = await app.claims.blockers({ tenantId: env.tenantId, taskId: id });
+        const ahead = blockers[0] ? ` behind ${blockers[0].taskId}` : "";
+        const prefix = commandPrefix(io.env);
+        io.out(`${id} waits for its turn${ahead}. Skip the turn: ${prefix} turn ${id} --skip`);
+        return EXIT.blocked;
+      }
+      io.out(`${id}: its turn had come; it moves on now.`);
+    }
     if (record.state === "blocked") {
       let instructions = given;
       if (!instructions && !values.force && (await retryCannotHelp(app, env.tenantId, id))) {
@@ -483,9 +495,10 @@ export async function cancelCommand(
     if (!(await stopHolder(app, io, env.tenantId, id, waitMs))) return notStopped();
     // A worker releases its lease just before it is killed, so the task lock can stay held for
     // a moment longer.
+    let started: string[] = [];
     for (;;) {
       try {
-        await app.orchestrator.cancel(env.tenantId, id, env.operator);
+        ({ started } = await app.orchestrator.cancel(env.tenantId, id, env.operator));
         break;
       } catch (error) {
         if (!(error instanceof TaskLockedError)) throw error;
@@ -495,6 +508,8 @@ export async function cancelCommand(
     }
     const after = await app.store.get(env.tenantId, id);
     report(after ?? record, io);
+    // Milestone 7 design 9.2: the files are free; tasks that waited for them start.
+    for (const taskId of started) io.out(`${taskId} starts: its turn came.`);
     // The Operator asked for the cancel and it worked, so it is a success (exit code 3 is for
     // a task or resume run that ends cancelled).
     return 0;

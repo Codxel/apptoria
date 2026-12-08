@@ -14,6 +14,7 @@ import {
   pruneTaskLogs,
   rotateInPlace,
   SqliteCostLedger,
+  SqliteFileClaimStore,
   SqlitePreviewStore,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -411,6 +412,20 @@ async function stop(io: Io, mode: StopMode, waitSeconds: number): Promise<number
   }
 }
 
+/** The waiting claim rows of the tenant (milestone 7 design 9.2), in line order. */
+async function waitingForTurn(env: RuntimeEnv): Promise<StatusView["waitingForTurn"]> {
+  if (!existsSync(env.dbPath)) return [];
+  const claims = new SqliteFileClaimStore({ path: env.dbPath });
+  try {
+    return (await claims.list(env.tenantId, { statuses: ["waiting"] })).map((c) => ({
+      taskId: c.taskId,
+      projectId: c.projectId,
+    }));
+  } finally {
+    await claims.close();
+  }
+}
+
 /** Previews the runner stopped when it stopped (milestone 6 design 6.5 and 11.2). */
 async function previewsStoppedWith(env: RuntimeEnv, runnerId: string): Promise<number> {
   const previews = new SqlitePreviewStore({ path: env.dbPath });
@@ -458,6 +473,8 @@ type StatusView = {
   dailyCapUsd?: number;
   /** Previews the runner serves (milestone 6 design 11.2). */
   previews: { taskId: string; previewId: string; port?: number; url?: string }[];
+  /** Tasks that wait for a turn on files, by product (milestone 7 design 9.2). */
+  waitingForTurn: { taskId: string; projectId: string }[];
 };
 
 function statusView(
@@ -466,7 +483,7 @@ function statusView(
   records: TaskRecord[],
   build: string,
   now: Date,
-): Omit<StatusView, "todayUsd" | "dailyCapUsd" | "previews"> {
+): Omit<StatusView, "todayUsd" | "dailyCapUsd" | "previews" | "waitingForTurn"> {
   const byId = new Map(records.map((r) => [r.task.id, r]));
   const leased = new Set(leases.map((l) => l.taskId));
   const forRunner = records.filter((r) => r.dispatch === "runner" && isRunnable(r.state));
@@ -521,6 +538,7 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
       todayUsd: await spentToday(ledger, env.tenantId),
       ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
       previews: await previewsServedBy(env, runner?.runnerId),
+      waitingForTurn: await waitingForTurn(env),
     };
     if (values.json) {
       io.out(JSON.stringify(view, null, 2));
@@ -550,6 +568,13 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
         .sort((a, b) => a - b);
       io.out(
         `Previews: ${view.previews.length} running${ports.length > 0 ? ` (ports ${ports.join(", ")})` : ""}`,
+      );
+    }
+    if (view.waitingForTurn.length > 0) {
+      const products = [...new Set(view.waitingForTurn.map((w) => w.projectId))];
+      const n = view.waitingForTurn.length;
+      io.out(
+        `Turns: ${n} task${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} (${products.join(", ")}); details: ${prefix} turn`,
       );
     }
     io.out(todayLine(view.todayUsd, view.dailyCapUsd));

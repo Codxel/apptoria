@@ -971,6 +971,15 @@ Help text (`run.ts`) gains `turn`. `.env.example` gains `APPTORIA_TURNS` and `AP
 
 Notices are internal. The task id prefix is added by the terminal and the runner as for every notice.
 
+As built (WP6):
+- `apptoria turn` lives in `cli/src/turn-command.ts`; the renderers it shares with `status`, `status T-NNNN`, and `review` are in `cli/src/turn-view.ts`. `--skip` takes `--foreground`, like `resume`. The holder header reads `shop: 2 waiting, 3 holding files` (tasks that hold files).
+- `resume` on a task in `awaiting_turn` calls the new `Orchestrator.finishTurn(tenantId, taskId)`, which runs the move of 5.5 step 2 only when the claim already holds; otherwise it refuses with exit code 2 and the skip command. `finishTurn` is the repair of section 11 and never skips a turn.
+- `status T-NNNN` adds `Syncs: n of at most 3` after the sync lines, and a merged decision carried over a sync reads `approved at <head> and carried over the sync`, so both heads are on screen. A wait shorter than a minute reads `after less than a minute`. The failure class `none` (an overlap at a sync) is shown as `no fault`.
+- `approve` names the refusal `busy`: `Another merge of this product is in progress. Approve again in a minute`.
+- `doctor` prints `Turns:` and `Sync:` with the switch that turned them off, and one `Shared files (<project>):` line per product (the shared files in use, the stack key, a product switch, a listed shared file missing on the default branch, an unreadable `brain/factory.json`), the open claims of finished tasks, and task worktrees with a merge in progress and no live run. `config` prints the `turns` and `sync` blocks with their defaults.
+- The fake engine's builder step gained `append` (text added at the end of a file) and a `{{taskId}}` placeholder in that text and in `commit`, so one script gives each task of the runner its own line (`examples/turns-smoke/script-guide.json`). Without it, two tasks of one runner run the same scripted builder and the second one's change would be empty. The two dependency tasks of the smoke still need one script each (a JSON object cannot be appended to), so the smoke restarts the runner with the first one's script and runs the second in the terminal at the same time.
+- TX2 regenerates the lockfile with the product's `files.regenerate` command (`node tools/lock.js`, as in TO2) instead of real npm, so it stays offline on both platforms; TG7 covers real npm. The smoke product also sets `verify.install` to that command, because the fake builder writes no `node_modules`.
+
 ---
 
 ## 10. Cost controls

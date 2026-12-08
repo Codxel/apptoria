@@ -40,7 +40,12 @@ import { markTaskPreviewsRemoved } from "./preview/cleanup.js";
 import { type AddFeedbackInput, type AddFeedbackResult, addFeedback } from "./preview/feedback.js";
 import { type PreviewRequestResult, requestPreviewImpl } from "./preview/request.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
-import { releaseAndPromote, type SkipTurnResult, skipTurnNow } from "./turns/promote.js";
+import {
+  finishTurnMove,
+  releaseAndPromote,
+  type SkipTurnResult,
+  skipTurnNow,
+} from "./turns/promote.js";
 import { TurnKeeper } from "./turns/tick.js";
 
 /** `crashLimit`: the runner's crash limit; a `crash_limit` failure record is written (milestone 5 design 5.1). */
@@ -80,6 +85,12 @@ export type Orchestrator = {
   skipTurn(tenantId: string, taskId: string, by: string): Promise<SkipTurnResult>;
   /** One repair pass over file turns (milestone 7 design 5.5), for the runner tick. */
   tickTurns(tenantId: string): Promise<void>;
+  /**
+   * Finishes the move `awaiting_turn -> building` of a task whose claim already holds its files
+   * (milestone 7 design 11: a crash before the move), for `apptoria resume`. False when the claim
+   * does not hold, the task does not wait, or its lock is busy.
+   */
+  finishTurn(tenantId: string, taskId: string): Promise<boolean>;
   /**
    * Blocks the task from its current state with a note, for the runner (a run that crashed too
    * often) and housekeeping. Under the task lock; a task already blocked or finished is left as
@@ -306,6 +317,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       withTaskLock(d, ref(tenantId, taskId), (ctx) => skipTurnNow(ctx, by)),
 
     tickTurns: (tenantId) => new TurnKeeper(d, tenantId).tick(),
+
+    finishTurn: async (tenantId, taskId) => {
+      const row = await d.claims?.get(ref(tenantId, taskId));
+      if (row?.status !== "holding") return false;
+      return finishTurnMove(d, row);
+    },
 
     blockByFactory: (tenantId, taskId, note, options = {}) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {

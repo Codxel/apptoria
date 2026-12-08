@@ -1,0 +1,9 @@
+{
+  "stack": "web",
+  "verify": {
+    "install": "node tools/lock.js"
+  },
+  "files": {
+    "regenerate": "node tools/lock.js"
+  }
+}

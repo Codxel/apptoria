@@ -91,6 +91,11 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
             `The default branch moved and conflicts with the task. Send it back: ${prefix} reject ${id} --comments "Resolve the conflict with the default branch"`,
           );
           break;
+        case "busy":
+          io.err(
+            `Another merge of this product is in progress. Approve again in a minute: ${prefix} approve ${id}`,
+          );
+          break;
         case "branch_moved":
           io.err(
             `The branch changed after the review. Send it back for a fresh review: ${prefix} reject ${id} --comments "<what to change>"`,
