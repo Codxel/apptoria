@@ -2,31 +2,31 @@
 
 How to run the factory day to day on the Operator's machine (phase 1): the background runner, logs, updating, spend, backup and restore, publishing, autostart, the automatic merge with its hooks, new products, the intake channel, and learning. Commands are written as `corepack pnpm factory ...`, run from the factory folder; the CLI prints its own hints the way it was started. Design: [design/milestone-3.md](design/milestone-3.md), [design/milestone-4.md](design/milestone-4.md), and [design/milestone-5.md](design/milestone-5.md). Decisions: `brain/decisions/0019` to `0023`.
 
-Everything below writes inside `APPTORIA_HOME` (default `.apptoria` in the factory folder), except: a merge into a product's local default branch (`factory approve`, or the factory's automatic merge of a low-risk change, section 8), a brain change merged into a product's local default branch (section 11), the two merge hook files in each product's git folder (section 8), a new product repo made with `factory new --dir` (section 9), a copy of each backup to `APPTORIA_BACKUP_DIR`, and a push to a remote (`factory publish`). Nothing is ever pushed except by `factory publish`.
+Everything below writes inside `APPTORIA_HOME` (default `.apptoria` in the factory folder), except: a merge into a product's local default branch (`apptoria approve`, or the factory's automatic merge of a low-risk change, section 8), a brain change merged into a product's local default branch (section 11), the two merge hook files in each product's git folder (section 8), a new product repo made with `apptoria new --dir` (section 9), a copy of each backup to `APPTORIA_BACKUP_DIR`, and a push to a remote (`apptoria publish`). Nothing is ever pushed except by `apptoria publish`.
 
 ## 1. The background runner
 
 The runner is one local process that picks up tasks handed to it and runs up to `limits.maxConcurrentTasks` (3) at once, each in its own worker process and worktree. It keeps running when the terminal closes.
 
 ```powershell
-corepack pnpm factory runner start      # starts it in the background; prints its pid and log file
-corepack pnpm factory runner status     # pid, slots in use, running tasks, the queue, today's spend; exit 4 if not running
-corepack pnpm factory runner stop       # finishes the steps in flight, then stops (waits up to 600 seconds)
-corepack pnpm factory runner stop --now # stops at once; the steps in flight run again later
-corepack pnpm factory runner restart    # stop, then start (after an update)
+corepack pnpm apptoria runner start      # starts it in the background; prints its pid and log file
+corepack pnpm apptoria runner status     # pid, slots in use, running tasks, the queue, today's spend; exit 4 if not running
+corepack pnpm apptoria runner stop       # finishes the steps in flight, then stops (waits up to 600 seconds)
+corepack pnpm apptoria runner stop --now # stops at once; the steps in flight run again later
+corepack pnpm apptoria runner restart    # stop, then start (after an update)
 ```
 
 - **Who runs a task.** When a runner is running, `task`, `resume`, `answer`, `plan --approve`, `approve`, and `reject` hand the run to it and return at once (`T-NNNN is queued for the runner (N of 3 slots in use)`). With no runner they run in the terminal, as before. `--foreground` keeps a run in the terminal; `task --queue` queues it even with no runner (start one later). A foreground run also takes a slot, so the runner starts fewer tasks meanwhile.
-- **Human waits stay with you.** Questions (`awaiting_answers`), plan approval (`plan_review`), and the decision on a change that did not merge on its own (`human_review`) take no slot and are never answered by the runner. `factory status` lists them under `Waiting for you (N)` with the next command for each, and a `human_review` task with its level (`[risk high]`, `[risk medium]`, or `[risk low: <why it did not merge on its own>]`). After you answer, the task goes back to the runner. The risk classification and the automatic merge of a low-risk change run in the runner, like any other step (section 8).
-- **Tasks from before milestone 3** (and any run you interrupt in the terminal) are `manual`: the runner never picks them up. `factory resume T-NNNN` hands one to it. A task that milestone 3 parked at `risk` stays `manual` after the update and is listed under `Waiting for you`: `approve` or `reject` it as before, or `resume` it to classify it and let a low-risk change merge on its own.
+- **Human waits stay with you.** Questions (`awaiting_answers`), plan approval (`plan_review`), and the decision on a change that did not merge on its own (`human_review`) take no slot and are never answered by the runner. `apptoria status` lists them under `Waiting for you (N)` with the next command for each, and a `human_review` task with its level (`[risk high]`, `[risk medium]`, or `[risk low: <why it did not merge on its own>]`). After you answer, the task goes back to the runner. The risk classification and the automatic merge of a low-risk change run in the runner, like any other step (section 8).
+- **Tasks from before milestone 3** (and any run you interrupt in the terminal) are `manual`: the runner never picks them up. `apptoria resume T-NNNN` hands one to it. A task that milestone 3 parked at `risk` stays `manual` after the update and is listed under `Waiting for you`: `approve` or `reject` it as before, or `resume` it to classify it and let a low-risk change merge on its own.
 - **Leases.** Every run, in the runner or in a terminal, holds a lease in the database and heartbeats it every 20 seconds. A lease that stops heartbeating for 90 seconds is reaped and the task runs again from its last completed step. A task whose worker crashes twice in a row (`runner.maxAbandons`, default 2) is blocked with the log line instead of retried again; the first retry waits a minute.
 - **Restart and reboot.** Task state lives in SQLite and every step is re-entrant, so after `runner stop --now`, a crash, or a reboot, `runner start` continues each task from its last completed step. Nothing else is needed.
-- **Cancel.** `factory cancel T-NNNN` stops a running task first (up to 30 seconds), then cancels it as before.
+- **Cancel.** `apptoria cancel T-NNNN` stops a running task first (up to 30 seconds), then cancels it as before.
 - **Settings.** `limits.maxConcurrentTasks` sets the slots (`runner start --slots <n>` overrides it for one runner). `runner.pollMs`, `runner.leaseSeconds`, `runner.maxAbandons`, and `runner.crashRetrySeconds` in `factory.config.ts` are optional.
 
 Do not pipe the output of `runner start` (for example into `Tee-Object`): on Windows the runner inherits the pipe, so the command waits until the runner stops. Redirecting to a file, or no redirection, is fine.
 
-If the background runner does not survive closing the terminal on your machine, run it in its own window instead, and minimize the window: `corepack pnpm factory runner start --foreground`.
+If the background runner does not survive closing the terminal on your machine, run it in its own window instead, and minimize the window: `corepack pnpm apptoria runner start --foreground`.
 
 ## 2. Logs and notices
 
@@ -40,51 +40,51 @@ All runner files live in `<APPTORIA_HOME>/runner/`:
 | `tasks/T-NNNN.log` | One log per task run by the runner |
 
 ```powershell
-corepack pnpm factory runner logs                       # last 40 lines of runner.log
-corepack pnpm factory runner logs --task T-0003         # one task's log
-corepack pnpm factory runner logs --notices --lines 20  # the latest notices
-corepack pnpm factory runner logs --follow              # keep printing new lines (Ctrl+C to stop)
+corepack pnpm apptoria runner logs                       # last 40 lines of runner.log
+corepack pnpm apptoria runner logs --task T-0003         # one task's log
+corepack pnpm apptoria runner logs --notices --lines 20  # the latest notices
+corepack pnpm apptoria runner logs --follow              # keep printing new lines (Ctrl+C to stop)
 ```
 
 Logs never contain a key or a token: known secret shapes are scrubbed before a line is written. The runner rotates `runner.log` over 5 MB (three old copies) once an hour and deletes the logs of finished tasks after 30 days. The audit log of each task stays in `<APPTORIA_HOME>/runs/T-NNNN/` (see [task-lifecycle.md](task-lifecycle.md#audit-log)).
 
 Other housekeeping the runner does on its own: a reminder notice for a task that waits on answers longer than `limits.answerReminderDays` (7), and `blocked` after `limits.answerBlockDays` (14); and the daily backup (section 5).
 
-When something fails, send the output of `corepack pnpm factory runner status`, `corepack pnpm factory runner logs --lines 80`, and `corepack pnpm factory status T-NNNN`. None of them contains a key or a token.
+When something fails, send the output of `corepack pnpm apptoria runner status`, `corepack pnpm apptoria runner logs --lines 80`, and `corepack pnpm apptoria status T-NNNN`. None of them contains a key or a token.
 
 ## 3. Updating the factory
 
 ```powershell
-corepack pnpm factory runner stop
+corepack pnpm apptoria runner stop
 git pull
 corepack pnpm install
 corepack pnpm build
-corepack pnpm factory runner start
-corepack pnpm factory doctor
+corepack pnpm apptoria runner start
+corepack pnpm apptoria doctor
 ```
 
-A runner started before an update keeps running the old build; `factory status` and `runner status` print `The runner is running an older build. Restart it: ... runner restart`. The merge hooks call the built CLI, so `corepack pnpm build` also updates what they run; `factory hooks status` shows a product whose hooks need rewriting (section 8). Database migrations are additive: an older build keeps working against a newer schema it understands, and a database newer than the build stops the build with a clear error instead of corrupting data.
+A runner started before an update keeps running the old build; `apptoria status` and `runner status` print `The runner is running an older build. Restart it: ... runner restart`. The merge hooks call the built CLI, so `corepack pnpm build` also updates what they run; `apptoria hooks status` shows a product whose hooks need rewriting (section 8). Database migrations are additive: an older build keeps working against a newer schema it understands, and a database newer than the build stops the build with a clear error instead of corrupting data.
 
 ## 4. Spend
 
-- **Per task:** `--budget <usd>` on `factory task` (default `limits.taskBudgetUsd`, $10). A task that runs out is blocked; `corepack pnpm factory resume T-NNNN --add-budget 3` raises its budget by $3 and continues it.
+- **Per task:** `--budget <usd>` on `apptoria task` (default `limits.taskBudgetUsd`, $10). A task that runs out is blocked; `corepack pnpm apptoria resume T-NNNN --add-budget 3` raises its budget by $3 and continues it.
 - **Per day, all tasks together:** `limits.dailyBudgetUsd` in `factory.config.ts` ($30). `APPTORIA_DAILY_BUDGET_USD` overrides it; `0` or `off` disables it. At the cap a task is not blocked: it waits until local midnight with the note `Daily spend cap reached`, and the runner continues it then by itself (a terminal run prints the reason; resume it after midnight or raise the cap). The runner starts no new task while over the cap.
 - **It is a soft cap.** Steps already running when the cap is reached finish, so the overshoot is bounded by the per-step caps of the steps in flight (each step's cap is the smallest of the machine's `maxBudgetUsd`, the task's remainder, and the day's remainder). The monthly spend limit on the API key stays the hard stop.
 - **Where the money went:**
 
   ```powershell
-  corepack pnpm factory cost                       # today, last 7 days, this month, all time, top tasks
-  corepack pnpm factory cost --by task --period week
-  corepack pnpm factory cost --by machine --since 2026-12-01 --until 2026-12-07
-  corepack pnpm factory cost T-0003                # budget, spend by machine, every step with model, tokens, and cost
-  corepack pnpm factory cost --rebuild             # rescan the run folders into the spend ledger
+  corepack pnpm apptoria cost                       # today, last 7 days, this month, all time, top tasks
+  corepack pnpm apptoria cost --by task --period week
+  corepack pnpm apptoria cost --by machine --since 2026-12-01 --until 2026-12-07
+  corepack pnpm apptoria cost T-0003                # budget, spend by machine, every step with model, tokens, and cost
+  corepack pnpm apptoria cost --rebuild             # rescan the run folders into the spend ledger
   ```
 
   The meta files in each run folder are the truth; the spend ledger in the database is rebuilt from them with `--rebuild` (the first runner start does it once). Supervision, `review`, `cost`, `backup`, `publish`, `status`, and `doctor` call no model and cost nothing.
 
 ## 5. Backup and restore
 
-`factory backup` writes one folder `<APPTORIA_HOME>/backups/<id>/` with:
+`apptoria backup` writes one folder `<APPTORIA_HOME>/backups/<id>/` with:
 - `factory.db`: a consistent snapshot of the database (`VACUUM INTO`, safe while tasks run), checked with `PRAGMA integrity_check`.
 - `runs/`: every task's audit log, with a SHA-256 per file in `files.jsonl`.
 - `learned/`: the factory-wide lessons the factory learned (`learned/brain/`) and the ones reverted (`learned/removed/`); `--verify` and `restore` cover it.
@@ -94,15 +94,15 @@ A runner started before an update keeps running the old build; `factory status` 
 Not included, on purpose: `.env` (recreate it from `.env.example`), worktrees (rebuilt from the branches), the agent settings folder, temp files, browsers, and other backups.
 
 ```powershell
-corepack pnpm factory backup                 # back up now; copied to APPTORIA_BACKUP_DIR when set
-corepack pnpm factory backup --to E:\backups # copy to this folder instead (it must exist)
-corepack pnpm factory backup --no-mirror     # local only
-corepack pnpm factory backup --list          # local backups with time, status, size, and trigger
-corepack pnpm factory backup --verify <id>   # check every file against its hash
+corepack pnpm apptoria backup                 # back up now; copied to APPTORIA_BACKUP_DIR when set
+corepack pnpm apptoria backup --to E:\backups # copy to this folder instead (it must exist)
+corepack pnpm apptoria backup --no-mirror     # local only
+corepack pnpm apptoria backup --list          # local backups with time, status, size, and trigger
+corepack pnpm apptoria backup --verify <id>   # check every file against its hash
 ```
 
 - **Off-machine copy.** Set `APPTORIA_BACKUP_DIR` in `.env` to an external drive or a synced cloud folder. The folder must exist (the factory does not create drive roots) and must not be inside `APPTORIA_HOME`. If it is missing or the copy fails, the local backup stands and the command exits 2 with a warning.
-- **Daily.** The runner takes a backup whenever the newest complete one is older than `backup.intervalHours` (24), so also right after it starts when none is recent. With the runner stopped there is no daily backup; `factory status` shows `Last backup: ...` and warns after 48 hours.
+- **Daily.** The runner takes a backup whenever the newest complete one is older than `backup.intervalHours` (24), so also right after it starts when none is recent. With the runner stopped there is no daily backup; `apptoria status` shows `Last backup: ...` and warns after 48 hours.
 - **Retention.** The newest 7 complete local backups (`backup.keep`) and 30 off-machine (`backup.keepOffMachine`) are kept; the only complete backup is never deleted.
 - **Exit codes:** 0 complete, 2 partial or the off-machine copy failed, 1 failed.
 
@@ -110,19 +110,19 @@ corepack pnpm factory backup --verify <id>   # check every file against its hash
 
 1. Restore into an empty folder:
    ```powershell
-   corepack pnpm factory backup restore <id or path> --into D:\apptoria-restored
+   corepack pnpm apptoria backup restore <id or path> --into D:\apptoria-restored
    ```
    It checks the hashes, copies `factory.db` and `runs/`, recreates each product as a git repository under `<into>\projects\<project>` (checked out on its default branch), points the products at those folders (`--keep-locations` keeps the original paths instead), and ends any lease or runner left live in the copy.
-2. Stop the runner (`corepack pnpm factory runner stop`), point `APPTORIA_HOME` at the restored folder in `.env` (or swap the folders), and recreate `.env` from `.env.example` if it was lost.
-3. Check it: `corepack pnpm factory status`, then `corepack pnpm factory doctor`.
-4. Continue: `corepack pnpm factory runner start`, or `corepack pnpm factory resume T-NNNN`. A missing worktree is recreated from the task branch on the next run; a task that was running when the backup was taken reruns its current step.
-5. Merge hooks: a restored product has no hooks yet (hooks are not part of a git bundle), and a product kept at its old location still has hooks that point at the old data folder. `corepack pnpm factory hooks status` shows `not installed` or `installed, out of date`; `corepack pnpm factory hooks install --all` rewrites them, and the next task of a product does it too.
+2. Stop the runner (`corepack pnpm apptoria runner stop`), point `APPTORIA_HOME` at the restored folder in `.env` (or swap the folders), and recreate `.env` from `.env.example` if it was lost.
+3. Check it: `corepack pnpm apptoria status`, then `corepack pnpm apptoria doctor`.
+4. Continue: `corepack pnpm apptoria runner start`, or `corepack pnpm apptoria resume T-NNNN`. A missing worktree is recreated from the task branch on the next run; a task that was running when the backup was taken reruns its current step.
+5. Merge hooks: a restored product has no hooks yet (hooks are not part of a git bundle), and a product kept at its old location still has hooks that point at the old data folder. `corepack pnpm apptoria hooks status` shows `not installed` or `installed, out of date`; `corepack pnpm apptoria hooks install --all` rewrites them, and the next task of a product does it too.
 
-`APPTORIA_HOME` must be on a local disk: SQLite in WAL mode does not work on a network share, and a cloud-synced folder can corrupt a live database. `factory doctor` warns about a network path. A synced folder is fine as the backup target.
+`APPTORIA_HOME` must be on a local disk: SQLite in WAL mode does not work on a network share, and a cloud-synced folder can corrupt a live database. `apptoria doctor` warns about a network path. A synced folder is fine as the backup target.
 
 ## 6. Publishing a product
 
-Nothing goes to GitHub on its own. `factory publish <project>` is the only code path that pushes, only you run it, and the runner, workers, and agents never do.
+Nothing goes to GitHub on its own. `apptoria publish <project>` is the only code path that pushes, only you run it, and the runner, workers, and agents never do.
 
 1. Create an empty repository yourself (private recommended).
 2. Set your own git name and email in the product repo (once): the delivery is authored by you, never by the factory.
@@ -133,9 +133,9 @@ Nothing goes to GitHub on its own. `factory publish <project>` is the only code 
    A global git identity works too. Without one, publish refuses and prints these commands.
 3. Check what would be delivered, then deliver:
    ```powershell
-   corepack pnpm factory projects                     # products, locations, remotes, last publication
-   corepack pnpm factory publish demo-app --url https://github.com/<you>/<repo>.git --dry-run
-   corepack pnpm factory publish demo-app             # shows the delivery and asks Push? [y/N]
+   corepack pnpm apptoria projects                     # products, locations, remotes, last publication
+   corepack pnpm apptoria publish demo-app --url https://github.com/<you>/<repo>.git --dry-run
+   corepack pnpm apptoria publish demo-app             # shows the delivery and asks Push? [y/N]
    ```
    `--url` adds the remote (`origin`, or `--remote <name>`) after you confirm; later publishes need no flag.
 
@@ -157,43 +157,43 @@ Warnings on the screen:
 
 Before pushing it refuses: a URL with a password or token in it, the factory's own folder as the product, and a default branch whose files include `.apptoria/`, `factory.db`, or a secret file (`.env`, `.env.*` other than examples, key files), anywhere, `brain/` included: those are refused, never silently left out. A push the remote rejects (for example the remote branch moved while you were publishing) exits 2 with what to do; publish again.
 
-**Sign-in.** Without `GITHUB_TOKEN`, git uses your own sign-in (Git Credential Manager on Windows, or the SSH agent for an SSH URL). With `GITHUB_TOKEN` in `.env` and an `https://github.com/` remote, the token goes to that one git process as environment config, never in the URL, a command-line argument, or git config on disk. Use a fine-grained token limited to the product repositories with Contents read and write. Token publishing needs git 2.31 or later; `factory doctor` prints the version. Every attempt is recorded and shown by `factory projects`.
+**Sign-in.** Without `GITHUB_TOKEN`, git uses your own sign-in (Git Credential Manager on Windows, or the SSH agent for an SSH URL). With `GITHUB_TOKEN` in `.env` and an `https://github.com/` remote, the token goes to that one git process as environment config, never in the URL, a command-line argument, or git config on disk. Use a fine-grained token limited to the product repositories with Contents read and write. Token publishing needs git 2.31 or later; `apptoria doctor` prints the version. Every attempt is recorded and shown by `apptoria projects`.
 
 ## 7. Autostart at logon
 
-The factory never installs autostart. `corepack pnpm factory runner autostart --print` prints what to do for this machine. On Windows: save the two printed lines (`cd /d "<factory folder>"` and `corepack pnpm factory runner start`) as `apptoria-runner.cmd` in your Startup folder (`Win+R`, `shell:startup`, Enter). Remove the file to turn it off. If you use `APPTORIA_HOME` or other settings, keep them in `.env` so the runner started at logon sees them too.
+The factory never installs autostart. `corepack pnpm apptoria runner autostart --print` prints what to do for this machine. On Windows: save the two printed lines (`cd /d "<factory folder>"` and `corepack pnpm apptoria runner start`) as `apptoria-runner.cmd` in your Startup folder (`Win+R`, `shell:startup`, Enter). Remove the file to turn it off. If you use `APPTORIA_HOME` or other settings, keep them in `.env` so the runner started at logon sees them too.
 
 ## 8. Automatic merge and the merge hooks
 
 After the reviews approve a change, the factory classifies its risk (code rules first, then the `riskClassifier` machine unless the rules already say high; the final level is the maximum) and records the `risk-gate` check. Details: [task-lifecycle.md](task-lifecycle.md#risk-classification). Decision: `brain/decisions/0022`.
 
-- **Low risk merges on its own.** When the check passes (low risk, the task branch up to date with the default branch, automatic merge on), the runner merges the task into the product's local default branch with the usual merge commit `Merge T-NNNN: <title>`, records the decision with actor `factory`, and finishes the task: `Merged automatically into main as <sha12> (risk low). Nothing was pushed`. A notice says so. It never pushes; publishing stays `factory publish`.
-- **Everything else waits for you** at `human_review` with the reason in the note: `Risk <level>: <reason>[: files]. Waiting for your review. Branch <branch>`, `Risk high: the classifier did not answer (<cause>)`, or `Risk low, not merged automatically: <blocker text>` (for example the default branch moved since the task started; syncing the branch is later work). Run `factory review T-NNNN`, then `factory approve T-NNNN` (merges at any level, prints `Risk: <level>` first) or `factory reject T-NNNN --comments "..."`.
+- **Low risk merges on its own.** When the check passes (low risk, the task branch up to date with the default branch, automatic merge on), the runner merges the task into the product's local default branch with the usual merge commit `Merge T-NNNN: <title>`, records the decision with actor `factory`, and finishes the task: `Merged automatically into main as <sha12> (risk low). Nothing was pushed`. A notice says so. It never pushes; publishing stays `apptoria publish`.
+- **Everything else waits for you** at `human_review` with the reason in the note: `Risk <level>: <reason>[: files]. Waiting for your review. Branch <branch>`, `Risk high: the classifier did not answer (<cause>)`, or `Risk low, not merged automatically: <blocker text>` (for example the default branch moved since the task started; syncing the branch is later work). Run `apptoria review T-NNNN`, then `apptoria approve T-NNNN` (merges at any level, prints `Risk: <level>` first) or `apptoria reject T-NNNN --comments "..."`.
 - **A refused automatic merge loses nothing.** Modified files in the product's main working tree, a conflict, or a moved branch move the task to `human_review` with `Automatic merge refused (<reason>): <detail>. Nothing was lost: branch <branch> is intact`. It is never retried on its own: fix the cause and `approve` (modified files, moved branch), or `reject --comments` (a conflict).
 - **Switches.** Automatic merge is on for a task only when all four agree:
   - the factory config: `risk: { autoMerge: false }` in `factory.config.ts` turns it off;
   - the session: `APPTORIA_AUTO_MERGE=off` (or `0`, `false`) in `.env` or the environment turns it off; it cannot turn it on against the config. Set it before `runner start`, since the runner reads it at start;
   - the product: `"risk": { "autoMerge": false }` in the product's `brain/factory.json` (read at the task's base commit);
-  - the task: `corepack pnpm factory task "..." --repo <path> --no-auto-merge`.
+  - the task: `corepack pnpm apptoria task "..." --repo <path> --no-auto-merge`.
 
-  Turning it off while a task is at `automerge` sends that task to `human_review`. `factory doctor` prints `Automatic merge: on` or which switch turned it off; `factory config` shows the whole `risk` block (`autoMerge`, `installHook`, `skipModelWhenRulesHigh`, `maxPatchChars`, `mediumLines`, `mediumFiles`). The product's `brain/factory.json` can also list critical paths (`"risk": { "critical": ["src/pricing/**"] }`) that are always high risk.
-- **Cost.** One classifier run per approved head, normally a few cents, never more than its machine cap ($0.25); none when the rules already say high. `factory cost --by machine` shows it as `riskClassifier`. At the daily cap the task waits at `risk` until midnight; you can approve it by hand meanwhile.
+  Turning it off while a task is at `automerge` sends that task to `human_review`. `apptoria doctor` prints `Automatic merge: on` or which switch turned it off; `apptoria config` shows the whole `risk` block (`autoMerge`, `installHook`, `skipModelWhenRulesHigh`, `maxPatchChars`, `mediumLines`, `mediumFiles`). The product's `brain/factory.json` can also list critical paths (`"risk": { "critical": ["src/pricing/**"] }`) that are always high risk.
+- **Cost.** One classifier run per approved head, normally a few cents, never more than its machine cap ($0.25); none when the rules already say high. `apptoria cost --by machine` shows it as `riskClassifier`. At the daily cap the task waits at `risk` until midnight; you can approve it by hand meanwhile.
 
 ### Merge hooks
 
 Each product repo gets two hooks, so a hand merge cannot slip a change past the gate:
 
-- `pre-merge-commit` refuses `git merge` into the default branch when it brings in a `factory/` task branch that has neither a passing check nor your approval of that exact head. It prints the task, its risk and rule reasons, and what to run: `factory review`, `factory approve` (the factory then merges it for you), and `git merge --abort`. `git commit` after the refusal, or `git merge --no-verify`, overrides it on your own authority; the message says so.
-- `post-merge` warns after a fast-forward of an uncleared task branch (git runs no hook before a fast-forward), shows `git reset --hard ORIG_HEAD` to undo it and `factory approve T-NNNN` to keep it and record your approval, and adds a notice to `notices.jsonl`.
+- `pre-merge-commit` refuses `git merge` into the default branch when it brings in a `factory/` task branch that has neither a passing check nor your approval of that exact head. It prints the task, its risk and rule reasons, and what to run: `apptoria review`, `apptoria approve` (the factory then merges it for you), and `git merge --abort`. `git commit` after the refusal, or `git merge --no-verify`, overrides it on your own authority; the message says so.
+- `post-merge` warns after a fast-forward of an uncleared task branch (git runs no hook before a fast-forward), shows `git reset --hard ORIG_HEAD` to undo it and `apptoria approve T-NNNN` to keep it and record your approval, and adds a notice to `notices.jsonl`.
 - Any other merge (your own branches, merges into other branches) is silent.
 
-Where and when: the files go into the product's `<git common dir>/hooks` (normally `<product>/.git/hooks`), so they cover every worktree of the product. The factory installs them the first time a task of the product gets a worktree, unless `risk.installHook: false`. They hold no state: each calls `factory gate`, which reads the factory's own records (it loads no `.env`, no engine, and no config, takes no lock, and calls no model). Git 2.29 or later is needed; `factory doctor` checks it.
+Where and when: the files go into the product's `<git common dir>/hooks` (normally `<product>/.git/hooks`), so they cover every worktree of the product. The factory installs them the first time a task of the product gets a worktree, unless `risk.installHook: false`. They hold no state: each calls `apptoria gate`, which reads the factory's own records (it loads no `.env`, no engine, and no config, takes no lock, and calls no model). Git 2.29 or later is needed; `apptoria doctor` checks it.
 
 ```powershell
-corepack pnpm factory hooks status               # one line per product: installed, out of date, not installed, or why not
-corepack pnpm factory hooks install demo-app     # install or update one product (or --all); exit 2 if one could not be protected
-corepack pnpm factory hooks install demo-app --print   # write nothing: show the scripts and the line for the product's own hook
-corepack pnpm factory hooks remove demo-app      # delete only the factory's own hook files (or --all)
+corepack pnpm apptoria hooks status               # one line per product: installed, out of date, not installed, or why not
+corepack pnpm apptoria hooks install demo-app     # install or update one product (or --all); exit 2 if one could not be protected
+corepack pnpm apptoria hooks install demo-app --print   # write nothing: show the scripts and the line for the product's own hook
+corepack pnpm apptoria hooks remove demo-app      # delete only the factory's own hook files (or --all)
 ```
 
 - **A product with its own hooks.** When the product sets `core.hooksPath` (husky, lefthook, and similar) or already has a `pre-merge-commit` or `post-merge` hook of its own, the factory installs nothing and reports it (`hooks status`, `doctor`, and a notice on the first task). `hooks install <project> --print` shows the one line to add to the product's own hook.
@@ -203,22 +203,22 @@ corepack pnpm factory hooks remove demo-app      # delete only the factory's own
 
 ## 9. Starting a new product
 
-`factory new` starts a product repo from a stack profile's template brain. It calls no model, needs no key, uses no network, and installs nothing.
+`apptoria new` starts a product repo from a stack profile's template brain. It calls no model, needs no key, uses no network, and installs nothing.
 
 ```powershell
-corepack pnpm factory new --list-stacks                  # id, title, and summary of each profile (phase 1: web)
-corepack pnpm factory new notes-app --stack web --name "Notes" --lang es
-corepack pnpm factory new notes-app --dir ..\testing-ground\notes-app
+corepack pnpm apptoria new --list-stacks                  # id, title, and summary of each profile (phase 1: web)
+corepack pnpm apptoria new notes-app --stack web --name "Notes" --lang es
+corepack pnpm apptoria new notes-app --dir ..\testing-ground\notes-app
 ```
 
 - **Where.** By default `<APPTORIA_HOME>/projects/<project>` (`.apptoria\projects\<project>`, decision 0015). That folder is inside the factory's git repository but ignored by it, which is allowed: an ignored nested repository is never part of the outer one. A folder inside a git repository that does not ignore it is refused, as is a folder that exists and is not empty. With `--dir <path>` the repo goes there on your word; when that path is outside the factory folder, the command first prints `Note: <path> is outside the factory folder (<root>).`
 - **What.** `git init -b main`, the files of `brain/templates/<profile>/files/` rendered with the project id, name, language, date, and the Operator, and one commit `Start <name>` with the factory's identity and hooks off. Then the product is registered and its merge hooks are installed. A failure after the commit removes the folder it created. No application code is written; the first task builds the app.
 - **The web profile** (`brain/stacks/web.md`): Next.js with the App Router, TypeScript strict, Postgres, Tailwind (decision 0004, still proposed), npm, the scripts `lint`, `typecheck`, `test`, `dev`, `build`, and data access behind one module with an in-memory implementation for tests. The template brain has `product.md` to fill, `architecture.md`, `conventions.md`, `security.md` (project additions only), `ui.md`, `glossary.md`, `factory.json` (UI screenshots on `npm run dev`, no `verify` block, so verification is discovered from `package.json` once the first task creates it), and `decisions/0001-stack.md`.
-- **Next.** The command prints the path, the profile, and the first task to run, with the profile's example text: `corepack pnpm factory task "a home page that lists the main things a user keeps, with tests" --repo <path> --kind new_project`. A `new_project` plan always waits for your approval.
+- **Next.** The command prints the path, the profile, and the first task to run, with the profile's example text: `corepack pnpm apptoria task "a home page that lists the main things a user keeps, with tests" --repo <path> --kind new_project`. A `new_project` plan always waits for your approval.
 
 ## 10. The intake channel
 
-Requests can come from somewhere other than your terminal through the `IntakeChannel` port (phase 2: GitHub issues and Sentry). In phase 1 the list of channels is empty, so nothing polls and nothing arrives; `factory task` stays the only way in.
+Requests can come from somewhere other than your terminal through the `IntakeChannel` port (phase 2: GitHub issues and Sentry). In phase 1 the list of channels is empty, so nothing polls and nothing arrives; `apptoria task` stays the only way in.
 
 - **Created once.** Each item carries its source and an external id (the issue or event id). The intake ledger remembers which task an item became, so the same item never creates a second task.
 - **No more rights.** An item never creates a product (an unknown project is refused), its text is data for the normalizer, its link stays internal, and the plan approval rules and the risk gate apply as for a task you typed. An item from Sentry defaults to kind `bugfix`.
@@ -226,22 +226,22 @@ Requests can come from somewhere other than your terminal through the `IntakeCha
 
 ## 11. Learning: the brain writer and failures
 
-After every merge, the `learning` step records what the task settled and what failed (details: [task-lifecycle.md](task-lifecycle.md#the-learning-step); decision 0023). Project lessons and glossary terms apply on their own; decisions, conventions, anything that supersedes an entry, and factory-wide lessons wait for you. The end of a task tells you, for example `T-0042 is done: Merged; 1 decision waits for your approval: factory brain show T-0042`, followed by the commands with your prefix. `factory status` lists such tasks under `Brain entries waiting for you`, and `factory task` says when the product has entries waiting, because a new task does not see them until you approve.
+After every merge, the `learning` step records what the task settled and what failed (details: [task-lifecycle.md](task-lifecycle.md#the-learning-step); decision 0023). Project lessons and glossary terms apply on their own; decisions, conventions, anything that supersedes an entry, and factory-wide lessons wait for you. The end of a task tells you, for example `T-0042 is done: Merged; 1 decision waits for your approval: apptoria brain show T-0042`, followed by the commands with your prefix. `apptoria status` lists such tasks under `Brain entries waiting for you`, and `apptoria task` says when the product has entries waiting, because a new task does not see them until you approve.
 
 ```powershell
-corepack pnpm factory brain list                  # entries waiting for you, by product and task (--all, --json, --rebuild)
-corepack pnpm factory brain show T-0042           # the outcome, each entry with its evidence, and the file as it would be written
-corepack pnpm factory brain approve T-0042        # apply every waiting entry (or name them: E1 E2); prints the paths and "Nothing was pushed."
-corepack pnpm factory brain apply T-0042          # only the lessons and terms a switch or a refusal held back
-corepack pnpm factory brain reject T-0042 E2 --comments "Too general"   # no git
-corepack pnpm factory brain revert T-0042         # undo applied entries with a new commit
-corepack pnpm factory brain learn T-0042          # run the step again after it failed or was skipped (--add-budget <usd>)
-corepack pnpm factory failures                    # defects by signature, then counts per class (--class all, --report)
+corepack pnpm apptoria brain list                  # entries waiting for you, by product and task (--all, --json, --rebuild)
+corepack pnpm apptoria brain show T-0042           # the outcome, each entry with its evidence, and the file as it would be written
+corepack pnpm apptoria brain approve T-0042        # apply every waiting entry (or name them: E1 E2); prints the paths and "Nothing was pushed."
+corepack pnpm apptoria brain apply T-0042          # only the lessons and terms a switch or a refusal held back
+corepack pnpm apptoria brain reject T-0042 E2 --comments "Too general"   # no git
+corepack pnpm apptoria brain revert T-0042         # undo applied entries with a new commit
+corepack pnpm apptoria brain learn T-0042          # run the step again after it failed or was skipped (--add-budget <usd>)
+corepack pnpm apptoria failures                    # defects by signature, then counts per class (--class all, --report)
 ```
 
 - **What a brain change is.** One commit `Record project notes from T-NNNN` that touches only `brain/` of the product, on the short-lived branch `factory/brain/T-NNNN` made from the default branch tip, checked by the `brain-gate`, and merged with `Merge project notes from T-NNNN`. Nothing is pushed. The brain gate refuses any path outside `brain/`, and `brain/security.md` and `brain/factory.json` are never changed by the factory. A refusal (modified files in the main working tree, a conflict with a hand edit, another brain change of the product in progress) changes nothing; the entries keep waiting and the command exits 2 with what to do.
 - **Revert.** `brain revert` never deletes a file: an added lesson gets `Status: retired`, an added decision gets `Status: withdrawn (T-NNNN reverted)`, a status line it rewrote is restored, and an appended glossary or convention line is removed, in one commit `Withdraw project notes from T-NNNN` merged as `Merge withdrawn project notes from T-NNNN`. An entry whose file changed since it was applied is left as it is, and the command prints the git commands to look and undo it by hand (exit 2). `brain show` also says when an applied file changed since.
-- **Factory-wide lessons.** A lesson that would apply to every product always waits for your approval and is not a git change: `brain approve` writes it to `<APPTORIA_HOME>/learned/brain/lessons/`, which every task of this data folder reads as part of the factory brain. `brain revert` moves it to `<APPTORIA_HOME>/learned/removed/`. The tracked `brain/` of the factory folder is never written; `factory brain promote brain/lessons/<name>.md` prints the lesson and the two commands to copy it there on a branch for a normal pull request, and writes nothing. `factory doctor` counts the files in the learned folder, and `factory backup` includes it.
-- **Failures.** Every failure is recorded with a class set by code. `factory failures` shows defects (the factory's own bugs, for example a tool the engine refused) grouped by signature with the rule, the count, the tasks, the step, the machine, and the refused tools; `--class all` shows every class. `--report` writes `<APPTORIA_HOME>/reports/defects-<date>.md` to give to a factory task or an issue; nothing is sent anywhere. The first record of a new defect sends one notice, and `factory status` shows `defects: N new` in its header for a week.
-- **Switches.** `learning.enabled: false` in the factory config, `APPTORIA_LEARNING=off` in the environment, or `"learning": { "enabled": false }` in the product's `brain/factory.json` turn the step off (the task ends `Merged; learning is off`). Applying on its own also needs `learning.autoApply` (config and product) and every automatic merge switch of section 8; when one is off, lessons wait for `brain apply`. `factory doctor` prints `Learning: on` and `Brain changes applied automatically: lessons and glossary terms`, or which switch turned them off; `factory config` shows the `learning` block and the brain writer's provider and model.
-- **Cost.** The brain writer runs only when the task has something to learn from (an answered question, a second review round, your comments, or a guidance failure), under its own cap ($0.50) and the task budget. A copy change with no question costs nothing more. `factory cost --by machine` shows it as `brainWriter`.
+- **Factory-wide lessons.** A lesson that would apply to every product always waits for your approval and is not a git change: `brain approve` writes it to `<APPTORIA_HOME>/learned/brain/lessons/`, which every task of this data folder reads as part of the factory brain. `brain revert` moves it to `<APPTORIA_HOME>/learned/removed/`. The tracked `brain/` of the factory folder is never written; `apptoria brain promote brain/lessons/<name>.md` prints the lesson and the two commands to copy it there on a branch for a normal pull request, and writes nothing. `apptoria doctor` counts the files in the learned folder, and `apptoria backup` includes it.
+- **Failures.** Every failure is recorded with a class set by code. `apptoria failures` shows defects (the factory's own bugs, for example a tool the engine refused) grouped by signature with the rule, the count, the tasks, the step, the machine, and the refused tools; `--class all` shows every class. `--report` writes `<APPTORIA_HOME>/reports/defects-<date>.md` to give to a factory task or an issue; nothing is sent anywhere. The first record of a new defect sends one notice, and `apptoria status` shows `defects: N new` in its header for a week.
+- **Switches.** `learning.enabled: false` in the factory config, `APPTORIA_LEARNING=off` in the environment, or `"learning": { "enabled": false }` in the product's `brain/factory.json` turn the step off (the task ends `Merged; learning is off`). Applying on its own also needs `learning.autoApply` (config and product) and every automatic merge switch of section 8; when one is off, lessons wait for `brain apply`. `apptoria doctor` prints `Learning: on` and `Brain changes applied automatically: lessons and glossary terms`, or which switch turned them off; `apptoria config` shows the `learning` block and the brain writer's provider and model.
+- **Cost.** The brain writer runs only when the task has something to learn from (an answered question, a second review round, your comments, or a guidance failure), under its own cap ($0.50) and the task budget. A copy change with no question costs nothing more. `apptoria cost --by machine` shows it as `brainWriter`.

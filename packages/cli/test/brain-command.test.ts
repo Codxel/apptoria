@@ -13,7 +13,7 @@ import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 
 /**
- * `factory brain`, `factory failures`, and the milestone 5 additions to `status`, `review`,
+ * `apptoria brain`, `apptoria failures`, and the milestone 5 additions to `status`, `review`,
  * `task`, `doctor`, and `config`, in process with the fake engine (design section 11).
  */
 
@@ -49,7 +49,7 @@ const CONFIG = {
   },
 };
 
-const PREFIX = "corepack pnpm factory";
+const PREFIX = "corepack pnpm apptoria";
 const DECISION = "brain/decisions/0002-notes-are-stored-in-one-json-file.md";
 
 function git(cwd: string, ...args: string[]): string {
@@ -76,7 +76,7 @@ function lessonScript(id: string): string {
   return JSON.stringify(script);
 }
 
-describe("factory brain and factory failures (fake engine)", { timeout: 180_000 }, () => {
+describe("apptoria brain and apptoria failures (fake engine)", { timeout: 180_000 }, () => {
   let base: string;
   let repo: string;
   let home: string;
@@ -95,7 +95,7 @@ describe("factory brain and factory failures (fake engine)", { timeout: 180_000 
       APPTORIA_AGENT_RUNNER: "fake",
       APPTORIA_FAKE_SCRIPT: join(SMOKE, "task-1.json"),
       APPTORIA_BRAIN_DIR: join(ROOT, "brain"),
-      npm_lifecycle_event: "factory",
+      npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",
     };
   });
@@ -145,7 +145,7 @@ describe("factory brain and factory failures (fake engine)", { timeout: 180_000 
     const answered = await cli(["answer", "T-0001", "--answers", answers, "--foreground"]);
     expect(answered.code).toBe(0);
     expect(answered.out).toContain(
-      "T-0001 is done: Merged; 1 decision waits for your approval: factory brain show T-0001",
+      "T-0001 is done: Merged; 1 decision waits for your approval: apptoria brain show T-0001",
     );
     expect(answered.out).toContain(
       `Run: ${PREFIX} brain show T-0001  (the brain entries waiting for you)`,
@@ -158,7 +158,7 @@ describe("factory brain and factory failures (fake engine)", { timeout: 180_000 
     );
     const detail = await cli(["status", "T-0001"]);
     expect(detail.out).toContain(
-      "Learning: proposed: Merged; 1 decision waits for your approval: factory brain show T-0001",
+      "Learning: proposed: Merged; 1 decision waits for your approval: apptoria brain show T-0001",
     );
     expect(detail.out).toContain(
       "  E1  decision  project  pending_approval  Notes are stored in one JSON file",
@@ -241,7 +241,7 @@ describe("factory brain and factory failures (fake engine)", { timeout: 180_000 
     env.APPTORIA_FAKE_SCRIPT = join(base, "task-3.json");
     const task = await cli(["task", "change the welcome text", "--repo", repo, "--foreground"]);
     expect(task.out).toContain(
-      "T-0003 is done: Merged; 1 lesson and 1 glossary term wait for your approval: factory brain show T-0003",
+      "T-0003 is done: Merged; 1 lesson and 1 glossary term wait for your approval: apptoria brain show T-0003",
     );
     const show = await cli(["brain", "show", "T-0003"]);
     expect(show.out).toContain("Status: pending_apply");
@@ -288,7 +288,7 @@ describe("factory brain and factory failures (fake engine)", { timeout: 180_000 
     expect(promote.out).toContain("Nothing was written.");
     expect(existsSync(join(base, "brain"))).toBe(false);
     expect((await cli(["brain", "promote", "brain/decisions/0001-x.md"])).code).toBe(1);
-    expect((await cli(["brain", "nope"])).err).toContain("Usage: factory brain list");
+    expect((await cli(["brain", "nope"])).err).toContain("Usage: apptoria brain list");
   });
 
   it("failures lists by class, as JSON, and writes the defect report", async () => {
@@ -346,15 +346,15 @@ describe("pure parts of the milestone 5 CLI", () => {
     expect(kindCounts(["lesson", "decision", "lesson", "glossary_term"])).toBe(
       "1 decision, 2 lessons, 1 glossary term",
     );
-    expect(renderBrainWaiting([], "factory")).toEqual([]);
+    expect(renderBrainWaiting([], "apptoria")).toEqual([]);
     expect(
-      renderBrainWaiting([row("T-0001", "decision"), row("T-0001", "lesson", "E2")], "factory"),
+      renderBrainWaiting([row("T-0001", "decision"), row("T-0001", "lesson", "E2")], "apptoria"),
     ).toEqual([
       "",
       "Brain entries waiting for you (1)",
-      "  T-0001  app  1 decision, 1 lesson  Run: factory brain show T-0001",
+      "  T-0001  app  1 decision, 1 lesson  Run: apptoria brain show T-0001",
     ]);
-    expect(waitingForTaskLine([row("T-0001", "decision")], "other", "factory")).toBeUndefined();
+    expect(waitingForTaskLine([row("T-0001", "decision")], "other", "apptoria")).toBeUndefined();
     expect(
       waitingForTaskLine([row("T-0001", "decision"), row("T-0002", "lesson")], "app", "f"),
     ).toBe(
@@ -366,7 +366,7 @@ describe("pure parts of the milestone 5 CLI", () => {
     const record = {
       task: { id: "T-0001" },
       state: "done",
-      note: "Merged; 1 decision waits for your approval: factory brain show T-0001",
+      note: "Merged; 1 decision waits for your approval: apptoria brain show T-0001",
     } as Parameters<typeof nextStepHints>[0];
     expect(noteSaysBrainWaiting(record.note)).toBe(true);
     expect(noteSaysBrainWaiting("Merged; nothing to record")).toBe(false);

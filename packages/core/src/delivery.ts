@@ -1,7 +1,7 @@
 import { findLeaks } from "./leak-filter.js";
 
 /**
- * What `factory publish` delivers (decision 0020, amended 2026-12-07): the product and what it
+ * What `apptoria publish` delivers (decision 0020, amended 2026-12-07): the product and what it
  * needs to run, never the factory's internal elements. A delivery is one commit whose tree is the
  * default branch's tree minus the paths below; its history and messages hold nothing from the
  * factory.

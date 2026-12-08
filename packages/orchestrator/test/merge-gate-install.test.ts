@@ -97,6 +97,6 @@ describe("merge hooks installed by the first worktree (WP6)", { timeout: 120_000
     expect(gateNotices).toHaveLength(1);
     expect(gateNotices[0]?.data).toEqual({ mergeGate: "foreign_hook" });
     expect(gateNotices[0]?.note).toContain("Merge hooks not installed");
-    expect(gateNotices[0]?.note).toContain("factory hooks install --print");
+    expect(gateNotices[0]?.note).toContain("apptoria hooks install --print");
   });
 });

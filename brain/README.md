@@ -9,7 +9,7 @@ Rules:
 - Decisions are never deleted; they are superseded by a new one. Lessons are retired, not deleted.
 - Only humans modify this folder. The brain writer proposes entries for a product's brain and code writes them there (decision 0023); the factory never writes this tracked folder.
 - In a product's brain, changes to `decisions/`, conventions, and anything that supersedes an entry always require Operator approval; the factory applies only project lessons and glossary terms on its own, and never changes `security.md` or `factory.json`.
-- Factory-wide lessons the factory learned live outside this folder, in `<APPTORIA_HOME>/learned/brain/`, and are read as part of this layer. Moving one here is a normal pull request (`factory brain promote`).
-- `templates/` holds the starting brains of `factory new`; agents do not read it. `stacks/` holds the stack profiles.
+- Factory-wide lessons the factory learned live outside this folder, in `<APPTORIA_HOME>/learned/brain/`, and are read as part of this layer. Moving one here is a normal pull request (`apptoria brain promote`).
+- `templates/` holds the starting brains of `apptoria new`; agents do not read it. `stacks/` holds the stack profiles.
 
 Full design: [docs/brain.md](../docs/brain.md).

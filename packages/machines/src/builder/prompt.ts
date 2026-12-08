@@ -28,7 +28,7 @@ export type FindingFixItem = {
   instruction: string;
 };
 
-/** One paragraph of an Operator change request (`factory reject --comments`): no finding. */
+/** One paragraph of an Operator change request (`apptoria reject --comments`): no finding. */
 export type OperatorFixItem = { source: "operator"; instruction: string };
 
 /** One item of a fix round. */

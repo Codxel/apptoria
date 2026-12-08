@@ -30,11 +30,11 @@ foreach ($name in "demo-app", "demo-two") {
 $env:APPTORIA_HOME = ".apptoria\runner-dry"
 $env:APPTORIA_AGENT_RUNNER = "fake"
 $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
-corepack pnpm factory runner start
-corepack pnpm factory task "add a health endpoint" --repo ..\testing-ground\demo-app
-corepack pnpm factory task "add a health endpoint" --repo ..\testing-ground\demo-two
-corepack pnpm factory task "add a version endpoint" --repo ..\testing-ground\demo-app
-corepack pnpm factory runner status
+corepack pnpm apptoria runner start
+corepack pnpm apptoria task "add a health endpoint" --repo ..\testing-ground\demo-app
+corepack pnpm apptoria task "add a health endpoint" --repo ..\testing-ground\demo-two
+corepack pnpm apptoria task "add a version endpoint" --repo ..\testing-ground\demo-app
+corepack pnpm apptoria runner status
 ```
 
 Expected: `Runner started (pid N)`, then three `Created T-000N ...` lines, each followed by `T-000N is queued for the runner (N of 3 slots in use)`. `runner status` shows `Runner: running (pid N, ... of 3 slots, ...)`. The runner inherits the three variables from this window, so it runs the fake engine.
@@ -44,18 +44,18 @@ Expected: `Runner started (pid N)`, then three `Created T-000N ...` lines, each 
 Close the PowerShell window. Wait a minute. Open a new one in the factory folder, set the same three variables again (they tell the CLI which data folder to read), then:
 
 ```powershell
-corepack pnpm factory status
-corepack pnpm factory runner logs --notices
+corepack pnpm apptoria status
+corepack pnpm apptoria runner logs --notices
 ```
 
 Expected: `Runner: running ...`; each task at `awaiting_answers` and listed under `Waiting for you (3)` with its command. Answer each through a file; it goes back to the runner by itself:
 
 ```powershell
 foreach ($id in "T-0001", "T-0002", "T-0003") {
-  corepack pnpm factory answer $id --template ".apptoria\runner-dry\answers-$id.json"
-  corepack pnpm factory answer $id --answers ".apptoria\runner-dry\answers-$id.json"
+  corepack pnpm apptoria answer $id --template ".apptoria\runner-dry\answers-$id.json"
+  corepack pnpm apptoria answer $id --answers ".apptoria\runner-dry\answers-$id.json"
 }
-corepack pnpm factory status
+corepack pnpm apptoria status
 ```
 
 Expected: each `answer` ends with `T-000N is queued for the runner`; a few seconds later `status` shows the three tasks at `human_review` with `Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. Waiting for your review. ...` and `Waiting for you (3)`, each with `[risk medium]`. The runner classified them; a backend change is never merged on its own. No task ran in the foreground.
@@ -65,10 +65,10 @@ Expected: each `answer` ends with `T-000N is queued for the runner`; a few secon
 Queue a fourth task, stop the runner at once while it works, and start it again:
 
 ```powershell
-corepack pnpm factory task "add a health endpoint" --repo ..\testing-ground\demo-two
-corepack pnpm factory runner stop --now
-corepack pnpm factory runner start
-corepack pnpm factory status T-0004
+corepack pnpm apptoria task "add a health endpoint" --repo ..\testing-ground\demo-two
+corepack pnpm apptoria runner stop --now
+corepack pnpm apptoria runner start
+corepack pnpm apptoria status T-0004
 ```
 
 Expected: `Stopping the runner now ...`, then `Runner started ...`; the task continues from its last completed step (it stops at `awaiting_answers`, as the others did), and `status T-0004` lists its runs (`Runs (last N)`, the lease history) with how each ended.
@@ -76,11 +76,11 @@ Expected: `Stopping the runner now ...`, then `Runner started ...`; the task con
 ## 5. Decide
 
 ```powershell
-corepack pnpm factory review T-0001
-corepack pnpm factory approve T-0001
+corepack pnpm apptoria review T-0001
+corepack pnpm apptoria approve T-0001
 git -C ..\testing-ground\demo-app log --oneline -3
-corepack pnpm factory reject T-0002 --comments "Rename the endpoint to /healthz"
-corepack pnpm factory status
+corepack pnpm apptoria reject T-0002 --comments "Rename the endpoint to /healthz"
+corepack pnpm apptoria status
 ```
 
 Expected: `review` shows `Risk: medium` with the M5 hit, `Model: low`, and `Gate: action_required: the change is medium risk`, then the two decision commands. `approve` prints `Risk: medium`, then `T-0001 is merged into main (<sha>). Nothing was pushed.`, and a moment later `status T-0001` shows `done: Merged; nothing to record`. The git log shows `Merge T-0001: Add a health endpoint` on top. T-0002 goes back to the builder in the runner; the fake script has no builder step left for a fix, so it ends `blocked` with a clear note. That is expected in the dry run. `approve T-0003` works the same way and adds a second merge commit on `main` of `demo-app`.
@@ -88,11 +88,11 @@ Expected: `review` shows `Risk: medium` with the M5 hit, `Model: low`, and `Gate
 ## 6. Spend and backup
 
 ```powershell
-corepack pnpm factory cost
-corepack pnpm factory cost T-0001
-corepack pnpm factory backup --no-mirror
-corepack pnpm factory backup --list
-corepack pnpm factory backup restore <id from the list> --into .apptoria\restore-test
+corepack pnpm apptoria cost
+corepack pnpm apptoria cost T-0001
+corepack pnpm apptoria backup --no-mirror
+corepack pnpm apptoria backup --list
+corepack pnpm apptoria backup restore <id from the list> --into .apptoria\restore-test
 ```
 
 Expected: `cost` shows a few cents of fake spend ($0.01 per step) with the top tasks; `backup` prints `Backup <id> complete: database ..., N run file(s), 2 of 2 product(s) bundled.`; `--list` also shows the `daily` backup the runner took when it started; the restored folder has `factory.db`, `runs\`, and `projects\demo-app` and `projects\demo-two`. `--no-mirror` keeps the dry-run backup out of your `APPTORIA_BACKUP_DIR`, if you set one.
@@ -100,8 +100,8 @@ Expected: `cost` shows a few cents of fake spend ($0.01 per step) with the top t
 ## 7. Clean up
 
 ```powershell
-corepack pnpm factory runner stop
-corepack pnpm factory hooks remove --all
+corepack pnpm apptoria runner stop
+corepack pnpm apptoria hooks remove --all
 Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
 Remove-Item -Recurse -Force .apptoria\runner-dry, .apptoria\restore-test
 foreach ($name in "demo-app", "demo-two") { git -C ..\testing-ground\$name worktree prune }
@@ -109,4 +109,4 @@ foreach ($name in "demo-app", "demo-two") { git -C ..\testing-ground\$name workt
 
 Expected: `The runner stopped.`, then one `removed pre-merge-commit, post-merge` line per test repo: the dry run installed merge hooks there for `.apptoria\runner-dry`, and a real task of those repos installs them again for your real data folder. Nothing was pushed anywhere, and nothing exists on GitHub. The branches of tasks you did not approve stay in the test repos; delete them with `git -C ..\testing-ground\<name> branch -D <branch>`, or keep them.
 
-To start the runner for real tasks afterwards, open a new window (or remove the variables as above) so the runner does not inherit the fake engine, then `corepack pnpm factory runner start`.
+To start the runner for real tasks afterwards, open a new window (or remove the variables as above) so the runner does not inherit the fake engine, then `corepack pnpm apptoria runner start`.

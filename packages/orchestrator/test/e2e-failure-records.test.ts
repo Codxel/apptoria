@@ -133,7 +133,7 @@ describe("failure records (milestone 5 O14, O15)", { timeout: 180_000 }, () => {
     expect(first[1]?.summary).toContain("Analysis round 1 failed");
     expect(defectNotices(h)).toHaveLength(2);
     expect(defectNotices(h)[0]).toBe(
-      `Factory defect ${first[0]?.signature}: ${first[0]?.summary}. See factory failures`,
+      `Factory defect ${first[0]?.signature}: ${first[0]?.summary}. See apptoria failures`,
     );
 
     // The probe after a plain unblock fails the same way: counted, not announced again.

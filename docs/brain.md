@@ -32,7 +32,7 @@ brain/
     2026-12-10-T-0042-run-the-tests-with-npm-test.md   What was learned from a failure or a correction
 ```
 
-A new product gets this folder from a stack profile's template (`factory new <project> --stack web`, [operations.md](operations.md#9-starting-a-new-product)). The templates live in `brain/templates/<profile>/` of the factory brain, which agents never read; the profile itself is a normal entry, `brain/stacks/<profile>.md`.
+A new product gets this folder from a stack profile's template (`apptoria new <project> --stack web`, [operations.md](operations.md#9-starting-a-new-product)). The templates live in `brain/templates/<profile>/` of the factory brain, which agents never read; the profile itself is a normal entry, `brain/stacks/<profile>.md`.
 
 ### Decision format
 
@@ -109,12 +109,12 @@ Code is the only writer of brain files; no agent writes the brain (decision 0023
 - **The brain writer** (machine `brainWriter`, Sonnet 5.5 by default) runs in the `learning` step after a merge, only when the task has something to learn from: an answered question, a review round beyond the first, the Operator's comments, or a guidance failure record. It reads the brain through the two read-only tools and proposes decisions, lessons, glossary terms, and conventions, each with evidence from the task (an answer, the request, a review finding, an Operator comment, a failure record). It writes no file. Per task at most 3 lessons, 2 decisions, 3 glossary terms, and 1 convention.
 - **Code** validates and deduplicates the proposals, sets each entry's level, renders the files, and commits them as a brain change: one commit that touches only `brain/` on the short-lived branch `factory/brain/T-NNNN` from the default branch tip, the `brain-gate` check, and a merge commit. Nothing is pushed. The level is set by code from the kind, never by the model:
   - project lessons and glossary terms apply on their own when automatic merge and `learning.autoApply` are on;
-  - decisions, conventions, anything that supersedes an entry, and every factory-wide lesson wait for `factory brain approve`;
+  - decisions, conventions, anything that supersedes an entry, and every factory-wide lesson wait for `apptoria brain approve`;
   - `brain/security.md`, `brain/factory.json`, and any path outside `brain/` are never changed by the factory, for either actor. `product.md`, `architecture.md`, and `ui.md` are not written either: the writer proposes a decision instead.
 - **Questionnaire answers** that apply beyond one task become decisions after the Operator approves them, so the next task is not asked again ([intake-questionnaire.md](intake-questionnaire.md)).
-- **Failures:** failure records of class `guidance` (an agent or its work was corrected) can become lessons. Failures that are factory defects are never turned into guidance, because guidance that works around a factory bug would hide it; they are listed by `factory failures` and fixed in code.
-- **Factory-wide lessons** never go into the tracked brain. After approval they are written to `<APPTORIA_HOME>/learned/brain/lessons/`, read as part of the factory layer by every product of that data folder (the tracked file wins on the same path), included in `factory backup`, and moved to `learned/removed/` when reverted. `factory brain promote` prints how to copy one into the tracked brain through a normal pull request.
-- **Undo:** `factory brain revert T-NNNN` retires a lesson, withdraws a decision, restores a status line, or removes an appended line, with a new commit. Files are never deleted.
+- **Failures:** failure records of class `guidance` (an agent or its work was corrected) can become lessons. Failures that are factory defects are never turned into guidance, because guidance that works around a factory bug would hide it; they are listed by `apptoria failures` and fixed in code.
+- **Factory-wide lessons** never go into the tracked brain. After approval they are written to `<APPTORIA_HOME>/learned/brain/lessons/`, read as part of the factory layer by every product of that data folder (the tracked file wins on the same path), included in `apptoria backup`, and moved to `learned/removed/` when reverted. `apptoria brain promote` prints how to copy one into the tracked brain through a normal pull request.
+- **Undo:** `apptoria brain revert T-NNNN` retires a lesson, withdraws a decision, restores a status line, or removes an appended line, with a new commit. Files are never deleted.
 - **Protection hook:** the guard denies every agent a write under `brain/` (rule B3); the brain writer has no write tool at all.
 
 ## Layers (phases 2 and 3)

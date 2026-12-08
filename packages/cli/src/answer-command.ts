@@ -21,7 +21,7 @@ import {
 } from "./task-command.js";
 
 const USAGE =
-  "factory answer T-NNNN --template <file.json>  or  factory answer T-NNNN --answers <file.json> [--no-run] [--foreground]";
+  "apptoria answer T-NNNN --template <file.json>  or  apptoria answer T-NNNN --answers <file.json> [--no-run] [--foreground]";
 
 /** The parked task and its current questionnaire. Usage error when it is not awaiting answers. */
 async function currentQuestionnaire(app: Composed, tenantId: string, id: string) {
@@ -122,7 +122,7 @@ export function parseAnswersFile(text: string): {
   };
 }
 
-/** `factory answer T-NNNN --template <file>` or `--answers <file> [--no-run]`. */
+/** `apptoria answer T-NNNN --template <file>` or `--answers <file> [--no-run]`. */
 export async function answerCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
     template: { type: "string" },

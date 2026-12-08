@@ -14,7 +14,7 @@ import {
 } from "./task-command.js";
 
 const USAGE =
-  'factory plan T-NNNN --show | --approve | --refine "<comments>" | --refine-file <path> [--foreground]';
+  'apptoria plan T-NNNN --show | --approve | --refine "<comments>" | --refine-file <path> [--foreground]';
 
 /** Why the current plan needs approval, computed as the orchestrator does. Undefined if unknown. */
 async function approvalReasons(
@@ -34,9 +34,9 @@ async function approvalReasons(
 }
 
 /**
- * `factory plan T-NNNN --show` prints the plan and why it needs approval; `--approve`,
+ * `apptoria plan T-NNNN --show` prints the plan and why it needs approval; `--approve`,
  * `--refine "<comments>"`, or `--refine-file <path>` decide it as the Operator and continue the
- * run without prompting (design 8.7). Cancel stays `factory cancel`.
+ * run without prompting (design 8.7). Cancel stays `apptoria cancel`.
  */
 export async function planCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {

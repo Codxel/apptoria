@@ -40,7 +40,7 @@ export const MERGED_NOTE = "Recording what was learned";
 export const NOTHING_TO_RECORD = "Merged; nothing to record";
 
 /** The command prefix named in notes; the CLI prints its own hints. */
-const PREFIX = "factory";
+const PREFIX = "apptoria";
 
 /**
  * merged (milestone 3 design section 7, step 6): the merge itself happened under `approve` or
@@ -68,7 +68,7 @@ export async function handleLearning(ctx: Ctx): Promise<Outcome> {
   return "park";
 }
 
-/** Thrown by `factory brain learn` when the step cannot run now (no budget, the daily cap). */
+/** Thrown by `apptoria brain learn` when the step cannot run now (no budget, the daily cap). */
 export class LearnRefusedError extends Error {
   constructor(
     message: string,
@@ -87,7 +87,7 @@ export async function readLearning(ctx: Ctx): Promise<Learning | undefined> {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Outcomes `factory brain learn` runs the step again for (design 6.5). */
+/** Outcomes `apptoria brain learn` runs the step again for (design 6.5). */
 export const RELEARN_STATUSES: readonly Learning["status"][] = [
   "failed",
   "skipped_budget",
@@ -121,7 +121,7 @@ function countsText(counts: Map<EntryKind, number>): { text: string; total: numb
 
 /**
  * The note of a finished learning step (design 6.5 step 10): what was recorded and what waits,
- * for example `Merged; recorded 1 lesson; 1 decision waits for your approval: factory brain show
+ * for example `Merged; recorded 1 lesson; 1 decision waits for your approval: apptoria brain show
  * T-0001`.
  */
 export function learningNote(taskId: string, proposal: BrainProposal | undefined): string {
@@ -299,7 +299,7 @@ async function writeProposalStep(
 
 /**
  * Steps 2 to 10 of design 6.5 without the final move: shared by the `learning` handler and by
- * `factory brain learn` (`mode: "learn"`, a done task, no transition). Returns `park` only for the
+ * `apptoria brain learn` (`mode: "learn"`, a done task, no transition). Returns `park` only for the
  * daily cap in the handler.
  */
 export async function runLearning(

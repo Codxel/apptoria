@@ -12,6 +12,7 @@
     "lint": "biome check . && node scripts/check-text.mjs",
     "format": "biome check --write .",
     "test": "vitest run",
+    "apptoria": "node --disable-warning=ExperimentalWarning packages/cli/dist/main.js",
     "factory": "node --disable-warning=ExperimentalWarning packages/cli/dist/main.js"
   },
   "devDependencies": {

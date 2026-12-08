@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 
-/** `factory review`, `approve`, and `reject` in process with the fake engine (design 7, 13). */
+/** `apptoria review`, `approve`, and `reject` in process with the fake engine (design 7, 13). */
 
 const EXAMPLE_SCRIPT = fileURLToPath(
   new URL("../../../examples/fake-run/script.json", import.meta.url),
@@ -44,13 +44,13 @@ const CONFIG = {
 };
 
 const BRANCH = "factory/T-0001-add-a-health-endpoint";
-const PREFIX = "corepack pnpm factory";
+const PREFIX = "corepack pnpm apptoria";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, () => {
+describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 }, () => {
   let base: string;
   let repo: string;
   let env: Record<string, string>;
@@ -98,7 +98,7 @@ describe("factory review, approve, reject (fake engine)", { timeout: 120_000 }, 
       APPTORIA_CONFIG: configPath,
       APPTORIA_AGENT_RUNNER: "fake",
       APPTORIA_FAKE_SCRIPT: scriptPath,
-      npm_lifecycle_event: "factory",
+      npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",
     };
   });

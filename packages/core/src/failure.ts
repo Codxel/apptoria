@@ -31,7 +31,7 @@ const HINTS: Record<FailureCause, string> = {
     "Not retried: a tool the step needs was refused. Retrying cannot succeed until the factory is updated.",
   engine_config:
     "Not retried: the engine rejected the factory's options before the first turn. Retrying cannot succeed until the factory is updated.",
-  auth: "Not retried: the provider rejected the key. Run factory status to see which variable is used.",
+  auth: "Not retried: the provider rejected the key. Run apptoria status to see which variable is used.",
   billing:
     "Not retried: the provider refused the request for billing or quota reasons. Check the account, then resume.",
   transient: "The provider or the network failed for a moment. Resume later to try again.",

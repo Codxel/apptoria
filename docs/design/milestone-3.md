@@ -19,20 +19,20 @@ Facts verified in the code (load-bearing for the sections below):
 - Node here is 22.23 and `node:sqlite` exports `backup`, but `engines` allows 22.13, where it does not exist. `VACUUM INTO` works on every supported version.
 
 Not verified; each has a test or a smoke step that settles it:
-- A daemon started with `detached: true, windowsHide: true` through `corepack pnpm factory runner start` survives closing the PowerShell window on Windows 11 (test D3 on `windows-latest`, smoke step 4).
+- A daemon started with `detached: true, windowsHide: true` through `corepack pnpm apptoria runner start` survives closing the PowerShell window on Windows 11 (test D3 on `windows-latest`, smoke step 4).
 - `VACUUM INTO` while two other processes write, on Windows (test B2).
 - `git -c core.hooksPath=<empty folder>` disables product hooks on Git for Windows (test G4).
-- `GIT_CONFIG_COUNT` environment config (git 2.31 or later) on the Operator's git; `factory doctor` reports the version.
+- `GIT_CONFIG_COUNT` environment config (git 2.31 or later) on the Operator's git; `apptoria doctor` reports the version.
 - Up to 12 engine processes (3 tasks, 4 reviewers each) sharing one agent config folder; milestone 2 test E6 covered four.
 - Whether creating a logon task with `schtasks` needs elevation. For that reason autostart is print-only in this milestone.
 
 Open points for the Operator, with the default this design takes:
-1. `factory task` queues when a runner is running and runs in the foreground otherwise; `--queue` and `--foreground` force either (6.2).
-2. `factory approve` merges into the product's local default branch in this milestone, on the Operator's authority, before the risk classifier exists (section 7). Milestone 4 then adds the classifier, the automatic merge, and the hook. Fallback if cut: approve only records the decision and prints the `git merge` command.
+1. `apptoria task` queues when a runner is running and runs in the foreground otherwise; `--queue` and `--foreground` force either (6.2).
+2. `apptoria approve` merges into the product's local default branch in this milestone, on the Operator's authority, before the risk classifier exists (section 7). Milestone 4 then adds the classifier, the automatic merge, and the hook. Fallback if cut: approve only records the decision and prints the `git merge` command.
 3. A factory daily spend cap, `limits.dailyBudgetUsd`, default $30 (section 8).
 4. Backups: always local in `.apptoria/backups`, mirrored to `APPTORIA_BACKUP_DIR` when set; keep 7 local and 30 off-machine (section 9).
-5. `factory publish` pushes only the default branch to a remote that already exists, never creates a GitHub repository, and has no force option (section 10).
-6. Autostart at logon is documented and printed by `factory runner autostart --print`; the factory never installs it (5.7).
+5. `apptoria publish` pushes only the default branch to a remote that already exists, never creates a GitHub repository, and has no force option (section 10).
+6. Autostart at logon is documented and printed by `apptoria runner autostart --print`; the factory never installs it (5.7).
 7. Three draft decision records to accept or edit: `0019-background-runner-and-leases.md`, `0020-backup-and-publish-policy.md`, `0021-operator-approval-and-daily-cap.md`.
 8. No new dependency of any kind.
 
@@ -41,26 +41,26 @@ Open points for the Operator, with the default this design takes:
 ## 1. Scope
 
 ### In
-- **Background runner**: a detached local process that claims queued tasks and runs up to `limits.maxConcurrentTasks` (3) at once, one worker process and one worktree per task. `factory runner start|stop|status|logs|restart`.
+- **Background runner**: a detached local process that claims queued tasks and runs up to `limits.maxConcurrentTasks` (3) at once, one worker process and one worktree per task. `apptoria runner start|stop|status|logs|restart`.
 - **Queue with leases** in SQLite: claim, heartbeat, release, stale-lease recovery, a capacity count based on live leases (so `risk` and every human wait take no slot).
-- **Restart recovery**: after a crash, a kill, or a reboot, `factory runner start` continues every task the runner owned, from the last completed step. A task that dies twice in a row is blocked, not retried forever.
-- **Hand-off**: `factory task`, `resume`, `answer`, and `plan` give the run to the runner when one is running.
-- **Operator decisions**: `factory review`, `factory approve` (merge into the local default branch), `factory reject --comments` (back to the builder).
-- **Cost**: spend ledger, `factory cost` by task, project, machine, provider, model, and period; daily spend cap; `factory resume --add-budget`.
-- **Backup**: `factory backup` on demand and daily from the runner; verify, retention, and a tested restore into an empty folder.
-- **Publish**: `factory publish <project>` with git only; `factory projects`.
+- **Restart recovery**: after a crash, a kill, or a reboot, `apptoria runner start` continues every task the runner owned, from the last completed step. A task that dies twice in a row is blocked, not retried forever.
+- **Hand-off**: `apptoria task`, `resume`, `answer`, and `plan` give the run to the runner when one is running.
+- **Operator decisions**: `apptoria review`, `apptoria approve` (merge into the local default branch), `apptoria reject --comments` (back to the builder).
+- **Cost**: spend ledger, `apptoria cost` by task, project, machine, provider, model, and period; daily spend cap; `apptoria resume --add-budget`.
+- **Backup**: `apptoria backup` on demand and daily from the runner; verify, retention, and a tested restore into an empty folder.
+- **Publish**: `apptoria publish <project>` with git only; `apptoria projects`.
 - **Housekeeping in the runner**: answer reminders and the 14-day block from `docs/chain-of-command.md`, log rotation, daily backup.
 - Hardening found while designing: pid reuse in the task lock, a guard against a database newer than the build, workspace self-heal, git lock retries, product git hooks disabled for factory-run git.
 
 ### Out, with stand-ins
 | Deferred | To | Stand-in in M3 |
 |---|---|---|
-| Risk classifier, automatic merge, `pre-merge-commit` hook | M4 | Every approved task waits at `risk` for `factory approve`; `factory review` prints "Risk: not classified yet" |
-| Rebasing a task branch when `main` moved; waiting on tasks that touch the same files | M4 | A conflicting merge is aborted and the task stays at `risk` with the conflicting files; `factory reject --comments` sends it back |
+| Risk classifier, automatic merge, `pre-merge-commit` hook | M4 | Every approved task waits at `risk` for `apptoria approve`; `apptoria review` prints "Risk: not classified yet" |
+| Rebasing a task branch when `main` moved; waiting on tasks that touch the same files | M4 | A conflicting merge is aborted and the task stays at `risk` with the conflicting files; `apptoria reject --comments` sends it back |
 | Brain writer | M5 | `merged` and `learning` get pass-through handlers that record "nothing recorded" and reach `done` |
 | Creating the GitHub repository, PRs, branch protection | Phase 2 (`ProjectHost` on GitHub) | The Operator creates an empty repository once and passes `--url` |
-| A notification channel | Phase 2 | `notices.jsonl`, the runner log, and a "Waiting for you" block in `factory status` |
-| OS service or installed autostart | Not planned | `factory runner autostart --print` and a page in `docs/operations.md` |
+| A notification channel | Phase 2 | `notices.jsonl`, the runner log, and a "Waiting for you" block in `apptoria status` |
+| OS service or installed autostart | Not planned | `apptoria runner autostart --print` and a page in `docs/operations.md` |
 | Automatic retry of `transient` blocks | Later | Unchanged: the Operator resumes (decision 0018) |
 | Encrypted or compressed backups | Later | Plain folders; the off-machine folder must be one the Operator trusts |
 | Postgres queue | Phase 2 | The `TaskQueue` port is written for `FOR UPDATE SKIP LOCKED` (4.1) |
@@ -92,7 +92,7 @@ packages/orchestrator/src/
   handlers/decision.ts     NEW      approve and reject under the task lock
   handlers/closing.ts      NEW      handleMerged, handleLearning (pass-through)
   handlers/approving.ts    CHANGED  parking note; cycleBase in the round limit
-  review/summary.ts        NEW      data for `factory review`
+  review/summary.ts        NEW      data for `apptoria review`
   runner/runnable.ts       NEW      RUNNABLE_STATES = handler states minus WAITING_STATES
   runner/loop.ts           NEW      runnerTick, runLoop (ports only, fake-clock testable)
   runner/exits.ts          NEW      what to do with a finished, crashed, or expired lease
@@ -107,7 +107,7 @@ packages/adapters/src/
   sqlite/sqlite-project-registry.ts  CHANGED  list, publications
   process/pid.ts           NEW      isAlive, bootTime (moved out of fs-run-log.ts)
   process/detached.ts      NEW      spawnDetached (daemon), openLogFd
-  process/child-task-runner.ts       NEW  TaskRunner that spawns `factory worker`
+  process/child-task-runner.ts       NEW  TaskRunner that spawns `apptoria worker`
   process/in-process-task-runner.ts  NEW  TaskRunner that calls orchestrator.run (tests, a one-slot container)
   fs/fs-run-log.ts         CHANGED  lock file with pid and creation time; boot-time rule
   fs/file-notifier.ts      NEW      Notifier that appends to notices.jsonl; CompositeNotifier
@@ -122,7 +122,7 @@ packages/adapters/src/
 packages/cli/src/
   runner-command.ts        NEW      start, stop, status, logs, restart, autostart --print
   runner-process.ts        NEW      start the daemon and wait until it registers; BUILD_ID
-  worker-command.ts        NEW      internal: `factory worker T-NNNN --lease <id>`
+  worker-command.ts        NEW      internal: `apptoria worker T-NNNN --lease <id>`
   lease.ts                 NEW      LeaseKeeper, withLease, continueRun
   review-command.ts        NEW
   decision-command.ts      NEW      approve, reject
@@ -248,7 +248,7 @@ export type Lease = {
 export type LeaseOutcome = "settled" | "yielded" | "stopped" | "locked" | "crashed" | "expired";
 export const RUNNER_DEFAULTS = { pollMs: 2000, leaseSeconds: 90, heartbeatSeconds: 20,
   runnerHeartbeatSeconds: 5, runnerDeadSeconds: 20, maxAbandons: 2, killGraceSeconds: 10 };
-/** Exit codes of `factory worker`. */
+/** Exit codes of `apptoria worker`. */
 export const WORKER_EXIT = { settled: 0, crashed: 1, yielded: 10, locked: 11, leaseInvalid: 12 };
 ```
 
@@ -382,12 +382,12 @@ export interface ProjectPublisher {
 ### 5.1 Processes
 
 ```
-factory runner start                 exits after the daemon registers
-  └─ daemon: factory runner start --foreground     detached, hidden, stdio to runner/runner.log
-       ├─ factory worker T-0005 --lease ...         one per running task, log in runner/tasks/T-0005.log
+apptoria runner start                 exits after the daemon registers
+  └─ daemon: apptoria runner start --foreground     detached, hidden, stdio to runner/runner.log
+       ├─ apptoria worker T-0005 --lease ...         one per running task, log in runner/tasks/T-0005.log
        │    └─ engine processes, git, verification commands
-       ├─ factory worker T-0006 --lease ...
-       └─ factory backup --scheduled                at most one housekeeping child at a time
+       ├─ apptoria worker T-0006 --lease ...
+       └─ apptoria backup --scheduled                at most one housekeeping child at a time
 ```
 
 - The daemon is the supervisor: it claims, spawns, watches, and cleans up. It never runs an agent itself.
@@ -406,7 +406,7 @@ One process per task follows architecture section 6, isolates a crash to one tas
 - `request: "kill"`: print one line, release as `stopped`, `killTree(process.pid)`.
 `withLease(app, taskId, fn)` is the foreground form: `claimTask`, run, release `settled` in `finally`.
 
-### 5.4 Worker (`factory worker T-NNNN --lease <id>`, internal, not in the help)
+### 5.4 Worker (`apptoria worker T-NNNN --lease <id>`, internal, not in the help)
 1. `setup(io, interactive = false)` with the composite notifier.
 2. `adopt`; a missing lease exits `leaseInvalid` (12).
 3. `orchestrator.run(tenant, id, { shouldContinue: () => !keeper.stop })`.
@@ -448,16 +448,16 @@ On the same host a live pid with a late heartbeat is not reaped by time alone fo
 | `runner status` | Live or not, pid, start time, slots in use, each running task with its state and time, queue length, deferred tasks with reasons, daily spend against the cap, last backup, and a build line (below) |
 | `runner logs` | Last lines of `runner.log`; `--task T-NNNN` for a task log; `--notices`; `--follow` |
 | `runner restart` | `stop`, then `start` |
-| Factory updated | The daemon records `BUILD_ID` (version plus the mtime of `packages/cli/dist/main.js` at its start). `runner status` and `factory status` print `The runner is running an older build. Restart it: ... runner restart` when it differs. `docs/operations.md`: stop the runner before `git pull` and `pnpm build` |
+| Factory updated | The daemon records `BUILD_ID` (version plus the mtime of `packages/cli/dist/main.js` at its start). `runner status` and `apptoria status` print `The runner is running an older build. Restart it: ... runner restart` when it differs. `docs/operations.md`: stop the runner before `git pull` and `pnpm build` |
 | Terminal closed | Nothing: the daemon has its own hidden console and no handle on the terminal |
 | Log off, shutdown, sleep | Log off and shutdown end the daemon (it is a normal user process); sleep pauses it. After the next `runner start` (or wake) work continues. Nothing starts by itself |
-| Autostart | `factory runner autostart --print` prints, for this install, a two-line `.cmd` file and the Startup folder path where the Operator may place it (and a `systemd --user` unit on Linux). The factory writes nothing outside its folder |
-| Container (phase 2) | `factory runner start --foreground` is the container command; `--slots N` overrides the config. The default image command stays `status` |
+| Autostart | `apptoria runner autostart --print` prints, for this install, a two-line `.cmd` file and the Startup folder path where the Operator may place it (and a `systemd --user` unit on Linux). The factory writes nothing outside its folder |
+| Container (phase 2) | `apptoria runner start --foreground` is the container command; `--slots N` overrides the config. The default image command stays `status` |
 
 ### 5.8 Housekeeping jobs (`runner/housekeeping.ts`)
 | Job | Due | What it does |
 |---|---|---|
-| Daily backup | Newest complete backup older than `backup.intervalHours` | Child process `factory backup --scheduled`; result in the runner log; a failure is a `warn` notice |
+| Daily backup | Newest complete backup older than `backup.intervalHours` | Child process `apptoria backup --scheduled`; result in the runner log; a failure is a `warn` notice |
 | Stale waits | Hourly | For each `awaiting_answers` task: older than `answerReminderDays` and no `answer reminder` notice event yet: a notice plus a `notice` event in `events.jsonl`. Older than `answerBlockDays`: `blockByFactory` ("Questionnaire unanswered for 14 days") |
 | Log rotation | Hourly | `runner.log` over 5 MB; task logs of terminal tasks older than 30 days are deleted |
 
@@ -502,18 +502,18 @@ Human waits stay with the human: `resume` on `awaiting_answers` or `plan_review`
 
 `cancel` on a task with a live lease: `queue.request(kill)`, wait up to 30 seconds for the release, then the existing cancel under the task lock.
 
-### 6.3 `factory status`
+### 6.3 `apptoria status`
 New header lines: `Runner: running (pid 4312, 2 of 3 slots, since 09:14)` or `Runner: not running. Start it with: ...`; `Today: $3.20 of $30.00`; `Last backup: 2026-12-07 03:15 (complete)` or a warning when older than 48 hours. Per task: `[running]`, `[queued for the runner]`, or `[waits until 00:00: daily spend cap]`. A closing block `Waiting for you (N)` lists every task in `awaiting_answers`, `plan_review`, `risk`, or `blocked` with its next command. `status T-NNNN` adds the lease history (last three) and `abandon_count` when above zero.
 
-`factory doctor` adds: git version (2.31 or later for token publishing), the runner state and build, the backup target (exists, writable), and a warning when `APPTORIA_HOME` is on a network path (WAL needs a local disk).
+`apptoria doctor` adds: git version (2.31 or later for token publishing), the runner state and build, the backup target (exists, writable), and a warning when `APPTORIA_HOME` is on a network path (WAL needs a local disk).
 
 ---
 
 ## 7. Operator decisions: review, approve, reject
 
-`factory review T-NNNN` (read-only, no lease, no cost): task and goal from the spec; branch, base, and head; diff summary from `ProjectHost.diff` (files, additions, deletions), the full patch with `--diff`; every review round with finding counts; verdicts; backlog count; spend; `Risk: not classified yet (milestone 4). It needs your approval.`; the commands to inspect the branch by hand and the two decision commands.
+`apptoria review T-NNNN` (read-only, no lease, no cost): task and goal from the spec; branch, base, and head; diff summary from `ProjectHost.diff` (files, additions, deletions), the full patch with `--diff`; every review round with finding counts; verdicts; backlog count; spend; `Risk: not classified yet (milestone 4). It needs your approval.`; the commands to inspect the branch by hand and the two decision commands.
 
-`factory approve T-NNNN` (`orchestrator.approveChange`, under the task lock):
+`apptoria approve T-NNNN` (`orchestrator.approveChange`, under the task lock):
 1. State must be `risk` or `human_review`. The latest verdict must be `approve` and its `headSha` must equal the branch tip (`branch_moved` otherwise); the worktree must be clean.
 2. Write `06-risk/decision.json` (decision, who, when, head).
 3. `host.merge(...)` with the message `Merge T-NNNN: <title>`:
@@ -525,7 +525,7 @@ New header lines: `Runner: running (pid 4312, 2 of 3 slots, since 09:14)` or `Ru
 5. `merged` or `already_merged` (a rerun after a crash: the default branch already contains the head): record `merge` in the decision, move `risk -> human_review -> merged`, remove the worktree, delete the task branch with `git branch -d` (refuses unless merged).
 6. `continueRun`: `merged -> learning -> done` through the pass-through handlers. `handleLearning` writes a `notice` event "Brain writer arrives in milestone 5; nothing recorded".
 
-`factory reject T-NNNN --comments "<text>"` (`orchestrator.rejectChange`): state `risk` or `human_review`; write the decision (`changes_requested`); write `verdict-<N+1>.json` by `operator` with the comments as changes; set `reviewRound = N+1`, `fixRound = N+1`, `attempt = 1`, `cycleBase = N+1`; move `risk -> human_review -> building`; `continueRun`. The builder runs fix unit `R<N+1>`, then review round `N+2` runs all applicable reviewers fresh (the existing code already does this when the previous round has no reviews or bundle), and the approver sees the Operator's verdict among the previous verdicts. To discard the work instead, the command is `cancel`.
+`apptoria reject T-NNNN --comments "<text>"` (`orchestrator.rejectChange`): state `risk` or `human_review`; write the decision (`changes_requested`); write `verdict-<N+1>.json` by `operator` with the comments as changes; set `reviewRound = N+1`, `fixRound = N+1`, `attempt = 1`, `cycleBase = N+1`; move `risk -> human_review -> building`; `continueRun`. The builder runs fix unit `R<N+1>`, then review round `N+2` runs all applicable reviewers fresh (the existing code already does this when the previous round has no reviews or bundle), and the approver sees the Operator's verdict among the previous verdicts. To discard the work instead, the command is `cancel`.
 
 Milestone 4 keeps both commands and both code paths: it adds the classifier before the wait, the automatic path for low risk, and `risk` in the decision record.
 
@@ -533,8 +533,8 @@ Milestone 4 keeps both commands and both code paths: it adds the classifier befo
 
 ## 8. Cost controls
 
-- **Ledger**: `writeStepMetas` calls `ledger.record` after the meta files are written. Meta files stay the truth; a ledger write failure is logged and never fails the step. `factory cost --rebuild` and the first runner start rescan `runs/*/**/meta*.json` (`INSERT OR IGNORE`).
-- **`factory cost`**: default view is today, the last 7 days, the month, and all time, then the top tasks. `--by` groups; `--period`, `--since`, `--until`, `--project` filter. `cost T-NNNN` prints the task's budget, spend by machine, and each step with model, tokens, cost, and result. A milestone 1 meta with no provider shows `(not recorded)`. All of it is internal output for the Operator.
+- **Ledger**: `writeStepMetas` calls `ledger.record` after the meta files are written. Meta files stay the truth; a ledger write failure is logged and never fails the step. `apptoria cost --rebuild` and the first runner start rescan `runs/*/**/meta*.json` (`INSERT OR IGNORE`).
+- **`apptoria cost`**: default view is today, the last 7 days, the month, and all time, then the top tasks. `--by` groups; `--period`, `--since`, `--until`, `--project` filter. `cost T-NNNN` prints the task's budget, spend by machine, and each step with model, tokens, cost, and result. A milestone 1 meta with no provider shows `(not recorded)`. All of it is internal output for the Operator.
 - **Per-task budget**: unchanged gate. New: `resume T-NNNN --add-budget 3` (`orchestrator.addBudget`: `patchTask`, rewrite `task.json` and `cost.json`, a `notice` event naming who raised it and by how much), then the normal unblock.
 - **Daily cap** (`limits.dailyBudgetUsd`): spend since local midnight from the ledger.
   - In `gate()`, before every agent step: at or over the cap, the task is not blocked. `queue.defer(task, next local midnight, "Daily spend cap reached: $X of $Y")`, one notice, and the handler parks. A runner task continues by itself after midnight; a foreground task prints the reason and the Operator resumes it or raises the cap.
@@ -559,13 +559,13 @@ Milestone 4 keeps both commands and both code paths: it adds the classifier befo
 
 **Where**: always `<home>/backups/<id>/`, written as `<id>.partial` and renamed when finished. When `APPTORIA_BACKUP_DIR` (or `--to`) is set, the finished folder is copied to `<target>/<id>/` and checked against `files.jsonl`. The target must exist (the factory does not create drive roots), must not be inside `APPTORIA_HOME`, and may be an external drive or a synced folder. Target missing or the copy failing: the local backup stands, exit 2, a `warn` notice.
 
-**When**: `factory backup` on demand; daily from the runner (5.8). With the runner stopped there is no daily backup; `factory status` shows the age and warns after 48 hours.
+**When**: `apptoria backup` on demand; daily from the runner (5.8). With the runner stopped there is no daily backup; `apptoria status` shows the age and warns after 48 hours.
 
 **Retention**: keep the newest `backup.keep` (7) complete local backups and `backup.keepOffMachine` (30) at the target; never delete the only complete one; delete `.partial` folders older than a day. One backup at a time (`backups/.lock`).
 
 **Restore** (`docs/operations.md`, and tested):
-1. `factory backup restore <id or path> --into <empty folder>`: verifies the hashes, copies `factory.db` and `runs/`, recreates each product as a repository under `<into>/projects/<projectId>` (`git init`, fetch every ref from the bundle, check out the default branch), points `projects.location` in the restored database at those folders (`--keep-locations` leaves the original paths), and ends every live lease and runner row in the restored copy.
-2. Stop the runner, point `APPTORIA_HOME` at the restored folder (or swap the folders), recreate `.env`, run `factory status` and `factory doctor`.
+1. `apptoria backup restore <id or path> --into <empty folder>`: verifies the hashes, copies `factory.db` and `runs/`, recreates each product as a repository under `<into>/projects/<projectId>` (`git init`, fetch every ref from the bundle, check out the default branch), points `projects.location` in the restored database at those folders (`--keep-locations` leaves the original paths), and ends every live lease and runner row in the restored copy.
+2. Stop the runner, point `APPTORIA_HOME` at the restored folder (or swap the folders), recreate `.env`, run `apptoria status` and `apptoria doctor`.
 3. Tasks continue with `runner start` or `resume`: `ensureWorkspace` now recreates a missing worktree from the task branch and rewrites `run.json` (self-heal), so stale worktree paths in a restored `run.json` are harmless.
 The command refuses a folder that is not empty and never restores in place.
 
@@ -573,7 +573,7 @@ The command refuses a folder that is not empty and never restores in place.
 
 ## 10. Publish
 
-`factory publish <project>` is the only code path that pushes, and only the Operator's foreground command calls it. The runner, the workers, and the housekeeping jobs never do.
+`apptoria publish <project>` is the only code path that pushes, and only the Operator's foreground command calls it. The runner, the workers, and the housekeeping jobs never do.
 
 > **Amended on 2026-12-07 (decision 0020):** publish no longer pushes the local history. It delivers the product only: one commit whose tree is the default branch's tree minus the factory-internal paths (`brain/`, from `INTERNAL_DELIVERY_PATHS` in `core/src/delivery.ts`), built in a temporary index (`read-tree`, `rm --cached`, `write-tree`, `commit-tree`), authored by the product repo's own git identity, with a neutral message (`Release <date>` or a checked `--message`), parented on the fetched remote tip (a root commit when the remote has no branch), and recorded in `refs/apptoria/delivery/<branch>`. Nothing is pushed when the stripped tree equals the remote tip's tree. `--branch` and `--tags` are refused; `--tag <name>` tags the delivery. Steps 3 (credentials, secret files, factory data), 6, and 7 below are unchanged; in steps 3 to 5 read "the delivery" for "each ref". See docs/operations.md section 6.
 
@@ -587,7 +587,7 @@ The command refuses a folder that is not empty and never restores in place.
 4. **Show and confirm**: remote URL (masked), each ref with the number of commits ahead of the remote (`git ls-remote` plus `rev-list`), then `Push? [y/N]`. `--yes` is required without a terminal. `--dry-run` stops here after `git push --dry-run`.
 5. **Push**: `git push <remote> refs/heads/<b>:refs/heads/<b>` per ref, hooks disabled.
 6. **Auth**: with `GITHUB_TOKEN` set (environment or `.env`) and an `https://github.com/` remote, the token goes to git only as environment config for that one process: `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=http.https://github.com/.extraheader`, `GIT_CONFIG_VALUE_0=AUTHORIZATION: basic <base64 of x-access-token:TOKEN>`. It is never in the URL, in `argv`, in git config on disk, or in `process.env` of the CLI. Without a token, or for another host or an SSH URL, git uses the Operator's own credentials (Git Credential Manager or the SSH agent).
-7. **Result**: a non-fast-forward or an auth failure is `rejected`, exit 2, with scrubbed git output and what to do (`the remote has commits your local main lacks; merge them by hand, then publish again`). Every attempt is one row in `publications`. `factory projects` lists each product with its location, remote, and last publication.
+7. **Result**: a non-fast-forward or an auth failure is `rejected`, exit 2, with scrubbed git output and what to do (`the remote has commits your local main lacks; merge them by hand, then publish again`). Every attempt is one row in `publications`. `apptoria projects` lists each product with its location, remote, and last publication.
 
 ---
 
@@ -632,7 +632,7 @@ The command refuses a folder that is not empty and never restores in place.
 - **Push is human-only**: a test asserts that `ProjectPublisher` is imported only by `publish-command.ts`. Preflight keeps factory data and secret files out of what is pushed.
 - **Approve is human-only**: `approveChange` is reachable only from `decision-command.ts`; it records who decided, and it refuses a branch that changed after review.
 - **Backups** hold transcripts and product code in clear text and never hold `.env`. The off-machine folder must be one the Operator trusts.
-- **Worker command**: `factory worker` refuses a lease id that is not live for that task, so it cannot be used to run a task outside the queue.
+- **Worker command**: `apptoria worker` refuses a lease id that is not live for that task, so it cannot be used to run a task outside the queue.
 - **Client output**: none in this milestone. Notices, logs, cost reports, and review summaries are Operator-only and name machines and models freely; none is written through the client path.
 
 ---
@@ -698,12 +698,12 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 
 1. Update and check, no key needed:
    ```powershell
-   corepack pnpm factory runner stop      # no runner yet: prints "not running"
+   corepack pnpm apptoria runner stop      # no runner yet: prints "not running"
    git pull
    corepack pnpm install
    corepack pnpm build
-   corepack pnpm factory doctor
-   corepack pnpm factory status
+   corepack pnpm apptoria doctor
+   corepack pnpm apptoria status
    ```
    Expected: `doctor` is ready and prints the git version; `status` shows `Runner: not running` and the existing tasks unchanged (they are `manual`; the runner will not touch them).
 2. Two test products, once (skip any that exist):
@@ -719,49 +719,49 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    $env:APPTORIA_HOME = ".apptoria\runner-dry"
    $env:APPTORIA_AGENT_RUNNER = "fake"
    $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
-   corepack pnpm factory runner start
-   corepack pnpm factory task "add a health endpoint" --repo ..\testing-ground\demo-app
-   corepack pnpm factory task "add a health endpoint" --repo ..\testing-ground\demo-two
-   corepack pnpm factory task "add a version endpoint" --repo ..\testing-ground\demo-app
-   corepack pnpm factory runner status
+   corepack pnpm apptoria runner start
+   corepack pnpm apptoria task "add a health endpoint" --repo ..\testing-ground\demo-app
+   corepack pnpm apptoria task "add a health endpoint" --repo ..\testing-ground\demo-two
+   corepack pnpm apptoria task "add a version endpoint" --repo ..\testing-ground\demo-app
+   corepack pnpm apptoria runner status
    ```
    Expected: three `Created T-000N ... queued for the runner` lines and up to three running tasks.
 4. Close the PowerShell window. Wait a minute. Open a new one in the factory folder, set the same three variables again, then:
    ```powershell
-   corepack pnpm factory status
-   corepack pnpm factory runner logs --notices
+   corepack pnpm apptoria status
+   corepack pnpm apptoria runner logs --notices
    ```
    Expected: the runner is still running; each task is at `awaiting_answers` (the script asks one question) under `Waiting for you`, with its command. Answer one with `answer --template` and `answer --answers` as in milestone 2; it is handed back to the runner and reaches `risk` without a foreground run.
-5. Restart recovery: `corepack pnpm factory runner stop --now` while a task runs (or end the `node` processes in Task Manager), then `corepack pnpm factory runner start`. Expected: the task continues and finishes; `status T-NNNN` shows the lease history.
+5. Restart recovery: `corepack pnpm apptoria runner stop --now` while a task runs (or end the `node` processes in Task Manager), then `corepack pnpm apptoria runner start`. Expected: the task continues and finishes; `status T-NNNN` shows the lease history.
 6. Decisions:
    ```powershell
-   corepack pnpm factory review T-0001
-   corepack pnpm factory approve T-0001
+   corepack pnpm apptoria review T-0001
+   corepack pnpm apptoria approve T-0001
    git -C ..\testing-ground\demo-app log --oneline -3
-   corepack pnpm factory reject T-0002 --comments "Rename the endpoint to /healthz"
+   corepack pnpm apptoria reject T-0002 --comments "Rename the endpoint to /healthz"
    ```
    Expected: `T-0001 is done`, a merge commit `Merge T-0001: ...` on `main` of the test repo; T-0002 goes back to the builder (the fake script may run out of steps there, which blocks it with a clear note; that is fine for the dry run).
 7. Cost and backup:
    ```powershell
-   corepack pnpm factory cost
-   corepack pnpm factory backup
-   corepack pnpm factory backup --list
-   corepack pnpm factory backup restore <id> --into .apptoria\restore-test
+   corepack pnpm apptoria cost
+   corepack pnpm apptoria backup
+   corepack pnpm apptoria backup --list
+   corepack pnpm apptoria backup restore <id> --into .apptoria\restore-test
    ```
    Expected: zero-dollar rows per task; a complete backup under `.apptoria\runner-dry\backups\`; the restored folder has `factory.db`, `runs\`, and both repos.
 8. Publish (optional; needs an empty private repository you create on GitHub, and either your own git sign-in or `GITHUB_TOKEN` in `.env`):
    ```powershell
-   corepack pnpm factory publish demo-app --url https://github.com/<you>/<repo>.git --dry-run
-   corepack pnpm factory publish demo-app
+   corepack pnpm apptoria publish demo-app --url https://github.com/<you>/<repo>.git --dry-run
+   corepack pnpm apptoria publish demo-app
    ```
    Expected: before this step nothing exists on GitHub; after it, only `main` of that one product. Then:
    ```powershell
-   corepack pnpm factory runner stop
+   corepack pnpm apptoria runner stop
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    ```
-9. Real run, bounded: with the variables removed, `corepack pnpm factory runner start`, then queue two small real tasks with `--budget 3` each for two products, close the terminal, and come back. Expected: each is at `risk`, a waiting state, or `blocked` with a note; `corepack pnpm factory cost --by task` matches `status`; the daily cap line shows the spend. Stop the runner when done.
+9. Real run, bounded: with the variables removed, `corepack pnpm apptoria runner start`, then queue two small real tasks with `--budget 3` each for two products, close the terminal, and come back. Expected: each is at `risk`, a waiting state, or `blocked` with a note; `corepack pnpm apptoria cost --by task` matches `status`; the daily cap line shows the spend. Stop the runner when done.
 
-If something fails: send the output of `corepack pnpm factory runner status`, `corepack pnpm factory runner logs --lines 80`, and `corepack pnpm factory status T-NNNN`. None of them contains a key or a token.
+If something fails: send the output of `corepack pnpm apptoria runner status`, `corepack pnpm apptoria runner logs --lines 80`, and `corepack pnpm apptoria status T-NNNN`. None of them contains a key or a token.
 
 ---
 
@@ -822,7 +822,7 @@ Gate: D2 to D6, N1, on both platforms. This is the package that settles the Wind
 `task --queue/--foreground/--priority`; hand-off in `resume`, `answer`, `plan`; `cancel` with a kill request; status header, markers, waiting block; hints; help; `doctor` additions.
 Gate: the in-process CLI tests for these; D2 extended with the `answer` hand-off.
 
-**WP6. Spend ledger, `factory cost`, daily cap** (section 8)
+**WP6. Spend ledger, `apptoria cost`, daily cap** (section 8)
 `CostLedger` and its adapter; `writeStepMetas` hook; backfill; `cost-command.ts`; `limits.dailyBudgetUsd` in `gate`, the step cap, and the loop; `resume --add-budget`.
 Gate: Q6 (ledger), R7, C1, CLI cost tests.
 
@@ -850,6 +850,6 @@ Gate: P1 to P3, CLI publish tests. No test contacts GitHub.
 `docs/operations.md` (runner, logs, updating, backup and restore, publish, autostart with `runner autostart --print`); `docs/task-lifecycle.md` (leases, `dispatch`, the decision files, the pass-through states, the new note); `docs/architecture.md` sections 4.3, 6, and 7; `docs/build-plan.md` milestone 3 and what moved from milestone 4; README; `.env.example`; `examples/runner-smoke/README.md`; draft decisions 0019 to 0021; `factory.config.ts` (`dailyBudgetUsd: 30`).
 Gate: full suite on Linux and Windows CI, image job green including `runner status` exiting 4, then the Operator's smoke (section 14).
 
-Milestone review before closing: confirm section 15's "no redesign" answers against the merged code, that no client artifact changed, and that the Done criterion holds on the Operator's PC: three tasks for two products, terminal closed, tasks finished or waiting on return, nothing on GitHub until `factory publish`.
+Milestone review before closing: confirm section 15's "no redesign" answers against the merged code, that no client artifact changed, and that the Done criterion holds on the Operator's PC: three tasks for two products, terminal closed, tasks finished or waiting on return, nothing on GitHub until `apptoria publish`.
 
 ---

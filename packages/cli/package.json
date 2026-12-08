@@ -19,6 +19,7 @@
     "@apptoria/orchestrator": "workspace:*"
   },
   "bin": {
+    "apptoria": "./dist/main.js",
     "factory": "./dist/main.js"
   }
 }

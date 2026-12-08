@@ -120,7 +120,7 @@ async function builderUnit(
   const unknown: string[] = [];
   for (const change of verdict.changes) {
     if (verdict.decidedBy === "operator" && change.findingId === undefined) {
-      // An Operator change request (`factory reject`): one paragraph of the comments.
+      // An Operator change request (`apptoria reject`): one paragraph of the comments.
       changes.push({ source: "operator", instruction: change.instruction });
       continue;
     }

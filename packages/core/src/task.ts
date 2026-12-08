@@ -92,13 +92,13 @@ export const TaskRecordSchema = z.object({
   task: TaskSchema,
   state: TaskStateSchema,
   updatedAt: z.iso.datetime(),
-  /** Why the task is blocked or what it waits for, shown in `factory status`. */
+  /** Why the task is blocked or what it waits for, shown in `apptoria status`. */
   note: z.string().optional(),
   /** Who continues the task: the Operator's terminal (`manual`) or the background runner. */
   dispatch: TaskDispatchSchema.optional(),
   /** The runner skips the task until this time. */
   notBefore: z.iso.datetime().optional(),
-  /** Why `notBefore` is set, shown in `factory status`. */
+  /** Why `notBefore` is set, shown in `apptoria status`. */
   waitReason: z.string().optional(),
 });
 export type TaskRecord = z.infer<typeof TaskRecordSchema>;

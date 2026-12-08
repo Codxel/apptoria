@@ -9,7 +9,7 @@ import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
 
 /**
- * `factory gate` and `factory hooks` in process (milestone 4 design 8.4, section 9, 13), over a
+ * `apptoria gate` and `apptoria hooks` in process (milestone 4 design 8.4, section 9, 13), over a
  * data folder prepared by one fake run that stops at `human_review` (risk medium, not cleared).
  */
 
@@ -46,13 +46,13 @@ const CONFIG = {
   },
 };
 
-const PREFIX = "corepack pnpm factory";
+const PREFIX = "corepack pnpm apptoria";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-describe("factory gate and factory hooks (in process)", { timeout: 120_000 }, () => {
+describe("apptoria gate and apptoria hooks (in process)", { timeout: 120_000 }, () => {
   let base: string;
   let repo: string;
   let home: string;
@@ -91,7 +91,7 @@ describe("factory gate and factory hooks (in process)", { timeout: 120_000 }, ()
       APPTORIA_CONFIG: configPath,
       APPTORIA_AGENT_RUNNER: "fake",
       APPTORIA_FAKE_SCRIPT: scriptPath,
-      npm_lifecycle_event: "factory",
+      npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",
     };
     const c = io();
@@ -146,7 +146,7 @@ describe("factory gate and factory hooks (in process)", { timeout: 120_000 }, ()
     ...extra,
   ];
 
-  /** `factory gate` as `pre-merge-commit` runs it for a merge of `sha` into the current branch. */
+  /** `apptoria gate` as `pre-merge-commit` runs it for a merge of `sha` into the current branch. */
   async function preMerge(sha: string, extra: string[] = [], cwd = repo) {
     const c = io({ cwd, extraEnv: { [`GITHEAD_${sha}`]: "theirs" } });
     const code = await run(gateArgs("pre-merge-commit", extra), c.io);
@@ -156,7 +156,7 @@ describe("factory gate and factory hooks (in process)", { timeout: 120_000 }, ()
   it("the first task installed the hooks; status, remove, --print, and install", async () => {
     const hooks = join(repo, ".git", "hooks");
     expect(readFileSync(join(hooks, "pre-merge-commit"), "utf8")).toContain(
-      "--tenant 'local' --project 'demo-app' --prefix 'corepack pnpm factory'",
+      "--tenant 'local' --project 'demo-app' --prefix 'corepack pnpm apptoria'",
     );
 
     let c = io();
@@ -255,7 +255,7 @@ describe("factory gate and factory hooks (in process)", { timeout: 120_000 }, ()
 
     c = io({ cwd: repo });
     expect(await run(["gate", "--hook", "pre-merge-commit"], c.io)).toBe(1);
-    expect(c.errText()).toContain("Usage: factory gate");
+    expect(c.errText()).toContain("Usage: apptoria gate");
   });
 
   it("gate allows the head once the Operator approved it, and not another head", async () => {

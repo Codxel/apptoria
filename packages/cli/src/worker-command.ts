@@ -14,14 +14,14 @@ import { runnerPaths } from "./runner-process.js";
 import { parse, requireTaskId, UsageError } from "./task-command.js";
 
 /**
- * `factory worker T-NNNN --lease <id>` (design 5.4, internal, not in the help): the foreground
+ * `apptoria worker T-NNNN --lease <id>` (design 5.4, internal, not in the help): the foreground
  * run plus a lease keeper, started by the runner. Its output is the task log, scrubbed. Exits
  * with `WORKER_EXIT`: 0 settled, 10 yielded, 11 locked, 12 no live lease for this task, 1
  * crashed (the lease is left to the runner, which releases it as crashed).
  */
 export async function workerCommand(argv: string[], ioIn: Io): Promise<number> {
   const { values, positionals } = parse(argv, { lease: { type: "string" } });
-  const id = requireTaskId(positionals, "factory worker T-NNNN --lease <id>");
+  const id = requireTaskId(positionals, "apptoria worker T-NNNN --lease <id>");
   if (typeof values.lease !== "string" || !values.lease) {
     throw new UsageError("Missing --lease <id>");
   }

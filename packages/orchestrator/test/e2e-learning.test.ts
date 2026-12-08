@@ -261,7 +261,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
         }
         expect(record.state).toBe("done");
         expect(record.note).toBe(
-          "Merged; 1 lesson waits for your approval: factory brain show T-0001",
+          "Merged; 1 lesson waits for your approval: apptoria brain show T-0001",
         );
         const before = git(h.repo, "rev-parse", "main");
         expect((await proposalOf(h, id)).entries[0]?.status).toBe("pending_apply");
@@ -320,7 +320,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
         const { id, record } = await startTask(h, "Change the welcome text");
         expect(record.state).toBe("done");
         expect(record.note).toContain(`Merged; learning failed (`);
-        expect(record.note).toContain("Retry: factory brain learn T-0001");
+        expect(record.note).toContain("Retry: apptoria brain learn T-0001");
         expect(writerCalls(h)).toBe(runs);
         const learning = await learningOf(h, id);
         expect(learning.status).toBe("failed");
@@ -453,7 +453,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
       const { id } = await startTask(h, "Change the welcome text");
       await expectWaitingThenApply(h, id, mainAfterTask);
       expect((await h.store.get(h.env.tenantId, id))?.note).toBe(
-        "Merged; 1 lesson and 1 glossary term wait for your approval: factory brain show T-0001",
+        "Merged; 1 lesson and 1 glossary term wait for your approval: apptoria brain show T-0001",
       );
       const failures = await (h.failures as FailureStore).list(h.env.tenantId, {});
       expect(failures.some((f) => f.kind === "merge_refused")).toBe(true);
@@ -614,7 +614,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
       expect(approved.status).toBe("merged");
       const record = await h.orchestrator.run(h.env.tenantId, id);
       expect(record.note).toBe(
-        `Merged; 1 decision waits for your approval: factory brain show ${id}`,
+        `Merged; 1 decision waits for your approval: apptoria brain show ${id}`,
       );
       expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge T-/);
     }

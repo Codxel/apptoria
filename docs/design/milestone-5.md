@@ -8,7 +8,7 @@ Facts verified in the code (load-bearing for the sections below):
 - `MACHINES` already has `brainWriter`, and `factory.config.ts` has `brainWriter: { provider: "anthropic", model: "claude-sonnet-5-5", effort: "medium", maxBudgetUsd: 0.5 }`. `MACHINE_REQUIREMENTS.brainWriter` is `["structuredOutput", "toolHooks", "permissions", "fileEdit"]`. No call builder, wire schema, policy, or fake script key exists for it. `StepSchema` has no step for it.
 - The builder guard denies every write under `brain/` (rule B3, `hooks/src/evaluate.ts`), and no policy gives any agent a write tool outside the builder worktree.
 - Risk rule H5 (`core/src/risk-rules.ts`) makes `brain/decisions/`, `brain/security.md`, and `brain/factory.json` high. It only ever sees task diffs, and a task diff cannot contain `brain/` today.
-- `host.merge` is called only in `handlers/merge.ts` (milestone 4 test O13). Factory-run git runs with hooks off; the `pre-merge-commit` hook asks `factory gate`, which finds the task through `taskIdOfBranch` (`^factory/(T-NNNN)(-|$)`) and answers `unknown to this factory data folder` for any other `factory/` branch.
+- `host.merge` is called only in `handlers/merge.ts` (milestone 4 test O13). Factory-run git runs with hooks off; the `pre-merge-commit` hook asks `apptoria gate`, which finds the task through `taskIdOfBranch` (`^factory/(T-NNNN)(-|$)`) and answers `unknown to this factory data folder` for any other `factory/` branch.
 - `LocalGitProjectHost.ensureWorkspace(project, { taskId, branch })` uses `taskId` only as the worktree folder name and creates the branch from the default branch tip. `merge` refuses with `dirty`, `conflict`, or `branch_moved` and leaves every tree as it was.
 - `FileBrainReader` walks every `.md` file under a layer. Core files are `product.md`, `architecture.md`, `conventions.md`, `security.md`, `glossary.md`; files under `decisions/` are parsed (`Status`, `Tags`, first paragraph of `## Decision`); everything else lands in `others` with its path only, with no status or tags.
 - `renderBrainContext` (`machines/src/brain-context.ts`) inlines the core files, then one line per decision of both layers (any status, up to 240 characters each), then the path of every other entry. Nothing is capped, so every new entry grows every prompt.
@@ -17,9 +17,9 @@ Facts verified in the code (load-bearing for the sections below):
 - `AnswerSchema` records `answered_by` (`operator` or `user`) for every answer.
 - Failures today: `AgentRunResult.deniedToolCalls` (`tool`, `ruleId`, `reason`) become `hook_denied` events in `runStep`; `recordStepFailure` writes `run.json` `lastFailure` (step, machine, cause, fingerprint, count, cost) right before a block. Nothing is kept across tasks.
 - `createTaskImpl` refuses kind `brain` with `the brain writer arrives in milestone 5`. `TaskSourceSchema` already has `github_issue`, `sentry`, `brain`, and `preview_feedback`; only `manual` is ever used. No `IntakeChannel` type exists.
-- There is no `factory new`. `APPTORIA_PROJECTS_DIR` resolves to `<home>/projects` and nothing creates a product there.
+- There is no `apptoria new`. `APPTORIA_PROJECTS_DIR` resolves to `<home>/projects` and nothing creates a product there.
 - The builder guard denies `npx` without `--no-install` and `pnpm dlx`, so no agent can run a project generator such as `create-next-app`.
-- `factory backup` copies `factory.db` and `runs/` and bundles the product repos. Any other folder under the data folder is not backed up.
+- `apptoria backup` copies `factory.db` and `runs/` and bundles the product repos. Any other folder under the data folder is not backed up.
 - `orchestrator` does not depend on `brain-mcp`; the search scoring lives in `brain-mcp/src/search.ts`.
 
 Facts verified by running git 2.43:
@@ -34,15 +34,15 @@ Not verified; each has a test or a smoke step that settles it:
 - `handlers/building.ts`, `reviewing.ts`, `approving.ts`, and `cli/src/status.ts` were read for their structure, not line by line; the call sites named in 5.3 and 8.2 are by function, to be confirmed by the implementer.
 
 Open points for the Operator, with the default this design takes (details in the named sections):
-1. Decisions and conventions proposed by the brain writer wait for `factory brain approve`; lessons and glossary terms of a product are applied on their own. This keeps the rule of `brain/README.md` and risk rule H5. Cost: one command after a task that settled something. Alternative: also apply on their own the decisions whose only evidence is the Operator's own answers (7.2).
+1. Decisions and conventions proposed by the brain writer wait for `apptoria brain approve`; lessons and glossary terms of a product are applied on their own. This keeps the rule of `brain/README.md` and risk rule H5. Cost: one command after a task that settled something. Alternative: also apply on their own the decisions whose only evidence is the Operator's own answers (7.2).
 2. The brain writer writes no file. It returns proposals; code renders them and commits them on a short-lived branch `factory/brain/T-NNNN` made from the default branch tip after the merge, then merges that branch with a merge commit. Nothing is pushed. Alternative considered and not taken: a commit on the task branch before the merge (it would change the reviewed head) (section 7).
 3. Brain changes do not go through the risk classifier. They go through their own check, `brain-gate`, decided by code alone and never weaker than rule H5. Applying on its own also needs every automatic merge switch of milestone 4 to be on, plus `learning.autoApply` (7.3).
-4. A brain writer that fails never blocks a merged task: the task ends `done` with the reason, and `factory brain learn T-NNNN` retries (6.5). Alternative: block like other failed steps.
+4. A brain writer that fails never blocks a merged task: the task ends `done` with the reason, and `apptoria brain learn T-NNNN` retries (6.5). Alternative: block like other failed steps.
 5. The model is not called when a task has nothing to learn from (no answered question, no review round beyond the first, no Operator comment, no pending failure record). The build plan says "after every merge"; this is the same step, skipped by code when it would find nothing (6.1).
-6. Cross-product lessons (factory scope) are never written into the tracked `brain/` of the factory clone. They go to `<home>/learned/brain/` (git-ignored, backed up), always after the Operator's approval, and `factory brain promote` prints how to move one into the tracked brain through a normal PR (7.6).
-7. Which failures become guidance and which become a defect report is decided by a code table (5.2). Defects are shown by `factory failures`; nothing is sent anywhere.
+6. Cross-product lessons (factory scope) are never written into the tracked `brain/` of the factory clone. They go to `<home>/learned/brain/` (git-ignored, backed up), always after the Operator's approval, and `apptoria brain promote` prints how to move one into the tracked brain through a normal PR (7.6).
+7. Which failures become guidance and which become a defect report is decided by a code table (5.2). Defects are shown by `apptoria failures`; nothing is sent anywhere.
 8. Limits (config `learning`): at most 3 lessons, 2 decisions, 3 glossary terms, and 1 convention per task; 60 active lessons per product; 20 entries waiting for approval per product; 40 decision lines and 6 guidance lines per prompt (3.6, 8.1).
-9. `factory new <project> --stack web` creates `.apptoria/projects/<project>` (decision 0015) with the template brain and one commit. It calls no model and scaffolds no application code; the first task builds the app. `--dir <path>` puts the repo elsewhere on the Operator's word (section 9).
+9. `apptoria new <project> --stack web` creates `.apptoria/projects/<project>` (decision 0015) with the template brain and one commit. It calls no model and scaffolds no application code; the first task builds the app. `--dir <path>` puts the repo elsewhere on the Operator's word (section 9).
 10. The `web` profile uses npm and tells the builder to keep data access behind one module with an in-memory implementation for tests, so verification needs no running Postgres in phase 1 (9.2). Decision 0004 stays `proposed`.
 11. Tasks of kind `brain` ("record that ...") stay out; the Operator edits a product's `brain/` by hand, which no hook stops (1, Out).
 12. One draft decision record to accept or edit: `brain/decisions/0023-learning-and-brain-writes.md` (section 17).
@@ -59,9 +59,9 @@ Open points for the Operator, with the default this design takes (details in the
 - **Brain changes in the product repo**: one function applies them, on a short-lived branch, through the `brain-gate` check, with a merge commit. Never pushed. The Operator can list, read, approve, reject, apply, and revert them.
 - **Factory-scope lessons** in the data folder, read as part of the factory layer.
 - **Reading without bloat**: a capped decisions index, a capped guidance block chosen by code for the machine and the task, lessons with status and tags in `brain_search`, and one new rule in the analyze prompt so a settled decision is not asked again.
-- **Stack profiles and templates**: `brain/stacks/web.md`, `brain/templates/web/`, and `factory new <project> --stack <profile>`.
+- **Stack profiles and templates**: `brain/stacks/web.md`, `brain/templates/web/`, and `apptoria new <project> --stack <profile>`.
 - **`IntakeChannel` port** with one intake function and an idempotency table, ready for GitHub issues and Sentry in phase 2.
-- **CLI**: `factory brain list|show|approve|reject|apply|revert|learn|promote`, `factory failures`, `factory new`, and additions to `status`, `doctor`, `config`, and `backup`.
+- **CLI**: `apptoria brain list|show|approve|reject|apply|revert|learn|promote`, `apptoria failures`, `apptoria new`, and additions to `status`, `doctor`, `config`, and `backup`.
 
 ### Out, with stand-ins
 | Deferred | To | Stand-in in M5 |
@@ -71,12 +71,12 @@ Open points for the Operator, with the default this design takes (details in the
 | The client layer of the brain (`brain-<client>` repos) | Phase 2 | Two layers, as today |
 | A semantic index | Phase 2 (`docs/brain.md`) | Word search plus the guidance block |
 | GitHub issue and Sentry adapters, webhooks | Phase 2 | The port, the intake function, and an in-memory channel in tests |
-| Stack profiles other than `web` | When a product needs one | `factory new --list-stacks` shows one profile; adding one is a folder and an entry |
-| Fixing factory defects automatically | Not planned | `factory failures` and a report file the Operator hands to a factory task or a PR |
+| Stack profiles other than `web` | When a product needs one | `apptoria new --list-stacks` shows one profile; adding one is a folder and an entry |
+| Fixing factory defects automatically | Not planned | `apptoria failures` and a report file the Operator hands to a factory task or a PR |
 | Editing a proposal before approving it | Later | Approve, then edit the file by hand; or reject |
 | Syncing a task branch when the default branch moved (from milestone 4) | Later | Unchanged |
 
-Kept rules: US English, no em dashes, the person is "Operator"; source labels, brain paths, and provider, model, and machine names never in client output; nothing pushed outside `factory publish`; everything inside the factory folder except commits and hooks in a product repo (decision 0015); one PR; Linux and Windows CI green; the Docker image builds and runs `status`.
+Kept rules: US English, no em dashes, the person is "Operator"; source labels, brain paths, and provider, model, and machine names never in client output; nothing pushed outside `apptoria publish`; everything inside the factory folder except commits and hooks in a product repo (decision 0015); one PR; Linux and Windows CI green; the Docker image builds and runs `status`.
 
 ---
 
@@ -162,7 +162,7 @@ runs/T-0042/
     decision.json  decisions.jsonl   who applied, rejected, or reverted which entries (BrainDecisionSchema)
 ```
 
-Written outside the run folder: commits in the product repo (section 7), files under `<home>/learned/brain/` and `<home>/locks/`, `<home>/reports/` on demand, and the new repo of `factory new`.
+Written outside the run folder: commits in the product repo (section 7), files under `<home>/learned/brain/` and `<home>/locks/`, `<home>/reports/` on demand, and the new repo of `apptoria new`.
 
 ---
 
@@ -170,7 +170,7 @@ Written outside the run folder: commits in the product repo (section 7), files u
 
 ### 3.1 Migration 5 (`adapters/src/sqlite/schema.ts`)
 
-Additive: three tables, no change to an existing one. The run folder stays the truth for the first two; both can be rebuilt from it (`factory failures --rebuild`, `factory brain list --rebuild`), like the spend ledger.
+Additive: three tables, no change to an existing one. The run folder stays the truth for the first two; both can be rebuilt from it (`apptoria failures --rebuild`, `apptoria brain list --rebuild`), like the spend ledger.
 
 ```sql
 CREATE TABLE failure_records (
@@ -535,11 +535,11 @@ One function, `recordFailure(ctx, input)` (`orchestrator/src/learning/failures.t
 
 A defect is the factory's to fix in code, so it is never turned into a brain entry: guidance that tells agents to work around a factory bug would hide the bug. An environment failure is the Operator's to fix. Only `guidance` records reach the brain writer, and only when they are worth an entry: the signature has `guidanceRepeat` (2) or more records in the product, or the record belongs to a step that failed, or its kind is `changes_requested` or `operator_rejected`. A single refused attempt that the agent recovered from is counted and not learned.
 
-The class is stored when the record is written and computed again when it is read for learning or for `factory failures`, because D8, D9, and G5 depend on what happened since.
+The class is stored when the record is written and computed again when it is read for learning or for `apptoria failures`, because D8, D9, and G5 depend on what happened since.
 
 ### 5.3 Defects for the Operator
-- The first record of a new defect signature sends one `warn` notice: `Factory defect <signature>: <summary>. See factory failures`. Later records of it are counted, not announced.
-- `factory failures` lists them (section 11). `factory failures --report` writes `<home>/reports/defects-YYYY-MM-DD.md`: per signature the rule, the count, the tasks, the step and machine, the denied tools with their rules, and the summary. The Operator gives that file to a factory task or opens an issue by hand. Nothing is sent.
+- The first record of a new defect signature sends one `warn` notice: `Factory defect <signature>: <summary>. See apptoria failures`. Later records of it are counted, not announced.
+- `apptoria failures` lists them (section 11). `apptoria failures --report` writes `<home>/reports/defects-YYYY-MM-DD.md`: per signature the rule, the count, the tasks, the step and machine, the denied tools with their rules, and the summary. The Operator gives that file to a factory task or opens an issue by hand. Nothing is sent.
 - The retry rules of decision 0018 do not change: a non-retryable failure still stops at once, and `resume` still probes once.
 
 ### 5.4 Scrubbing
@@ -644,7 +644,7 @@ A rejected answer is retried once with the errors, by the existing `runMachine` 
 
 `handleMerged` only changes its note to `Recording what was learned`.
 
-`factory brain learn T-NNNN` runs steps 2 to 10 again for a task that is `done`, under the task lock, in the foreground, after deleting a `learning.json` whose status is `failed`, `skipped_budget`, or `skipped_pending_limit`. It makes no transition. When no budget is left it refuses with exit 2 and names `--add-budget <usd>`, which raises the task budget first (`addBudget` accepts a `done` task for this caller only).
+`apptoria brain learn T-NNNN` runs steps 2 to 10 again for a task that is `done`, under the task lock, in the foreground, after deleting a `learning.json` whose status is `failed`, `skipped_budget`, or `skipped_pending_limit`. It makes no transition. When no budget is left it refuses with exit 2 and names `--add-budget <usd>`, which raises the task budget first (`addBudget` accepts a `done` task for this caller only).
 
 ---
 
@@ -661,11 +661,11 @@ A pending entry is a record in the factory's data, not a branch: the branch exis
 | Entry | Applied by | When |
 |---|---|---|
 | Project lesson, project glossary term | The factory, in the runner | Right after the writer, when applying on its own is on |
-| The same, when applying on its own is off or was refused | The Operator: `factory brain apply T-NNNN` | Any time |
-| Decision, convention, anything that supersedes | The Operator: `factory brain approve T-NNNN [E...]` | Any time |
-| Factory-layer lesson | The Operator: `factory brain approve` (7.6) | Any time |
+| The same, when applying on its own is off or was refused | The Operator: `apptoria brain apply T-NNNN` | Any time |
+| Decision, convention, anything that supersedes | The Operator: `apptoria brain approve T-NNNN [E...]` | Any time |
+| Factory-layer lesson | The Operator: `apptoria brain approve` (7.6) | Any time |
 
-Why decisions wait (open point 1): a decision binds every later task of the product, and the writer may generalize an answer further than the Operator meant ("a JSON file is fine for this prototype" becoming "never use a database"). The rendered file shows the verbatim question and answer next to the model's wording, so the approval is a ten-second read. Until it is approved the next task does not see it; `factory task` says so when the product has entries waiting (section 11).
+Why decisions wait (open point 1): a decision binds every later task of the product, and the writer may generalize an answer further than the Operator meant ("a JSON file is fine for this prototype" becoming "never use a database"). The rendered file shows the verbatim question and answer next to the model's wording, so the approval is a ten-second read. Until it is approved the next task does not see it; `apptoria task` says so when the product has entries waiting (section 11).
 
 ### 7.3 The `brain-gate` check and the switches
 Applying on its own needs all of: `learning.autoApply` in the config, the product's `learning.autoApply !== false`, and automatic merge on at the four levels of milestone 4 (config `risk.autoMerge`, `APPTORIA_AUTO_MERGE`, the product's `risk.autoMerge`, and the task's `--no-auto-merge`). An Operator who turned automatic merges off gets no commit of any kind without a command.
@@ -709,15 +709,15 @@ Both commit messages are fixed texts that pass `assertClientSafe`: a product's h
 ### 7.5 Reject and revert
 - `rejectBrainEntries(ctx, { entryIds, decidedBy, comments })`: sets the entries `rejected`, records a decision. No git. A rejected entry is never proposed again for the same evidence because its failure records are already marked learned; the comments are kept for the record.
 - `revertBrainChange(ctx, { entryIds, decidedBy })`: for entries that are `applied`. Under the same lock and through steps 3 to 10 with actor `operator`: it reads each applied file at the merge commit and at the tip (`host.readFileAt`); when they differ (someone edited it since) the entry is refused with the two git commands to do it by hand. Otherwise it commits the reverse: an added lesson gets `Status: retired`, an added decision gets `Status: withdrawn (T-NNNN reverted)`, a status line that was rewritten is restored, an appended line is removed. Files are never deleted, in keeping with "decisions are never deleted". The entries become `reverted`. `parseDecision` already carries any status text, and the index of 8.1 lists only `accepted` and `proposed`.
-- The Operator can always edit or revert by hand with git; the factory's record then shows `applied` for a file that changed, which `factory brain show` reports (it compares the file with the applied text).
+- The Operator can always edit or revert by hand with git; the factory's record then shows `applied` for a file that changed, which `apptoria brain show` reports (it compares the file with the applied text).
 
 ### 7.6 Factory-scope lessons
 A lesson with scope `factory` would reach every product, so it always waits for approval, and it is not a git change:
-- On `factory brain approve`, `LearnedBrainStore.put("brain/lessons/<name>.md", text)` writes it to `<home>/learned/brain/lessons/`. The decision is recorded with no `headSha`.
+- On `apptoria brain approve`, `LearnedBrainStore.put("brain/lessons/<name>.md", text)` writes it to `<home>/learned/brain/lessons/`. The decision is recorded with no `headSha`.
 - The reader serves that folder as part of the factory layer (4.3), so `brain_search`, `brain_read`, and the guidance block see it at once, for every product of this data folder.
 - `revert` moves the file to `<home>/learned/removed/`.
-- `factory backup` includes `learned/`; `backup restore` puts it back.
-- `factory brain promote <path>` prints the lesson and the two commands to copy it into the tracked `brain/lessons/` of the factory clone on a branch, for a normal PR. It writes nothing: the tracked brain changes only through the Operator's own commits, as `brain/README.md` says.
+- `apptoria backup` includes `learned/`; `backup restore` puts it back.
+- `apptoria brain promote <path>` prints the lesson and the two commands to copy it into the tracked `brain/lessons/` of the factory clone on a branch, for a normal PR. It writes nothing: the tracked brain changes only through the Operator's own commits, as `brain/README.md` says.
 - An agent that reads the brain as files (no tool server) does not see this folder; every machine with brain access has the tool server since milestone 2, and the guidance block is rendered by code.
 
 ### 7.7 The merge hook
@@ -774,11 +774,11 @@ The plan step and the builder need no change: `validatePlan` already checks cite
 
 ---
 
-## 9. Stack profiles, templates, and `factory new`
+## 9. Stack profiles, templates, and `apptoria new`
 
 ### 9.1 Where they live
 - `brain/stacks/<id>.md`: the stack profile, a normal factory brain entry that agents find with `brain_search` and the Supervisor cites when it chooses a stack. `brain/stacks/web.md` describes the default of decision 0004.
-- `brain/templates/<id>/stack.json` and `brain/templates/<id>/files/`: what `factory new` copies. The reader skips `templates/`, and the folder ships with the factory brain (the Dockerfile already copies `brain/`).
+- `brain/templates/<id>/stack.json` and `brain/templates/<id>/files/`: what `apptoria new` copies. The reader skips `templates/`, and the folder ships with the factory brain (the Dockerfile already copies `brain/`).
 
 ```ts
 export const StackProfileSchema = z.strictObject({
@@ -810,13 +810,13 @@ export const StackProfileSchema = z.strictObject({
 | `brain/ui.md` | Tailwind, spacing and color tokens, accessibility basics |
 | `brain/glossary.md` | `## Terms` (empty) |
 | `brain/factory.json` | `{ "ui": { "enabled": true, "start": "npm run dev", "url": "http://localhost:3000", "pages": [{ "name": "home", "path": "/" }] }, "risk": { "critical": [] } }`. No `verify` block: the commands are discovered from `package.json` once the first task creates it |
-| `brain/decisions/0001-stack.md` | `Status: accepted`, `Author: Operator (factory new)`, `Scope: project`: this product uses the web profile |
+| `brain/decisions/0001-stack.md` | `Status: accepted`, `Author: Operator (apptoria new)`, `Scope: project`: this product uses the web profile |
 
 The three always-loaded files of the template stay under 1,500 tokens together.
 
-### 9.3 `factory new <project> --stack <profile>` (`cli/src/new-command.ts`)
-`factory new <project> [--stack web] [--name "<display name>"] [--lang es|en] [--dir <path>] [--list-stacks]`
-1. Validate the project id (the rule of `factory task`) and that it is not registered. Load and parse `stack.json`; an unknown profile lists the known ones, exit 1.
+### 9.3 `apptoria new <project> --stack <profile>` (`cli/src/new-command.ts`)
+`apptoria new <project> [--stack web] [--name "<display name>"] [--lang es|en] [--dir <path>] [--list-stacks]`
+1. Validate the project id (the rule of `apptoria task`) and that it is not registered. Load and parse `stack.json`; an unknown profile lists the known ones, exit 1.
 2. Target: `<projectsDir>/<project>` (`.apptoria/projects/<project>` by default). With `--dir`, that path; when it is outside the factory folder the command prints one line saying so before it writes. The target must not exist or must be an empty folder, and must not be inside another git repository (the check `--repo` already makes).
 3. `git init -b main`, copy `files/` with `renderTemplate`, `git add -A`, commit `Start {{projectName}}` with the factory identity and hooks off.
 4. `projects.upsert`, then `host.ensureMergeGate` (the merge hooks of milestone 4).
@@ -864,7 +864,7 @@ export interface IntakeLedger {
 ```
 
 - `intakeItem(d, item)` (`learning/intake.ts`): parses the item, returns the existing task when the ledger knows it, checks that the project is registered (an unknown project is refused, never created), calls `createTaskImpl` with `source`, the external id, and `requestedBy`, links it, and hands the task to the runner (`queue.enqueue`). An item whose source is `sentry` gets kind `bugfix` unless it says otherwise.
-- `createTaskImpl` gains `source?: TaskSource` (default `manual`) and `external?: { id: string; url?: string }`, stored in `intake/input.json`. `factory task` keeps calling it directly.
+- `createTaskImpl` gains `source?: TaskSource` (default `manual`) and `external?: { id: string; url?: string }`, stored in `intake/input.json`. `apptoria task` keeps calling it directly.
 - `pollIntake(d, channels, cursors)` polls each channel with a limit of 20 and calls `intakeItem`; cursors live in `factory_meta` (key `intake_cursor:<source>`). The runner's housekeeping calls it once per minute when `OrchestratorDeps.intakeChannels` is not empty. `compose()` passes an empty list in phase 1, so nothing runs.
 - Acknowledgements: `acknowledge` is called from the notifier path with a message built from a fixed table per `kind`, in the task language, checked with `assertClientSafe` (an issue may be visible to a Client). Phase 1 has no caller with a channel; the test channel records them.
 - Tests use `MemoryIntakeChannel` (in `orchestrator/test`), which proves the port without a provider.
@@ -875,24 +875,24 @@ export interface IntakeLedger {
 
 | Command | Behavior |
 |---|---|
-| `factory brain list [<project>] [--all] [--json] [--rebuild]` | Entries waiting for the Operator (`pending_approval`, `pending_apply`), by product and task: id, kind, layer, title. `--all` adds applied, rejected, duplicate, and reverted ones. `--rebuild` rescans the run folders into the index. Exit 0 |
-| `factory brain show T-NNNN [E...] [--json]` | The step outcome, then each entry: status, level and why, the evidence, and the file exactly as it would be written (or as it was applied, with its path and commit, and a line when the file changed since). Exit 0 |
-| `factory brain approve T-NNNN [E...] [--comments "<text>"]` | Applies the named entries (default: every waiting one) with the Operator as actor. Prints each path and `Nothing was pushed`. Exit 0; 2 when refused (dirty tree, conflict, busy, a path that is not allowed), with the reason and nothing changed |
-| `factory brain apply T-NNNN` | The same for `pending_apply` entries only (those that could have been applied on their own) |
-| `factory brain reject T-NNNN [E...] --comments "<text>"` | Marks them rejected. No git |
-| `factory brain revert T-NNNN [E...]` | Reverses applied entries (7.5). Exit 2 when a file changed since, with the git commands |
-| `factory brain learn T-NNNN [--add-budget <usd>]` | Runs the learning step again for a `done` task whose step failed or was skipped (6.5). Foreground |
-| `factory brain promote <path>` | Prints a factory-scope lesson and how to move it into the tracked brain (7.6). Writes nothing |
-| `factory failures [--class defect\|guidance\|environment\|all] [--project <id>] [--since <date>] [--json] [--report] [--rebuild]` | Default: defects, grouped by signature, with rule, count, tasks, step, machine, denied tools, and summary; then one line of counts per class. `--report` writes the Markdown file of 5.3 and prints its path |
-| `factory new <project> --stack <profile>` | Section 9.3 |
-| `factory task ...` | After creating a task, one line when the product has entries waiting: `2 brain entries of <project> wait for your approval; this task will not see them: <prefix> brain list <project>` |
-| `factory status` | A block `Brain entries waiting for you` under `Waiting for you`: one line per task with the counts by kind and `<prefix> brain show T-NNNN`. The header line gains `defects: N new` when a defect signature appeared in the last 7 days |
-| `factory status T-NNNN` | Adds the learning outcome, the entries with their status, and the task's failure records by class |
-| `factory review T-NNNN` | Unchanged; for a `done` task it adds the line `Learning: <note>` |
-| `factory doctor` | Adds: learning on or off and why; applying on its own on or off and why; the stack profiles found; `brain/templates` readable; the learned folder and its entry count |
-| `factory config` | Shows the `learning` block and the writer's provider and model |
-| `factory backup` | Includes `learned/`; `--verify` and `restore` cover it |
-| `factory cost` | Unchanged; the step appears under machine `brainWriter` |
+| `apptoria brain list [<project>] [--all] [--json] [--rebuild]` | Entries waiting for the Operator (`pending_approval`, `pending_apply`), by product and task: id, kind, layer, title. `--all` adds applied, rejected, duplicate, and reverted ones. `--rebuild` rescans the run folders into the index. Exit 0 |
+| `apptoria brain show T-NNNN [E...] [--json]` | The step outcome, then each entry: status, level and why, the evidence, and the file exactly as it would be written (or as it was applied, with its path and commit, and a line when the file changed since). Exit 0 |
+| `apptoria brain approve T-NNNN [E...] [--comments "<text>"]` | Applies the named entries (default: every waiting one) with the Operator as actor. Prints each path and `Nothing was pushed`. Exit 0; 2 when refused (dirty tree, conflict, busy, a path that is not allowed), with the reason and nothing changed |
+| `apptoria brain apply T-NNNN` | The same for `pending_apply` entries only (those that could have been applied on their own) |
+| `apptoria brain reject T-NNNN [E...] --comments "<text>"` | Marks them rejected. No git |
+| `apptoria brain revert T-NNNN [E...]` | Reverses applied entries (7.5). Exit 2 when a file changed since, with the git commands |
+| `apptoria brain learn T-NNNN [--add-budget <usd>]` | Runs the learning step again for a `done` task whose step failed or was skipped (6.5). Foreground |
+| `apptoria brain promote <path>` | Prints a factory-scope lesson and how to move it into the tracked brain (7.6). Writes nothing |
+| `apptoria failures [--class defect\|guidance\|environment\|all] [--project <id>] [--since <date>] [--json] [--report] [--rebuild]` | Default: defects, grouped by signature, with rule, count, tasks, step, machine, denied tools, and summary; then one line of counts per class. `--report` writes the Markdown file of 5.3 and prints its path |
+| `apptoria new <project> --stack <profile>` | Section 9.3 |
+| `apptoria task ...` | After creating a task, one line when the product has entries waiting: `2 brain entries of <project> wait for your approval; this task will not see them: <prefix> brain list <project>` |
+| `apptoria status` | A block `Brain entries waiting for you` under `Waiting for you`: one line per task with the counts by kind and `<prefix> brain show T-NNNN`. The header line gains `defects: N new` when a defect signature appeared in the last 7 days |
+| `apptoria status T-NNNN` | Adds the learning outcome, the entries with their status, and the task's failure records by class |
+| `apptoria review T-NNNN` | Unchanged; for a `done` task it adds the line `Learning: <note>` |
+| `apptoria doctor` | Adds: learning on or off and why; applying on its own on or off and why; the stack profiles found; `brain/templates` readable; the learned folder and its entry count |
+| `apptoria config` | Shows the `learning` block and the writer's provider and model |
+| `apptoria backup` | Includes `learned/`; `--verify` and `restore` cover it |
+| `apptoria cost` | Unchanged; the step appears under machine `brainWriter` |
 | Hints (`hints.ts`) | For a `done` task with waiting entries: `show`, then `approve` or `reject` |
 
 Help text (`run.ts`) gains `brain`, `failures`, and `new`. `.env.example` gains `APPTORIA_LEARNING`. `brain approve`, `apply`, `reject`, `revert`, and `learn` take the task lock; while a worker holds it they answer "already being run by another process", as `approve` does today.
@@ -905,7 +905,7 @@ The `Orchestrator` API gains `applyBrain`, `rejectBrain`, `revertBrain`, `learn`
 - The writer is one step with its own cap ($0.50) and `maxTurns: 12`; the task budget and the daily cap apply through `gate` and `runMachine` unchanged. At the daily cap the task waits at `learning` until midnight; its code is already merged.
 - No model call when there is no signal (6.1), when the product has too many entries waiting, or when the task has no budget left. A copy change with no question costs nothing more than today.
 - A writer that fails spends at most what decision 0018 allows for its cause, and is not run again unless the Operator runs `brain learn`, which is a probe (one engine run) because `lastFailure` names the step.
-- Every other new path is code: classification of failures, the proposal, the gate, applying, the guidance block, `factory new`, `factory failures`.
+- Every other new path is code: classification of failures, the proposal, the gate, applying, the guidance block, `apptoria new`, `apptoria failures`.
 - The input is bounded: the patch at 30,000 characters, 20 failure records, 8 related entries.
 - The prompts of every other machine stop growing with the brain (8.1), which is the larger saving over a product's life.
 
@@ -916,8 +916,8 @@ The `Orchestrator` API gains `applyBrain`, `rejectBrain`, `revertBrain`, `learn`
 | Situation | What happens |
 |---|---|
 | Two tasks of one product reach `learning` together | Each writer run is independent. Applying is serialized by the product's brain lock; the second builds its files from the tip that already has the first's, so numbers and appended lines never collide |
-| The lock is held for more than 60 seconds | `refused: busy`; the entries stay `pending_apply`; `factory brain apply` later |
-| The Operator's main tree has modified tracked files | `dirty` refusal; nothing changed; the note names the files; `factory brain apply` after cleaning |
+| The lock is held for more than 60 seconds | `refused: busy`; the entries stay `pending_apply`; `apptoria brain apply` later |
+| The Operator's main tree has modified tracked files | `dirty` refusal; nothing changed; the note names the files; `apptoria brain apply` after cleaning |
 | A hand edit of `brain/glossary.md` conflicts with an append | `conflict` refusal, merge aborted, same recovery |
 | The worker dies during the writer step | The lease is reaped; the handler reruns; no `proposal.json`, so the step runs again (one paid repeat at most); the read worktree is recreated or reused |
 | The worker dies after `proposal.json` and before applying | Rerun goes to step 8; no second model call |
@@ -938,11 +938,11 @@ The `Orchestrator` API gains `applyBrain`, `rejectBrain`, `revertBrain`, `learn`
 - **No agent writes the brain.** The writer has the two read-only brain tools and nothing else; `brainWriterPolicy` denies every built-in tool. Rule B3 and the `.git` rule stay for every agent. Code is the only writer, and it only writes paths `assessBrainFiles` allows.
 - **`brain/security.md` and `brain/factory.json` cannot be changed by this path at all**, for either actor. They change only by the Operator's own commit. So the writer cannot relax a security rule, widen the builder's command allowlist, change verification commands, or change the critical paths of the risk rules.
 - **Decisions need a human.** The level is set by code from the kind, never by the model. `BrainDecisionSchema` refuses an `auto_applied` record by anyone but the factory, and `brainGateAllows` refuses the factory without a successful check.
-- **Prompt injection through the task.** Everything the writer reads (the request, answers, review findings, the diff, failure text) may carry text aimed at it, and what it writes is later read by every agent. Limits on the damage: entries that apply on their own are lessons and glossary terms only, bounded in size and number, shown to agents as guidance and never as rules that override `security.md` (the factory security rules still cannot be relaxed, and reviewers still check against them); a decision needs evidence from a person and the Operator's approval, with the verbatim quote beside the model's wording; the prompt marks the input as data. Residual risk: a misleading lesson that makes later work worse until the Operator reverts it. It is visible (`factory brain list --all`, the notice at the end of the task) and one command to undo.
+- **Prompt injection through the task.** Everything the writer reads (the request, answers, review findings, the diff, failure text) may carry text aimed at it, and what it writes is later read by every agent. Limits on the damage: entries that apply on their own are lessons and glossary terms only, bounded in size and number, shown to agents as guidance and never as rules that override `security.md` (the factory security rules still cannot be relaxed, and reviewers still check against them); a decision needs evidence from a person and the Operator's approval, with the verbatim quote beside the model's wording; the prompt marks the input as data. Residual risk: a misleading lesson that makes later work worse until the Operator reverts it. It is visible (`apptoria brain list --all`, the notice at the end of the task) and one command to undo.
 - **Secrets and local paths.** Summaries and entries are scrubbed and validated (5.4, 6.4): secret values, absolute paths, and model or provider names are refused before anything is committed to a product repo.
 - **Client output.** No client artifact is added or changed. Lessons, decisions, the failure classes, and the names `brain gate` and `brain writer` stay in `internal` files and the Operator's terminal; the leak filter already blocks brain paths, the word, decision ids, and lesson paths, and gains `brain gate`. The two commit messages and the texts of the brain gate check are fixed and tested with `assertClientSafe`. Intake acknowledgements pass the filter before they are sent.
-- **Nothing is pushed.** No code in this milestone imports `ProjectPublisher`; the milestone 3 import-boundary test still covers it. `factory publish` later pushes the default branch as before, which includes `brain/` as it always has.
-- **Inside the factory folder** (decision 0015). New writes outside the data folder: brain commits in the product repo (where the factory already merges), and the repo of `factory new`, which defaults to `.apptoria/projects/` and goes elsewhere only with `--dir`. The tracked `brain/` of the factory clone is never written.
+- **Nothing is pushed.** No code in this milestone imports `ProjectPublisher`; the milestone 3 import-boundary test still covers it. `apptoria publish` later pushes the default branch as before, which includes `brain/` as it always has.
+- **Inside the factory folder** (decision 0015). New writes outside the data folder: brain commits in the product repo (where the factory already merges), and the repo of `apptoria new`, which defaults to `.apptoria/projects/` and goes elsewhere only with `--dir`. The tracked `brain/` of the factory clone is never written.
 - **Who can change a default branch**: `mergeAndClose` for task branches and `applyBrainChange` or `revertBrainChange` for brain changes, all in one file, each behind its gate; a test keeps it that way.
 - **Intake**: an item never creates a project, its text is data for the normalizer, its URL is internal, and it gets no more rights than a task typed by the Operator: the plan approval rules and the risk gate apply unchanged.
 
@@ -1013,7 +1013,7 @@ Helpers: the orchestrator test harness gets a default `brainWriter` handler that
 **cli, in process**: `brain list` (waiting and `--all`, `--json`, `--rebuild`); `brain show` for waiting, applied, and changed-since entries; `brain approve`, `apply`, `reject`, `revert` exit codes and output, including a refused apply; `brain learn` for a failed step and its refusal without budget; `brain promote` writes nothing; `failures` default, `--class`, `--json`, `--report`; `new` creates the repo with one commit, the rendered template, the registration, and the hooks, refuses an existing project, a non-empty target, and an unknown profile, and `--list-stacks`; the `task` hint for waiting entries; the `status` block and the per-task detail; `doctor` and `config` lines; `createTaskImpl` still refuses kind `brain` with the new message.
 
 **cli, child processes** (need `dist`; required when `CI` is set; temp `APPTORIA_HOME`, fake engine)
-- X3 the Done criterion through the real CLI: `factory new`, add a `package.json` with a test script by hand, task 1 with `examples/learning-smoke/task-1.json` (`answer --template`, `answer --answers`), `brain show`, `brain approve`, task 2 with `task-2.json`; assert the file in the product repo, no question for task 2, and `Resolved with the brain` in the internal plan. Runs on `windows-latest` too.
+- X3 the Done criterion through the real CLI: `apptoria new`, add a `package.json` with a test script by hand, task 1 with `examples/learning-smoke/task-1.json` (`answer --template`, `answer --answers`), `brain show`, `brain approve`, task 2 with `task-2.json`; assert the file in the product repo, no question for task 2, and `Resolved with the brain` in the internal plan. Runs on `windows-latest` too.
 - X4 daemon: `runner start`, queue a task whose writer proposes a lesson, poll until `done`, assert the merge commit and the notice, `runner stop`. Milestone 3 and 4 daemon tests keep their end states.
 
 **engine, real binary against the mock API** (`cli/test/engine-mock-api.test.ts`, skipped without the binary, as today)
@@ -1029,19 +1029,19 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 
 1. Update and check, no key needed:
    ```powershell
-   corepack pnpm factory runner stop
+   corepack pnpm apptoria runner stop
    git pull
    corepack pnpm install
    corepack pnpm build
-   corepack pnpm factory doctor
-   corepack pnpm factory status
+   corepack pnpm apptoria doctor
+   corepack pnpm apptoria status
    ```
    Expected: `doctor` is ready and prints `Learning: on`, `Brain changes applied automatically: lessons and glossary terms`, and `Stack profiles: web`. Your tasks are as you left them.
 2. A new test product from the template (no cost, no network):
    ```powershell
    $env:APPTORIA_HOME = ".apptoria\learn-dry"
    $env:APPTORIA_AGENT_RUNNER = "fake"
-   corepack pnpm factory new learn-app --stack web --dir ..\testing-ground\learn-app
+   corepack pnpm apptoria new learn-app --stack web --dir ..\testing-ground\learn-app
    git -C ..\testing-ground\learn-app log --oneline
    Get-ChildItem ..\testing-ground\learn-app\brain
    ```
@@ -1058,16 +1058,16 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 3. Task 1 settles a decision:
    ```powershell
    $env:APPTORIA_FAKE_SCRIPT = "examples/learning-smoke/task-1.json"
-   corepack pnpm factory task "add notes to the app" --repo ..\testing-ground\learn-app --foreground --no-input
-   corepack pnpm factory answer T-0001 --template answers.json
-   corepack pnpm factory answer T-0001 --answers answers.json --foreground
-   corepack pnpm factory status
+   corepack pnpm apptoria task "add notes to the app" --repo ..\testing-ground\learn-app --foreground --no-input
+   corepack pnpm apptoria answer T-0001 --template answers.json
+   corepack pnpm apptoria answer T-0001 --answers answers.json --foreground
+   corepack pnpm apptoria status
    ```
-   Expected: the task asks one question (where notes are stored), then runs to the end: `T-0001 is done: Merged; 1 decision waits for your approval: corepack pnpm factory brain show T-0001`. `status` lists it under `Brain entries waiting for you`. The scripted change is one component and its test, so it is low risk and merges on its own.
+   Expected: the task asks one question (where notes are stored), then runs to the end: `T-0001 is done: Merged; 1 decision waits for your approval: corepack pnpm apptoria brain show T-0001`. `status` lists it under `Brain entries waiting for you`. The scripted change is one component and its test, so it is low risk and merges on its own.
 4. Read and approve the entry:
    ```powershell
-   corepack pnpm factory brain show T-0001
-   corepack pnpm factory brain approve T-0001
+   corepack pnpm apptoria brain show T-0001
+   corepack pnpm apptoria brain approve T-0001
    git -C ..\testing-ground\learn-app log --oneline -3
    Get-Content ..\testing-ground\learn-app\brain\decisions\0002-notes-are-stored-in-one-json-file.md
    ```
@@ -1075,27 +1075,27 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 5. Task 2 does not ask again:
    ```powershell
    $env:APPTORIA_FAKE_SCRIPT = "examples/learning-smoke/task-2.json"
-   corepack pnpm factory task "let me delete a note" --repo ..\testing-ground\learn-app --foreground --no-input
-   corepack pnpm factory plan T-0002 --show
+   corepack pnpm apptoria task "let me delete a note" --repo ..\testing-ground\learn-app --foreground --no-input
+   corepack pnpm apptoria plan T-0002 --show
    ```
    Expected: no question; the plan's sources table has a line `Resolved with the brain` with `brain/decisions/0002-notes-are-stored-in-one-json-file.md`. This is the Done criterion.
-6. A lesson from a failure, and undoing it (optional): `examples\learning-smoke\README.md` has a third script whose builder is refused a command twice; the task ends with `recorded 1 lesson`, `git log` shows the merge, `corepack pnpm factory brain list learn-app --all` shows it applied, and `corepack pnpm factory brain revert T-0003` retires it.
+6. A lesson from a failure, and undoing it (optional): `examples\learning-smoke\README.md` has a third script whose builder is refused a command twice; the task ends with `recorded 1 lesson`, `git log` shows the merge, `corepack pnpm apptoria brain list learn-app --all` shows it applied, and `corepack pnpm apptoria brain revert T-0003` retires it.
 7. Failures and clean up:
    ```powershell
-   corepack pnpm factory failures --class all
+   corepack pnpm apptoria failures --class all
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    Remove-Item answers.json
-   corepack pnpm factory hooks install --all
+   corepack pnpm apptoria hooks install --all
    ```
    Expected: the counts per class, with no defect. The last command points the hooks of your products at your real data folder again.
 8. Real run, small and bounded (optional, needs the API key; expect $2 to $4 for both tasks):
    ```powershell
-   corepack pnpm factory new notes-real --stack web --dir ..\testing-ground\notes-real
-   corepack pnpm factory task "a page that lists notes; ask me where notes are stored" --repo ..\testing-ground\notes-real --kind new_project --budget 3 --foreground
-   corepack pnpm factory brain show T-NNNN
-   corepack pnpm factory brain approve T-NNNN
-   corepack pnpm factory task "add a button to delete a note" --repo ..\testing-ground\notes-real --budget 2 --foreground
-   corepack pnpm factory cost --by machine --period today
+   corepack pnpm apptoria new notes-real --stack web --dir ..\testing-ground\notes-real
+   corepack pnpm apptoria task "a page that lists notes; ask me where notes are stored" --repo ..\testing-ground\notes-real --kind new_project --budget 3 --foreground
+   corepack pnpm apptoria brain show T-NNNN
+   corepack pnpm apptoria brain approve T-NNNN
+   corepack pnpm apptoria task "add a button to delete a note" --repo ..\testing-ground\notes-real --budget 2 --foreground
+   corepack pnpm apptoria cost --by machine --period today
    ```
    Expected: the first task asks about storage and ends with a decision waiting; after the approval the second task does not ask about storage and its internal plan cites the decision; `cost` shows `brainWriter` under $0.50 per run. Report the writer's cost and whether the decision text matched what you meant.
 
@@ -1113,14 +1113,14 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 > - Every failure is recorded when it happens and classified by code: guidance (an agent or its work was corrected), defect (the factory's own wiring), environment (the Operator's account, limits, or repo), or none. Defects are reported to the Operator and fixed in code; they never become brain entries.
 > - After a merge, the `learning` step calls the brain writer machine only when the task has something to learn from. The writer proposes decisions, lessons, glossary terms, and conventions with evidence from the task. It writes no file, and a failure of this step never blocks a merged task.
 > - Code validates, deduplicates, and renders the proposals. A brain change is a commit that touches only `brain/` in the product, made by code on a short-lived branch from the default branch after the merge, checked by the `brain-gate`, merged with a merge commit, and never pushed.
-> - Lessons and glossary terms of a product are applied without the Operator when automatic merge and `learning.autoApply` are on. Decisions, conventions, anything that supersedes an entry, and every cross-product lesson wait for `factory brain approve`. `brain/security.md` and `brain/factory.json` are never changed by the factory.
+> - Lessons and glossary terms of a product are applied without the Operator when automatic merge and `learning.autoApply` are on. Decisions, conventions, anything that supersedes an entry, and every cross-product lesson wait for `apptoria brain approve`. `brain/security.md` and `brain/factory.json` are never changed by the factory.
 > - Cross-product lessons live in the factory data folder and are read as part of the factory layer. The tracked factory brain changes only through the Operator's own commits.
-> - Entries are never deleted. A wrong one is superseded, retired, or withdrawn by a new commit; `factory brain revert` does it.
+> - Entries are never deleted. A wrong one is superseded, retired, or withdrawn by a new commit; `apptoria brain revert` does it.
 > - Prompts carry a bounded part of the brain: the core files, a capped index of current decisions, and a few lines of guidance chosen by code for the machine and the task. Everything else is found with `brain_search`.
-> - A new product starts from a stack profile: `factory new <project> --stack <profile>` copies the profile's template brain into a new local repository. The default profile is `web` (decision 0004).
+> - A new product starts from a stack profile: `apptoria new <project> --stack <profile>` copies the profile's template brain into a new local repository. The default profile is `web` (decision 0004).
 > - Requests from outside the terminal enter through the `IntakeChannel` port, are created once per external id, and get no more rights than a task typed by the Operator.
 >
-> Consequences. Amends `docs/brain.md`: the brain writer is the only source of brain proposals, and code is the only writer of brain files. A decision settled in one task is respected by the next after one approval. The Operator gets two new things to look at, `factory brain list` and `factory failures`. A misleading lesson can reach later tasks until it is reverted; limits on kind, size, and number bound the damage. In phase 2 a brain change is a small pull request with the required `brain-gate` check, the product brain lock becomes the merge queue, and intake adapters for GitHub issues and Sentry implement the port.
+> Consequences. Amends `docs/brain.md`: the brain writer is the only source of brain proposals, and code is the only writer of brain files. A decision settled in one task is respected by the next after one approval. The Operator gets two new things to look at, `apptoria brain list` and `apptoria failures`. A misleading lesson can reach later tasks until it is reverted; limits on kind, size, and number bound the damage. In phase 2 a brain change is a small pull request with the required `brain-gate` check, the product brain lock becomes the merge queue, and intake adapters for GitHub issues and Sentry implement the port.
 
 ---
 
@@ -1128,10 +1128,10 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 
 - The states and their names. `merged` and `learning` keep their places; `learning` gets a real handler. No new state, no new edge, no change to `WAITING_STATES` or the runnable rule.
 - The risk rules, the classifier, the `risk-gate` check, `mergeAndClose`, the merge hooks' behavior for task branches, and the rule that a task branch reaches the default branch only through them.
-- `ProjectHost.merge`, the no-hooks rule for factory-run git, and the rule that nothing is pushed outside `factory publish`.
+- `ProjectHost.merge`, the no-hooks rule for factory-run git, and the rule that nothing is pushed outside `apptoria publish`.
 - The builder, the reviewers, the approver, and their policies. Their prompts change only through the brain block. The normalizer and the risk classifier are untouched.
 - The retry rule of decision 0018, the probe after a failure, the budget rules, the daily cap, the spend ledger.
-- `factory task`, `resume`, `answer`, `plan`, `review`, `approve`, `reject`, `hooks`, `gate`: same commands, flags, and exit codes.
+- `apptoria task`, `resume`, `answer`, `plan`, `review`, `approve`, `reject`, `hooks`, `gate`: same commands, flags, and exit codes.
 - Client artifacts and their renderers. The leak filter gains one term.
 - The tools of the brain server and the hook rules for them.
 - Existing tables. Migration 5 only adds.
@@ -1149,7 +1149,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 | The Operator is asked to approve too often | At most 2 decisions per task; nothing proposed without evidence from a person; open point 1 has the alternative |
 | The brain grows and prompts with it | Section 8.5; the capped block replaces today's unbounded one |
 | Guidance hides a factory bug | Defects are classified before the writer sees anything and are never sent to it; D9 turns ineffective guidance into a defect |
-| The classification table is wrong for a case | Each record keeps its rule id; `factory failures --class all` shows every class; the table is one pure function with one test per rule |
+| The classification table is wrong for a case | Each record keeps its rule id; `apptoria failures --class all` shows every class; the table is one pure function with one test per rule |
 | Applying collides with the Operator's work in the repo | `dirty` and `conflict` refusals change nothing; entries wait; `brain apply` |
 | The second task still asks | The decision ranks first in the index, the prompt sentence, the warning notice as a measure; the real run of smoke step 8 reports it |
 | Word search misses across Spanish and English | Entries are written in English and the Supervisor searches in English; the check of 8.4 only warns |
@@ -1201,7 +1201,7 @@ Gate: A3, A4, K9, O1, O2. This package completes the Done criterion in tests.
 The learned store path in `applyBrainChange`, `revertBrainChange`, `brain promote`.
 Gate: O12, O16.
 
-**WP8. Stack profile, template, `factory new`** (section 9)
+**WP8. Stack profile, template, `apptoria new`** (section 9)
 `brain/stacks/web.md`, `brain/templates/web/`, `core/stack.ts`, `new-command.ts`.
 Gate: K10 (template parts), the in-process tests of `new`; the template's always-loaded files measured under 1,500 tokens (a character bound in the test).
 
@@ -1214,7 +1214,7 @@ Gate: O19, K10 (intake parts).
 Gate: the in-process CLI tests, X3, X4.
 
 **WP11. Docs, examples, decision**
-`docs/brain.md` (who writes, the levels, lessons format, the capped block, the learned folder), `docs/task-lifecycle.md` (the `learning` step, the run folder, failure records), `docs/architecture.md` (the writer's row and requirements, the ports table with `IntakeChannel`), `docs/chain-of-command.md` (the writer proposes, code writes, the Operator approves decisions), `docs/intake-questionnaire.md` (answers become decisions after approval; the not-asked-again rule), `docs/operations.md` (`factory brain`, `factory failures`, `factory new`, the switches), `docs/build-plan.md` milestone 5 as delivered and what moved out, `brain/README.md` (the rule now names lessons and the learned folder), README, `.env.example`, `examples/learning-smoke/`, draft decision 0023.
+`docs/brain.md` (who writes, the levels, lessons format, the capped block, the learned folder), `docs/task-lifecycle.md` (the `learning` step, the run folder, failure records), `docs/architecture.md` (the writer's row and requirements, the ports table with `IntakeChannel`), `docs/chain-of-command.md` (the writer proposes, code writes, the Operator approves decisions), `docs/intake-questionnaire.md` (answers become decisions after approval; the not-asked-again rule), `docs/operations.md` (`apptoria brain`, `apptoria failures`, `apptoria new`, the switches), `docs/build-plan.md` milestone 5 as delivered and what moved out, `brain/README.md` (the rule now names lessons and the learned folder), README, `.env.example`, `examples/learning-smoke/`, draft decision 0023.
 Gate: full suite on Linux and Windows CI, image job green, `scripts/check-text.mjs` green, then the Operator's smoke (section 16).
 
 Milestone review before closing: confirm section 19's "no redesign" answers against the merged code, that no client artifact changed, that O21 holds, and that the Done criterion holds on the Operator's PC: a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.

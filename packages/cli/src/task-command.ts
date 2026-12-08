@@ -142,7 +142,7 @@ export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
 }
 
 /**
- * `factory task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]
+ * `apptoria task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]
  * [--queue | --foreground] [--priority low|normal|urgent] [--no-auto-merge]`
  */
 export async function taskCommand(argv: string[], io: Io): Promise<number> {
@@ -169,7 +169,7 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     priority = values.priority as TaskPriority;
   }
   const text = positionals.join(" ").trim();
-  if (!text) throw new UsageError('Missing the task text: factory task "<text>" --repo <path>');
+  if (!text) throw new UsageError('Missing the task text: apptoria task "<text>" --repo <path>');
   if (typeof values.repo !== "string" || !values.repo.trim()) {
     throw new UsageError("Missing --repo <path to the product's git repository>");
   }
@@ -313,7 +313,7 @@ export async function readUserFile(path: string): Promise<string> {
 }
 
 /**
- * `factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]
+ * `apptoria resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]
  * [--no-input] [--foreground] [--add-budget <usd>]`; a blocked task without instructions is
  * retried, unless the same non-retryable failure blocked it twice. `--add-budget` raises the
  * task budget first (design section 8).
@@ -336,7 +336,7 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   }
   const id = requireTaskId(
     positionals,
-    'factory resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]',
+    'apptoria resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]',
   );
   const given = await instructionsFrom(values);
   const interactive = isInteractive(io, values["no-input"] as boolean | undefined);
@@ -413,7 +413,7 @@ async function stopHolder(
 }
 
 /**
- * `factory cancel T-NNNN`. A task with a live lease is asked to stop at once (a kill request)
+ * `apptoria cancel T-NNNN`. A task with a live lease is asked to stop at once (a kill request)
  * first; exit 1 when the worker did not stop within 30 seconds.
  */
 export async function cancelCommand(
@@ -422,7 +422,7 @@ export async function cancelCommand(
   options: { waitMs?: number } = {},
 ): Promise<number> {
   const { positionals } = parse(argv, {});
-  const id = requireTaskId(positionals, "factory cancel T-NNNN");
+  const id = requireTaskId(positionals, "apptoria cancel T-NNNN");
   const { env, app } = await setup(io, false);
   try {
     const record = await app.store.get(env.tenantId, id);

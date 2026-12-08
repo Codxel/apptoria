@@ -11,7 +11,7 @@ Facts verified in the code (load-bearing for the sections below):
 - `handleApproving` moves `approving -> risk` and returns `park`. `approveNow` and `rejectNow` (`handlers/decision.ts`) accept `risk` and `human_review` (`DECISION_STATES`), write `06-risk/decision.json` with `risk: null`, and `approveNow` merges through `ProjectHost.merge`, removes the worktree, and moves to `merged`.
 - `ProjectHost.merge` refuses with `dirty`, `branch_moved`, or `conflict` and leaves every tree as it was; it returns `already_merged` when the default branch already contains the head. `ProjectHost.diff(ws, fromSha)` returns the patch and per-file `status`, `additions`, `deletions`, `binary`. `ProjectHost.readFileAt` reads a file at any commit.
 - Every git command the factory runs in a product repo uses `-c core.hooksPath=<home>/tmp/no-hooks`, so no product hook runs under factory-run git.
-- `factory resume T-NNNN` runs the driver for a task in any state that is not terminal, so it can drive a task that sits at `risk`.
+- `apptoria resume T-NNNN` runs the driver for a task in any state that is not terminal, so it can drive a task that sits at `risk`.
 - `orchestrator.unblock` sends a task whose `blockedFrom` is not a build or review state to `analyzing`. A task blocked from `risk` would be analyzed again.
 - `orchestrator/src/approval-rules.ts` has `SENSITIVE_PATH_PATTERNS` (data model, auth, payments) used for plan approval. `Spec.sensitiveAreas` exists.
 - `brain/factory.json` in a product is read at the base commit by `verify/discover.ts`, and the builder cannot write under `brain/`.
@@ -34,13 +34,13 @@ Not verified; each has a test or a smoke step that settles it:
 - The cost of one classification of a 100,000 character patch stays under the $0.25 cap (smoke step 8 reports the real number).
 
 Open points for the Operator, with the default this design takes (details in the named sections):
-1. Low risk merges automatically into the product's local default branch from the runner, with no Operator command. `risk.autoMerge: false`, `APPTORIA_AUTO_MERGE=off`, `brain/factory.json` `risk.autoMerge: false`, or `factory task --no-auto-merge` turn it off for the factory, the session, a product, or a task (section 7).
-2. When the default branch moved since the task started, a low-risk change is not merged automatically; it waits for `factory approve` (7.2). Alternative: merge automatically when the files changed on the default branch and the task's files do not overlap.
+1. Low risk merges automatically into the product's local default branch from the runner, with no Operator command. `risk.autoMerge: false`, `APPTORIA_AUTO_MERGE=off`, `brain/factory.json` `risk.autoMerge: false`, or `apptoria task --no-auto-merge` turn it off for the factory, the session, a product, or a task (section 7).
+2. When the default branch moved since the task started, a low-risk change is not merged automatically; it waits for `apptoria approve` (7.2). Alternative: merge automatically when the files changed on the default branch and the task's files do not overlap.
 3. When the rules already say `high`, the model is not called (6.3). It could not change the result and it saves the step's cost. Alternative: always call it for its reasons.
 4. When the classifier cannot run (failure, refusal, task budget exhausted), the result is `high` and the task waits for the Operator at `human_review`; it is not blocked and nothing is retried (6.4). Alternative: block like other failed steps.
-5. The factory installs two hooks, `pre-merge-commit` and `post-merge`, into the hooks folder of every product repo it works on (`<product>/.git/hooks`), automatically on the first task for the product and with `factory hooks install` (section 8). They are not tracked and never pushed. For a product passed with `--repo` this is a write outside the factory folder, like the worktree metadata and the merge already are. `risk.installHook: false` turns it off.
+5. The factory installs two hooks, `pre-merge-commit` and `post-merge`, into the hooks folder of every product repo it works on (`<product>/.git/hooks`), automatically on the first task for the product and with `apptoria hooks install` (section 8). They are not tracked and never pushed. For a product passed with `--repo` this is a write outside the factory folder, like the worktree metadata and the merge already are. `risk.installHook: false` turns it off.
 6. The hook refuses a true merge of a task branch that has no passing gate and warns after a fast-forward merge of one; it does not change the product's git config to forbid fast-forwards (8.5). Alternative: also set `branch.<default>.mergeOptions=--no-ff` in the product repo.
-7. Tasks already parked at `risk` when the Operator updates stay with the Operator: migration 4 sets them to `dispatch = manual`, so the runner never classifies or merges them by surprise. `factory approve` and `reject` work on them as before; `factory resume` sends one through the classifier (3.1).
+7. Tasks already parked at `risk` when the Operator updates stay with the Operator: migration 4 sets them to `dispatch = manual`, so the runner never classifies or merges them by surprise. `apptoria approve` and `reject` work on them as before; `apptoria resume` sends one through the classifier (3.1).
 8. One draft decision record to accept or edit: `brain/decisions/0022-risk-gate-and-automatic-merge.md` (section 15).
 9. No new dependency of any kind.
 
@@ -54,9 +54,9 @@ Open points for the Operator, with the default this design takes (details in the
 - **Risk = max(rules, model)** (decision 0005), written to `06-risk/risk.json`, and the **`risk-gate` check** written to `06-risk/risk-gate.json`.
 - **`risk` handler**: classification runs in the worker, in the background, right after approval.
 - **Automatic merge**: a new `automerge` handler merges a low-risk change into the product's local default branch with a merge commit, records the decision with actor `factory`, and never pushes. A refused merge moves the task to `human_review` with the reason; the branch and the worktree are kept.
-- **Human path**: medium or high moves to `human_review` and waits for `factory review`, `approve`, or `reject`, which keep their milestone 3 behavior and now show and record the risk.
-- **Merge hooks** in every product repo: `pre-merge-commit` (refuses) and `post-merge` (warns), both calling `factory gate`, which answers from the factory's own records.
-- **CLI**: `factory hooks status|install|remove`, the internal `factory gate`, `factory task --no-auto-merge`, risk in `review`, `status`, `approve`, and `doctor`.
+- **Human path**: medium or high moves to `human_review` and waits for `apptoria review`, `approve`, or `reject`, which keep their milestone 3 behavior and now show and record the risk.
+- **Merge hooks** in every product repo: `pre-merge-commit` (refuses) and `post-merge` (warns), both calling `apptoria gate`, which answers from the factory's own records.
+- **CLI**: `apptoria hooks status|install|remove`, the internal `apptoria gate`, `apptoria task --no-auto-merge`, risk in `review`, `status`, `approve`, and `doctor`.
 - **Tests**: rule fixtures over sample diffs, key-free classifier tests with the fake engine, one real-binary engine test of the call builder, hook tests on Linux and Windows.
 - Hardening found while designing: a task blocked from `risk` or `automerge` resumes at `risk`, not at `analyzing`; one code path for every merge.
 
@@ -105,7 +105,7 @@ packages/orchestrator/src/
   handlers/approving.ts    CHANGED  approvedNote; returns "continue" after moving to risk
   handlers/paths.ts        CHANGED  risk paths
   risk/assess.ts           NEW      collects the rule inputs from the host, the run log, and brain/factory.json
-  risk/gate-query.ts       NEW      evaluateMergeGate: what `factory gate` answers (read-only)
+  risk/gate-query.ts       NEW      evaluateMergeGate: what `apptoria gate` answers (read-only)
   approval-rules.ts        CHANGED  imports the patterns from core
   driver.ts                CHANGED  HANDLERS gains risk and automerge
   transitions.ts           CHANGED  edges automerge -> human_review, blocked -> risk
@@ -119,7 +119,7 @@ packages/adapters/src/
   sqlite/schema.ts         CHANGED  migration 4
   fake/fake-agent-runner.ts CHANGED SCRIPT_KEYS gains "riskClassifier"
 packages/cli/src/
-  gate-command.ts          NEW      internal: `factory gate --hook <name> --tenant <t> --project <p>`
+  gate-command.ts          NEW      internal: `apptoria gate --hook <name> --tenant <t> --project <p>`
   hooks-command.ts         NEW      status, install, remove
   review-command.ts decision-command.ts status.ts hints.ts doctor.ts run.ts task-command.ts compose.ts   CHANGED
 docs/design/milestone-4.md NEW      this file
@@ -154,7 +154,7 @@ runs/T-0042/06-risk/
 UPDATE tasks SET dispatch = 'manual' WHERE state = 'risk';
 ```
 
-One data statement, no new column or table. Reason: from this milestone `risk` has a handler, so the runner would claim every task parked there by milestone 3 and could merge a low-risk one on its own, although its note says it waits for the Operator. After the migration those tasks are `manual`: `factory approve` and `factory reject` work on them as before, and `factory resume T-NNNN` sends one through the classifier and the new path. The newer-schema guard of milestone 3 makes an older build refuse the migrated database.
+One data statement, no new column or table. Reason: from this milestone `risk` has a handler, so the runner would claim every task parked there by milestone 3 and could merge a low-risk one on its own, although its note says it waits for the Operator. After the migration those tasks are `manual`: `apptoria approve` and `apptoria reject` work on them as before, and `apptoria resume T-NNNN` sends one through the classifier and the new path. The newer-schema guard of milestone 3 makes an older build refuse the migrated database.
 
 Risk data stays in the run folder. A phase 2 dashboard that needs the level per task adds a column then; that is additive.
 
@@ -453,10 +453,10 @@ export function riskClassifierCall(input: {
 `handleApproving` changes in two lines: the note becomes `Approved in round N. Classifying risk. Branch <branch>`, and it returns `continue`, so the same worker classifies right away.
 
 ### 6.3 Cost
-One classifier run per approved head, capped by the smallest of the machine cap ($0.25), the task remainder, and the day remainder. Skipped when the rules say `high`. A reject and a new approval classify the new head again; an unchanged head is never classified twice (step 3). The step appears in `factory cost` under machine `riskClassifier` through the existing ledger hook.
+One classifier run per approved head, capped by the smallest of the machine cap ($0.25), the task remainder, and the day remainder. Skipped when the rules say `high`. A reject and a new approval classify the new head again; an unchanged head is never classified twice (step 3). The step appears in `apptoria cost` under machine `riskClassifier` through the existing ledger hook.
 
 ### 6.4 When the classifier cannot answer
-Decision 0018 holds: a failure a retry cannot fix runs once, and nothing loops. The difference from other steps is where the task goes: not to `blocked` but to `human_review` with risk `high` and the blocker `classifier_unavailable`. Reasons: the fail-closed result is already defined (`maxRisk` with nothing is `high`); the human who would have to resume a blocked task is the same one who can now review and approve; and a classifier defect must never stop every merge. The failure is visible: the note says `Risk high: the classifier did not answer (<cause>)`, `factory review` prints the step failure with its cause, denied tools, and hint, and `factory status T-NNNN` shows `lastFailure`.
+Decision 0018 holds: a failure a retry cannot fix runs once, and nothing loops. The difference from other steps is where the task goes: not to `blocked` but to `human_review` with risk `high` and the blocker `classifier_unavailable`. Reasons: the fail-closed result is already defined (`maxRisk` with nothing is `high`); the human who would have to resume a blocked task is the same one who can now review and approve; and a classifier defect must never stop every merge. The failure is visible: the note says `Risk high: the classifier did not answer (<cause>)`, `apptoria review` prints the step failure with its cause, denied tools, and hint, and `apptoria status T-NNNN` shows `lastFailure`.
 
 ---
 
@@ -484,7 +484,7 @@ export async function mergeAndClose(ctx: Ctx, input: {
 1. Read `risk.json` and `risk-gate.json`. Recompute `mergeReadiness` and `decideGate` (the default branch may have moved, or automatic merge may have been turned off, since the check was written). Not `success` any more: `recordGate` with the new check, `moveTask(automerge -> human_review, note)`, park.
 2. Build the decision: `{ decision: "auto_merged", decidedBy: "factory", role: "factory", headSha, risk: { final: "low", rules, model, modelStatus, gate: "success" } }`.
 3. `mergeAndClose({ actor: "factory", from: "automerge", decision })`.
-4. Refused: `event` notice, `moveTask(automerge -> human_review, "Automatic merge refused (<reason>): <detail>. Nothing was lost: branch <branch> is intact")`, `notifier.notify` at level `warn`, park. No retry: the Operator fixes the cause and runs `factory approve` (dirty tree, moved branch) or `factory reject --comments` (conflict), exactly as after a refused `approve` in milestone 3.
+4. Refused: `event` notice, `moveTask(automerge -> human_review, "Automatic merge refused (<reason>): <detail>. Nothing was lost: branch <branch> is intact")`, `notifier.notify` at level `warn`, park. No retry: the Operator fixes the cause and runs `apptoria approve` (dirty tree, moved branch) or `apptoria reject --comments` (conflict), exactly as after a refused `approve` in milestone 3.
 5. Merged: note `Merged automatically into <default> as <sha12> (risk low). Nothing was pushed`, `notifier.notify` at level `info`, return `continue`. `handleMerged` and `handleLearning` finish the task as before.
 
 Why "up to date" is required (open point 2): the reviews and the green verification belong to the task's head. When the default branch is an ancestor of that head, the merge commit's tree is exactly the verified tree. When it moved, the merged result was never built or tested, so "after green checks" would not be true. It is the local form of GitHub's "require branches to be up to date". A crash between step 2 and the merge reruns the handler; a crash after the merge finds `already_merged` and finishes.
@@ -492,13 +492,13 @@ Why "up to date" is required (open point 2): the reviews and the green verificat
 Where it runs: in whatever process drives the task. With a runner that is the worker, in the background, holding the task's lease; with `--foreground` it is the terminal. No new process, no push, no network.
 
 ### 7.3 The human path
-`human_review` is a waiting state: no lease, no slot, listed under `Waiting for you`. `factory review`, `approve`, and `reject` work as in milestone 3 with these changes:
+`human_review` is a waiting state: no lease, no slot, listed under `Waiting for you`. `apptoria review`, `approve`, and `reject` work as in milestone 3 with these changes:
 - `approveNow` builds the decision with `risk` filled from `risk.json` and calls `mergeAndClose({ actor: "operator", from: "human_review" })`. The verdict, branch tip, and clean worktree checks stay. A refusal leaves the task at `human_review`, exit 2.
 - `rejectNow` records `risk` from `risk.json` when one exists for the head. The next approval is classified again because the head changes.
-- An Operator approval always wins over the level: `high` merges on `factory approve`. The Operator is level 1 (`docs/chain-of-command.md`).
+- An Operator approval always wins over the level: `high` merges on `apptoria approve`. The Operator is level 1 (`docs/chain-of-command.md`).
 
 ### 7.4 A decision at `risk` before classification
-`risk` is still in `DECISION_STATES`. It matters for tasks parked by milestone 3 (now `manual`) and for a task that waits at `risk` for the daily cap. `factory approve` there runs the rules only (free), writes `risk.json` with `model: { status: "not_run" }` and a check with `action_required`, then merges through `mergeAndClose`. The record is never `null` again. While a worker is classifying, the task lock makes `approve` answer "already being run by another process", as today.
+`risk` is still in `DECISION_STATES`. It matters for tasks parked by milestone 3 (now `manual`) and for a task that waits at `risk` for the daily cap. `apptoria approve` there runs the rules only (free), writes `risk.json` with `model: { status: "not_run" }` and a check with `action_required`, then merges through `mergeAndClose`. The record is never `null` again. While a worker is classifying, the task lock makes `approve` answer "already being run by another process", as today.
 
 ### 7.5 Transitions, unblock, runnable states
 - New edges: `automerge -> human_review`, `blocked -> risk`.
@@ -518,13 +518,13 @@ Factory-run git keeps running with hooks off (milestone 3 section 12, unchanged)
 
 ### 8.2 What is installed and where
 - Files: `pre-merge-commit` and `post-merge` in the product's hooks folder, `<git common dir>/hooks` (`git rev-parse --path-format=absolute --git-common-dir`). Mode `0755`, LF line endings, no BOM. They are untracked by nature, are not part of any bundle or push, and apply to every worktree of the product.
-- When: `ensureWorkspace` in `context.ts` calls `host.ensureMergeGate?.(project)` the first time a task gets a worktree (not on later calls), inside a `try`; any status but `installed`, `updated`, or `current` becomes one `notice` event and never fails the task. Also on demand with `factory hooks install`.
+- When: `ensureWorkspace` in `context.ts` calls `host.ensureMergeGate?.(project)` the first time a task gets a worktree (not on later calls), inside a `try`; any status but `installed`, `updated`, or `current` becomes one `notice` event and never fails the task. Also on demand with `apptoria hooks install`.
 - Not installed, and reported, when:
   - `foreign_hooks_path`: `git config --get core.hooksPath` (read without the factory's override) returns a value. The product uses its own hook manager; the factory does not write into a tracked or managed folder.
   - `foreign_hook`: a file of that name exists without the factory's marker line. It is never overwritten.
   - `unsupported`: git older than 2.29, or a path that contains a single quote or a line break.
   - `disabled`: `risk.installHook: false`.
-  For the first two, `factory hooks install --print` prints the one command line to paste into the product's own hook.
+  For the first two, `apptoria hooks install --print` prints the one command line to paste into the product's own hook.
 - A file with the marker is replaced when its content differs (`updated`): the factory folder moved, node moved, or another data folder took over. The data folder that installed last owns the hook.
 
 ### 8.3 The script (`renderGateHook(name, options)`)
@@ -535,7 +535,7 @@ Factory-run git keeps running with hooks off (milestone 3 section 12, unchanged)
 entry='<cliEntry>'
 if [ ! -f "$entry" ]; then
   echo "ApptorIA risk gate: the factory was not found at $entry. This merge was not checked." >&2
-  echo "Reinstall with 'factory hooks install' or delete this hook." >&2
+  echo "Reinstall with 'apptoria hooks install' or delete this hook." >&2
   exit 0
 fi
 APPTORIA_HOME='<home>' '<nodePath>' --disable-warning=ExperimentalWarning "$entry" gate \
@@ -550,9 +550,9 @@ exit 1
 
 Paths are written with forward slashes inside single quotes. `APPTORIA_DB_PATH='<dbPath>'` is added when it was set at install time. `post-merge` is the same script with `--hook post-merge` and `--squash "$1"`, and it always ends with `exit 0`. A missing factory fails open with a warning (there is nothing left to protect, and a product must not be unusable because the factory folder was deleted); a factory that is present but cannot answer fails closed.
 
-### 8.4 `factory gate` (`cli/src/gate-command.ts`, internal, not in the help)
+### 8.4 `apptoria gate` (`cli/src/gate-command.ts`, internal, not in the help)
 
-`factory gate --hook pre-merge-commit|post-merge --tenant <t> --project <p> [--prefix <text>] [--squash 0|1]`. It opens the store and the run log read-only. It loads no engine, no `.env`, and no factory config, takes no lease and no task lock, and writes nothing except one notice line (`post-merge` only). Git commands run in the current folder with hooks off.
+`apptoria gate --hook pre-merge-commit|post-merge --tenant <t> --project <p> [--prefix <text>] [--squash 0|1]`. It opens the store and the run log read-only. It loads no engine, no `.env`, and no factory config, takes no lease and no task lock, and writes nothing except one notice line (`post-merge` only). Git commands run in the current folder with hooks off.
 
 `pre-merge-commit`:
 1. Current branch (`git symbolic-ref --short -q HEAD`) is not the product's default branch: exit 0. Only the default branch is gated.
@@ -588,7 +588,7 @@ Paths are written with forward slashes inside single quotes. `APPTORIA_DB_PATH='
 | Any merge the factory makes | Hooks off; the gate is checked in process (7.1) |
 | Any merge an agent tries | Already impossible: the guard denies `git merge` and `--no-verify` |
 
-The hook is a guard against a slip by the one person who can merge, not a security boundary: that person can always override, and should be able to. The boundary against agents is the guard plus the single merge path. When the Operator merges an uncleared task by hand anyway, the factory notices on its side: `mergeReadiness.alreadyMerged` is true, the task still goes through classification and waits at `human_review` when it is not low, and `factory approve` then records the decision with `already_merged`.
+The hook is a guard against a slip by the one person who can merge, not a security boundary: that person can always override, and should be able to. The boundary against agents is the guard plus the single merge path. When the Operator merges an uncleared task by hand anyway, the factory notices on its side: `mergeReadiness.alreadyMerged` is true, the task still goes through classification and waits at `human_review` when it is not low, and `apptoria approve` then records the decision with `already_merged`.
 
 Alternatives considered and not taken: forcing merge commits with `branch.<default>.mergeOptions=--no-ff` (changes how `git pull` behaves in the Operator's repo; open point 6); a `reference-transaction` hook, which would see every ref update (it runs on every commit and fetch, and aborting a fast-forward after git already updated the working tree was not verified); a `pre-commit` hook to catch `git commit` after a refused merge (collides with the hook most products already use).
 
@@ -598,18 +598,18 @@ Alternatives considered and not taken: forcing merge commits with `branch.<defau
 
 | Command | Change |
 |---|---|
-| `factory review T-NNNN [--diff] [--json]` | A `Risk:` block replaces the milestone 3 line: the final level; `Rules: <level>` with each hit as `H1 Database migration: <files>`; `Model: <level>` with its reasons, or why it did not run; `Gate: success` or `action_required: <blockers in words>`; for a failed classifier, the step failure. `ReviewSummary.risk` becomes `"not_classified" | Risk`, plus `gate?: RiskGateCheck`. The decision line shows `auto_merged by factory` for an automatic merge |
-| `factory approve T-NNNN` | Prints `Risk: <level>` before merging. Accepts `human_review` and `risk` (7.4). Exit codes unchanged |
-| `factory reject T-NNNN --comments` | Unchanged apart from the recorded risk |
-| `factory task ... --no-auto-merge` | Sets `run.json autoMerge: false` at creation |
-| `factory status` | `Waiting for you` lists `human_review` with `[risk high]`, `[risk medium]`, or `[risk low: <blocker>]`; `risk` stays in the block only for `manual` tasks. Tasks at `risk` or `automerge` handed to the runner show the usual `[running]` or `[queued for the runner]` marker |
-| `factory status T-NNNN` | Adds the risk line, the gate conclusion, and who merged |
-| `factory hooks status [<project>]` | One line per product: status, hooks folder, and what to do for a foreign hook. Exit 0 |
-| `factory hooks install [<project> \| --all] [--print]` | Installs or updates; `--print` writes nothing and prints the script and the one-line call for a product's own hook manager. Exit 2 when a product could not be protected |
-| `factory hooks remove [<project> \| --all]` | Deletes only files with the marker |
-| `factory gate ...` | Internal (8.4). Exit 0 allowed, 2 refused, 1 usage |
-| `factory doctor` | Adds: git 2.29 or later for the hooks; automatic merge on or off and why; hook status per product |
-| `factory config` | Shows the `risk` block and the classifier's provider and model |
+| `apptoria review T-NNNN [--diff] [--json]` | A `Risk:` block replaces the milestone 3 line: the final level; `Rules: <level>` with each hit as `H1 Database migration: <files>`; `Model: <level>` with its reasons, or why it did not run; `Gate: success` or `action_required: <blockers in words>`; for a failed classifier, the step failure. `ReviewSummary.risk` becomes `"not_classified" | Risk`, plus `gate?: RiskGateCheck`. The decision line shows `auto_merged by factory` for an automatic merge |
+| `apptoria approve T-NNNN` | Prints `Risk: <level>` before merging. Accepts `human_review` and `risk` (7.4). Exit codes unchanged |
+| `apptoria reject T-NNNN --comments` | Unchanged apart from the recorded risk |
+| `apptoria task ... --no-auto-merge` | Sets `run.json autoMerge: false` at creation |
+| `apptoria status` | `Waiting for you` lists `human_review` with `[risk high]`, `[risk medium]`, or `[risk low: <blocker>]`; `risk` stays in the block only for `manual` tasks. Tasks at `risk` or `automerge` handed to the runner show the usual `[running]` or `[queued for the runner]` marker |
+| `apptoria status T-NNNN` | Adds the risk line, the gate conclusion, and who merged |
+| `apptoria hooks status [<project>]` | One line per product: status, hooks folder, and what to do for a foreign hook. Exit 0 |
+| `apptoria hooks install [<project> \| --all] [--print]` | Installs or updates; `--print` writes nothing and prints the script and the one-line call for a product's own hook manager. Exit 2 when a product could not be protected |
+| `apptoria hooks remove [<project> \| --all]` | Deletes only files with the marker |
+| `apptoria gate ...` | Internal (8.4). Exit 0 allowed, 2 refused, 1 usage |
+| `apptoria doctor` | Adds: git 2.29 or later for the hooks; automatic merge on or off and why; hook status per product |
+| `apptoria config` | Shows the `risk` block and the classifier's provider and model |
 | Hints (`hints.ts`) | `human_review`: `review`, then `approve` or `reject`, with the risk level in the first line. `risk` with `dispatch = manual`: the same two lines plus `Or: <prefix> resume T-NNNN to classify it and let a low-risk change merge on its own` |
 
 Help text (`run.ts`) gains `hooks` and the `--no-auto-merge` flag. `.env.example` gains `APPTORIA_AUTO_MERGE`.
@@ -650,7 +650,7 @@ Help text (`run.ts`) gains `hooks` and the `--no-auto-merge` flag. `.env.example
 - **Fail closed everywhere**: no files, a rule exception, an invalid product config, a classifier failure, a refusal, an exhausted budget, a missing check, and a check for another head all end at `human_review`.
 - **Prompt injection through the diff**: the diff is builder output and may carry text aimed at the classifier. It can only try to keep a level low, never lower the rules' level; the model has no tools, so it can do nothing but answer; the prompt marks the diff as data and tells the model that such text raises the level; M6 catches the common server-side markers in UI files without a model. Residual risk: a change the rules call low, with a hidden risky behavior none of the markers match, that also fools the model and passed four reviewers. Stated, accepted for phase 1, and the reason the up-to-date rule and the kill switches exist.
 - **Who can merge**: the Operator's `approve`, and the factory for a low-risk, up-to-date, checked head. Both go through `mergeAndClose`; an import-boundary test keeps it that way. Agents still cannot merge, push, or skip hooks, and the classifier has no tools at all.
-- **The hook script** contains only paths and ids written by the factory, each inside single quotes; a path that could break the quoting is refused at install. It runs the factory's own CLI, never anything from the product tree. `factory gate` reads and never runs a model.
+- **The hook script** contains only paths and ids written by the factory, each inside single quotes; a path that could break the quoting is refused at install. It runs the factory's own CLI, never anything from the product tree. `apptoria gate` reads and never runs a model.
 - **Agents and the hooks folder**: the builder guard denies every path with a `.git` segment, so an agent cannot edit or remove the hooks; a hooks test asserts it for `<product>/.git/hooks/pre-merge-commit`.
 - **Nothing is pushed**: no code in this milestone imports `ProjectPublisher`; the milestone 3 import-boundary test still covers it.
 - **Inside the factory folder** (decision 0015): the only new writes outside the data folder are the two hook files in the product's git folder. For products in `.apptoria/projects/` that is still inside the factory folder; for a product given with `--repo` it is in that repo, where the factory already writes branches, worktree metadata, and merges. Flagged as open point 5.
@@ -732,7 +732,7 @@ Helpers: `riskFixture(name)` loads `packages/core/test/fixtures/risk/<name>/case
 **cli, in process**: `review` risk block for low, high, classifier failed, and a milestone 3 task with no `risk.json`; `--json` shape; `approve` at `human_review` and at `risk`; `task --no-auto-merge`; `status` markers and the waiting block; hints for `human_review` and manual `risk`; `hooks status|install|remove` and `--print` writing nothing; `gate` exit codes with a prepared data folder and `GITHEAD_*` in the environment; `doctor` lines; `config` shows the risk block.
 
 **cli, child processes** (need `dist`; required when `CI` is set; temp `APPTORIA_HOME`, fake engine)
-- X1 the real hook calling the real CLI: `factory hooks install`, then in the product repo a hand merge of an uncleared task branch is refused with the task id in the output; after `factory approve` of another task the hand merge of its branch reports nothing to merge; a fast-forward of an uncleared branch prints the warning and adds one line to `notices.jsonl`. Runs on `windows-latest` too; this is the check of the unverified Git for Windows points.
+- X1 the real hook calling the real CLI: `apptoria hooks install`, then in the product repo a hand merge of an uncleared task branch is refused with the task id in the output; after `apptoria approve` of another task the hand merge of its branch reports nothing to merge; a fast-forward of an uncleared branch prints the warning and adds one line to `notices.jsonl`. Runs on `windows-latest` too; this is the check of the unverified Git for Windows points.
 - X2 daemon: `runner start`, queue the copy change and the schema change, poll until one is `done` and the other `human_review`, `runner stop`. Milestone 3 tests D2 to D5 change their expected end state from `risk` to `human_review`.
 
 **engine, real binary against the mock API** (`cli/test/engine-mock-api.test.ts`, skipped without the binary, as today)
@@ -748,12 +748,12 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 
 1. Update and check, no key needed:
    ```powershell
-   corepack pnpm factory runner stop
+   corepack pnpm apptoria runner stop
    git pull
    corepack pnpm install
    corepack pnpm build
-   corepack pnpm factory doctor
-   corepack pnpm factory status
+   corepack pnpm apptoria doctor
+   corepack pnpm apptoria status
    ```
    Expected: `doctor` is ready, prints the git version (2.29 or later) and `Automatic merge: on`. Tasks that were at `risk` before the update are still there, marked as waiting for you, and the runner will not touch them.
 2. The test product, once: `..\testing-ground\demo-app` as `examples\fake-run\README.md` describes (a git repo with one commit on `main`). Skip if it exists.
@@ -762,19 +762,19 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    $env:APPTORIA_HOME = ".apptoria\risk-dry"
    $env:APPTORIA_AGENT_RUNNER = "fake"
    $env:APPTORIA_FAKE_SCRIPT = "examples/risk-smoke/copy-change.json"
-   corepack pnpm factory task "change the welcome text" --repo ..\testing-ground\demo-app --foreground
+   corepack pnpm apptoria task "change the welcome text" --repo ..\testing-ground\demo-app --foreground
    git -C ..\testing-ground\demo-app log --oneline -3
-   corepack pnpm factory review T-0001
-   corepack pnpm factory hooks status
+   corepack pnpm apptoria review T-0001
+   corepack pnpm apptoria hooks status
    ```
    Expected: the task ends with `T-0001 is done` and no question to you; the log shows `Merge T-0001: ...` on `main`; `review` shows `Risk: low`, `Gate: success`, and `auto_merged by factory`; `hooks status` shows `demo-app: installed`. Nothing was pushed.
 4. Part two, the schema change:
    ```powershell
    $env:APPTORIA_FAKE_SCRIPT = "examples/risk-smoke/schema-change.json"
-   corepack pnpm factory task "add a notes table" --repo ..\testing-ground\demo-app --foreground
-   corepack pnpm factory plan T-0002 --approve --foreground
-   corepack pnpm factory status
-   corepack pnpm factory review T-0002
+   corepack pnpm apptoria task "add a notes table" --repo ..\testing-ground\demo-app --foreground
+   corepack pnpm apptoria plan T-0002 --approve --foreground
+   corepack pnpm apptoria status
+   corepack pnpm apptoria review T-0002
    git -C ..\testing-ground\demo-app log --oneline -1
    ```
    Expected: the plan needs your approval first (it changes the data model); after it the task stops at `human_review` with `Risk high: Database migration: migrations/0001_notes.sql`; `status` lists it under `Waiting for you` with `[risk high]`; `main` still ends at the merge of T-0001.
@@ -786,31 +786,31 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    Expected: the merge is refused with `ApptorIA risk gate: this merge is refused`, the task id, the reason, and the commands; after `--abort` the repo is as before.
 6. Your approval:
    ```powershell
-   corepack pnpm factory approve T-0002
+   corepack pnpm apptoria approve T-0002
    git -C ..\testing-ground\demo-app log --oneline -3
    ```
    Expected: `Risk: high`, then `T-0002 is merged into main`, then `T-0002 is done`.
 7. Same thing through the runner (optional), then clean up:
    ```powershell
    $env:APPTORIA_FAKE_SCRIPT = "examples/risk-smoke/copy-change.json"
-   corepack pnpm factory runner start
-   corepack pnpm factory task "change the welcome text again" --repo ..\testing-ground\demo-app
+   corepack pnpm apptoria runner start
+   corepack pnpm apptoria task "change the welcome text again" --repo ..\testing-ground\demo-app
    # close this window, open a new one in the factory folder, set APPTORIA_HOME again, then:
-   corepack pnpm factory status
-   corepack pnpm factory runner logs --notices
-   corepack pnpm factory runner stop
+   corepack pnpm apptoria status
+   corepack pnpm apptoria runner logs --notices
+   corepack pnpm apptoria runner stop
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
-   corepack pnpm factory hooks install --all
+   corepack pnpm apptoria hooks install --all
    ```
    Expected: the task is `done` and a notice says it was merged automatically. The last command points the hooks of your products at your real data folder again (the dry run took them over in step 3); it prints one line per product.
 8. Real run, small and bounded (optional, needs the API key; expect $1 to $2):
    ```powershell
-   corepack pnpm factory task "Change the heading on the home page to 'Welcome back'" --repo ..\testing-ground\demo-app --budget 2 --foreground
-   corepack pnpm factory cost --by machine
+   corepack pnpm apptoria task "Change the heading on the home page to 'Welcome back'" --repo ..\testing-ground\demo-app --budget 2 --foreground
+   corepack pnpm apptoria cost --by machine
    ```
    Expected: either `done` with a merge commit on `main` (the rules and the model both said low), or `human_review` with the reasons. Both are correct; which one depends on what the builder touched. `cost` shows one `riskClassifier` row well under $0.25. To see the other side with a real model, run a task that adds a database table with `--budget 3`; it must stop at `human_review` with `Risk high` and `main` must not move.
 
-If something fails: send the output of `corepack pnpm factory status T-NNNN`, `corepack pnpm factory review T-NNNN`, `corepack pnpm factory hooks status`, and, for the runner, `corepack pnpm factory runner logs --lines 80`. None of them contains a key or a token.
+If something fails: send the output of `corepack pnpm apptoria status T-NNNN`, `corepack pnpm apptoria review T-NNNN`, `corepack pnpm apptoria hooks status`, and, for the runner, `corepack pnpm apptoria runner logs --lines 80`. None of them contains a key or a token.
 
 ---
 
@@ -820,14 +820,14 @@ If something fails: send the output of `corepack pnpm factory status T-NNNN`, `c
 
 > **0022. Risk gate and automatic merge**
 >
-> Context. Since milestone 3 every approved change waits for `factory approve` (decision 0021). Decision 0005 set the rule (the highest of code rules and a model wins) and decision 0013 moved its enforcement to a local merge gate and a hook. With a background runner, low-risk changes should not wait for the Operator.
+> Context. Since milestone 3 every approved change waits for `apptoria approve` (decision 0021). Decision 0005 set the rule (the highest of code rules and a model wins) and decision 0013 moved its enforcement to a local merge gate and a hook. With a background runner, low-risk changes should not wait for the Operator.
 >
 > Decision.
 > - After approval, code rules and a classifier machine set the risk; the final level is the maximum. The rules run first; migrations, schema, authentication, payments, infrastructure, deletions, product-critical paths, and declared sensitive areas are always high. The model can raise the level and never lower it. When the rules already say high, the model is not called.
 > - Anything that prevents a classification (a failure, a refusal, no budget, an invalid product config, an empty diff) counts as high. The task waits for the Operator; it is not blocked and nothing is retried.
 > - The result is recorded as the `risk-gate` check for the reviewed head. It passes only for low risk, a branch that is up to date with the default branch, and automatic merge switched on.
 > - A passing check lets the factory merge into the product's local default branch on its own, in the runner, with a merge commit, recorded with actor `factory` and the risk. It never pushes. A refused merge loses nothing and hands the task to the Operator.
-> - Medium, high, and every non-passing check wait for `factory review`, `approve`, or `reject`. The Operator's approval merges at any level.
+> - Medium, high, and every non-passing check wait for `apptoria review`, `approve`, or `reject`. The Operator's approval merges at any level.
 > - One function performs every merge, and it checks the gate first. Agents cannot merge.
 > - Every product repo gets a `pre-merge-commit` hook that refuses a hand merge of a task branch without a passing check or an approval, and a `post-merge` hook that warns after a fast-forward. The hooks hold no state; they ask the factory. They are not installed over a product's own hooks. They guard against a slip; the Operator can override them.
 > - Automatic merge can be turned off for the factory, a session, a product, or a task.
@@ -839,8 +839,8 @@ If something fails: send the output of `corepack pnpm factory status T-NNNN`, `c
 ## 16. What does not change
 
 - The states, the driver, leases, the runner loop, hand-off, and housekeeping. Only two handlers, two edges, and one `unblock` branch are added.
-- `ProjectHost.merge`, the merge commit and its message, the no-hooks rule for factory-run git, and the rule that nothing is ever pushed outside `factory publish`.
-- `factory review`, `approve`, and `reject`: same commands, flags, and exit codes.
+- `ProjectHost.merge`, the merge commit and its message, the no-hooks rule for factory-run git, and the rule that nothing is ever pushed outside `apptoria publish`.
+- `apptoria review`, `approve`, and `reject`: same commands, flags, and exit codes.
 - The reviewers, the approver, the builder, the Supervisor, their prompts, and their policies. The approver still does not see risk; the classifier does not see reviews.
 - The wire schema of the classifier, already engine-tested.
 - The budget rules, the daily cap, the retry rule of decision 0018, the spend ledger, backup, and publish.
@@ -856,7 +856,7 @@ If something fails: send the output of `corepack pnpm factory status T-NNNN`, `c
 | Risk | Mitigation |
 |---|---|
 | A risky change is classified low and merges on its own | Rules before the model, an allowlist for low, content markers, fail closed, the up-to-date rule, four reviews before the gate, kill switches at four levels, O16 |
-| The rules are too strict and little merges on its own | Each hit is recorded with its rule id; `factory review` shows why; the fixtures pin the intended low cases; thresholds are config |
+| The rules are too strict and little merges on its own | Each hit is recorded with its rule id; `apptoria review` shows why; the fixtures pin the intended low cases; thresholds are config |
 | A milestone 3 task merges by surprise after the update | Migration 4 |
 | Parallel tasks of one product: only the first merges on its own | Stated (open point 2); the rest wait with a clear note; syncing is later work |
 | The hook annoys normal work in the product | It answers only for merges into the default branch that bring in a `factory/` branch, and is silent otherwise |
@@ -906,7 +906,7 @@ Gate: O1 to O13, O15, O16. This is the package that meets the Done criterion in 
 `gate-hook.ts`, `ProjectHost.ensureMergeGate`, the call in `ensureWorkspace`, `compose` wiring.
 Gate: G6, G7, G8 on both platforms. If G6 fails on Windows, stop and report before going on.
 
-**WP7. `factory gate` and `factory hooks`** (8.4, section 9)
+**WP7. `apptoria gate` and `apptoria hooks`** (8.4, section 9)
 `risk/gate-query.ts`, `gate-command.ts`, `hooks-command.ts`.
 Gate: O14, the in-process CLI tests for both, X1.
 
@@ -915,7 +915,7 @@ Gate: O14, the in-process CLI tests for both, X1.
 Gate: the in-process CLI tests, X2, milestone 3 D2 to D5 with the new end state.
 
 **WP9. Docs, examples, decision**
-`docs/task-lifecycle.md` (the handlers, the diagram arrow, the extended rule table, the run folder, the hooks and their limits); `docs/architecture.md` sections 6 and 7; `docs/chain-of-command.md` (the factory merges low risk through the gate); `docs/operations.md` (automatic merge and its switches, `factory hooks`, hooks after a restore or a move); `docs/build-plan.md` milestone 4 as delivered and what moved out (branch sync); README; `.env.example`; `examples/risk-smoke/`; draft decision 0022; `brain/security.md` unchanged.
+`docs/task-lifecycle.md` (the handlers, the diagram arrow, the extended rule table, the run folder, the hooks and their limits); `docs/architecture.md` sections 6 and 7; `docs/chain-of-command.md` (the factory merges low risk through the gate); `docs/operations.md` (automatic merge and its switches, `apptoria hooks`, hooks after a restore or a move); `docs/build-plan.md` milestone 4 as delivered and what moved out (branch sync); README; `.env.example`; `examples/risk-smoke/`; draft decision 0022; `brain/security.md` unchanged.
 Gate: full suite on Linux and Windows CI, image job green, `scripts/check-text.mjs` green, then the Operator's smoke (section 14).
 
-Milestone review before closing: confirm section 17's "no redesign" answers against the merged code, that no client artifact changed, that O16 holds, and that the Done criterion holds on the Operator's PC: a copy change merges on its own into local `main` and a schema change waits for `factory approve`.
+Milestone review before closing: confirm section 17's "no redesign" answers against the merged code, that no client artifact changed, that O16 holds, and that the Done criterion holds on the Operator's PC: a copy change merges on its own into local `main` and a schema change waits for `apptoria approve`.

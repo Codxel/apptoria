@@ -38,20 +38,20 @@ import { loadFactoryConfig } from "./load-config.js";
 import { EXIT, parse, readUserFile, requireTaskId, setup, UsageError } from "./task-command.js";
 
 /**
- * `factory brain list|show|approve|apply|reject|revert|learn|promote` (milestone 5 design
+ * `apptoria brain list|show|approve|apply|reject|revert|learn|promote` (milestone 5 design
  * section 11): what the learning step proposed, and the Operator's commands for it. `list`,
  * `show`, and `promote` read only; `approve`, `apply`, `reject`, `revert`, and `learn` take the
  * task lock. Nothing is ever pushed.
  */
 
-const USAGE = `Usage: factory brain list [<project>] [--all] [--json] [--rebuild]
-       factory brain show T-NNNN [E...] [--json]
-       factory brain approve T-NNNN [E...] [--comments "<text>" | --comments-file <path>]
-       factory brain apply T-NNNN
-       factory brain reject T-NNNN [E...] --comments "<text>" | --comments-file <path>
-       factory brain revert T-NNNN [E...] [--comments "<text>"]
-       factory brain learn T-NNNN [--add-budget <usd>]
-       factory brain promote <brain/lessons/name.md>`;
+const USAGE = `Usage: apptoria brain list [<project>] [--all] [--json] [--rebuild]
+       apptoria brain show T-NNNN [E...] [--json]
+       apptoria brain approve T-NNNN [E...] [--comments "<text>" | --comments-file <path>]
+       apptoria brain apply T-NNNN
+       apptoria brain reject T-NNNN [E...] --comments "<text>" | --comments-file <path>
+       apptoria brain revert T-NNNN [E...] [--comments "<text>"]
+       apptoria brain learn T-NNNN [--add-budget <usd>]
+       apptoria brain promote <brain/lessons/name.md>`;
 
 const ENTRY_ID = /^E\d+$/;
 
@@ -185,7 +185,7 @@ function byTask(rows: readonly BrainEntryRow[]): Map<string, BrainEntryRow[]> {
 }
 
 /**
- * The `Brain entries waiting for you` block of `factory status` (design section 11): one line
+ * The `Brain entries waiting for you` block of `apptoria status` (design section 11): one line
  * per task with the counts by kind and the `show` command. Empty when nothing waits.
  */
 export function renderBrainWaiting(rows: readonly BrainEntryRow[], prefix: string): string[] {
@@ -200,7 +200,7 @@ export function renderBrainWaiting(rows: readonly BrainEntryRow[], prefix: strin
   return lines;
 }
 
-/** The line `factory task` prints when the product has entries waiting (design section 11). */
+/** The line `apptoria task` prints when the product has entries waiting (design section 11). */
 export function waitingForTaskLine(
   rows: readonly BrainEntryRow[],
   projectId: string,
@@ -378,7 +378,7 @@ async function appliedFile(input: {
 }
 
 async function showCommand(argv: string[], io: Io): Promise<number> {
-  const usage = "factory brain show T-NNNN [E...] [--json]";
+  const usage = "apptoria brain show T-NNNN [E...] [--json]";
   const { values, positionals } = parse(argv, { json: { type: "boolean" } });
   const { id, entryIds } = taskAndEntries(positionals, usage);
   const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
@@ -512,8 +512,8 @@ async function approveOrApply(
 ): Promise<number> {
   const usage =
     command === "approve"
-      ? 'factory brain approve T-NNNN [E...] [--comments "<text>" | --comments-file <path>]'
-      : "factory brain apply T-NNNN [E...]";
+      ? 'apptoria brain approve T-NNNN [E...] [--comments "<text>" | --comments-file <path>]'
+      : "apptoria brain apply T-NNNN [E...]";
   const { values, positionals } = parse(argv, COMMENT_OPTIONS);
   const { id, entryIds } = taskAndEntries(positionals, usage);
   const comments = await commentsFrom(values);
@@ -570,7 +570,7 @@ async function approveOrApply(
 }
 
 async function rejectCommand(argv: string[], io: Io): Promise<number> {
-  const usage = 'factory brain reject T-NNNN [E...] --comments "<text>" | --comments-file <path>';
+  const usage = 'apptoria brain reject T-NNNN [E...] --comments "<text>" | --comments-file <path>';
   const { values, positionals } = parse(argv, COMMENT_OPTIONS);
   const { id, entryIds } = taskAndEntries(positionals, usage);
   const comments = await commentsFrom(values);
@@ -597,7 +597,7 @@ async function rejectCommand(argv: string[], io: Io): Promise<number> {
 }
 
 async function revertCommand(argv: string[], io: Io): Promise<number> {
-  const usage = 'factory brain revert T-NNNN [E...] [--comments "<text>"]';
+  const usage = 'apptoria brain revert T-NNNN [E...] [--comments "<text>"]';
   const { values, positionals } = parse(argv, COMMENT_OPTIONS);
   const { id, entryIds } = taskAndEntries(positionals, usage);
   const comments = await commentsFrom(values);
@@ -643,7 +643,7 @@ async function revertCommand(argv: string[], io: Io): Promise<number> {
 }
 
 async function learnCommand(argv: string[], io: Io): Promise<number> {
-  const usage = "factory brain learn T-NNNN [--add-budget <usd>]";
+  const usage = "apptoria brain learn T-NNNN [--add-budget <usd>]";
   const { values, positionals } = parse(argv, { "add-budget": { type: "string" } });
   const id = requireTaskId(positionals, usage);
   let addBudgetUsd: number | undefined;
@@ -680,7 +680,7 @@ async function learnCommand(argv: string[], io: Io): Promise<number> {
       return EXIT.blocked;
     }
     io.out(
-      `${id}: ${learning.status}: ${learning.note.replaceAll("factory brain", `${prefix} brain`)}`,
+      `${id}: ${learning.status}: ${learning.note.replaceAll("apptoria brain", `${prefix} brain`)}`,
     );
     return learning.status === "failed" ? EXIT.blocked : 0;
   } finally {
@@ -689,7 +689,7 @@ async function learnCommand(argv: string[], io: Io): Promise<number> {
 }
 
 async function promoteCommand(argv: string[], io: Io): Promise<number> {
-  const usage = "factory brain promote <brain/lessons/name.md>";
+  const usage = "apptoria brain promote <brain/lessons/name.md>";
   const { positionals } = parse(argv, {});
   const raw = positionals[0];
   if (raw === undefined || positionals.length > 1) throw new UsageError(`Usage: ${usage}`);
@@ -727,7 +727,7 @@ async function promoteCommand(argv: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** `factory brain <subcommand>`. */
+/** `apptoria brain <subcommand>`. */
 export async function brainCommand(argv: string[], io: Io): Promise<number> {
   const [sub, ...rest] = argv;
   switch (sub) {

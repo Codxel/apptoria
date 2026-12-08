@@ -58,7 +58,7 @@ import {
 import { EXIT, parse, UsageError } from "./task-command.js";
 
 const USAGE =
-  "factory runner start|stop|status|logs|restart|autostart (see factory help for the options)";
+  "apptoria runner start|stop|status|logs|restart|autostart (see apptoria help for the options)";
 
 function envOf(io: Io): RuntimeEnv {
   return loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
@@ -78,7 +78,7 @@ function localTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** `factory runner <subcommand>` (design 5.7 and 6.1). */
+/** `apptoria runner <subcommand>` (design 5.7 and 6.1). */
 export async function runnerCommand(argv: string[], io: Io): Promise<number> {
   const [sub, ...rest] = argv;
   switch (sub) {
@@ -556,7 +556,7 @@ async function autostartCommand(argv: string[], io: Io): Promise<number> {
   const { values } = parse(argv, { print: { type: "boolean" } });
   if (!values.print) {
     throw new UsageError(
-      "The factory never installs an autostart. Use: factory runner autostart --print",
+      "The factory never installs an autostart. Use: apptoria runner autostart --print",
     );
   }
   const root = io.factoryRoot.replace(/[\\/]+$/, "");
@@ -564,7 +564,7 @@ async function autostartCommand(argv: string[], io: Io): Promise<number> {
   io.out("(press Win+R, type shell:startup, press Enter):");
   io.out("");
   io.out(`cd /d "${root}"`);
-  io.out("corepack pnpm factory runner start");
+  io.out("corepack pnpm apptoria runner start");
   io.out("");
   io.out("Linux: save this as ~/.config/systemd/user/apptoria-runner.service, then run");
   io.out("systemctl --user enable --now apptoria-runner:");

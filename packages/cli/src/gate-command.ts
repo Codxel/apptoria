@@ -12,7 +12,7 @@ import { runnerPaths } from "./runner-process.js";
 import { parse, UsageError } from "./task-command.js";
 
 /**
- * `factory gate --hook pre-merge-commit|post-merge --tenant <t> --project <p> [--prefix <text>]
+ * `apptoria gate --hook pre-merge-commit|post-merge --tenant <t> --project <p> [--prefix <text>]
  * [--squash 0|1]`: the internal command the merge hooks call (milestone 4 design 8.4). It
  * answers from the factory's own records, read-only: no engine, no `.env`, no factory config, no
  * lease, no task lock. It writes nothing but one notice line after a hand merge (`post-merge`).
@@ -20,7 +20,7 @@ import { parse, UsageError } from "./task-command.js";
  */
 
 const USAGE =
-  "Usage: factory gate --hook pre-merge-commit|post-merge --tenant <id> --project <id> [--prefix <text>] [--squash 0|1]";
+  "Usage: apptoria gate --hook pre-merge-commit|post-merge --tenant <id> --project <id> [--prefix <text>] [--squash 0|1]";
 
 const HOOKS = ["pre-merge-commit", "post-merge"] as const;
 type Hook = (typeof HOOKS)[number];
@@ -100,7 +100,7 @@ export async function gateCommand(argv: string[], io: Io): Promise<number> {
   }
   const tenantId = values.tenant;
   const projectId = values.project;
-  const prefix = values.prefix?.trim() || "factory";
+  const prefix = values.prefix?.trim() || "apptoria";
   const cwd = io.cwd ?? process.cwd();
   const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
   // Read-only commands; the hooks folder is pointed away anyway, as for all factory git.

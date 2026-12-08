@@ -19,7 +19,7 @@ Not verified; each has a key-free test in section 9 that settles it:
 
 Open points for the Operator, with the default this design takes:
 1. `APPTORIA_AGENT_RUNNER` semantics (4.1): an override for every machine; unset means each machine uses the provider in its config.
-2. After two identical non-retryable failures, `factory resume` needs `--force` (5.4).
+2. After two identical non-retryable failures, `apptoria resume` needs `--force` (5.4).
 3. A draft decision record `brain/decisions/0018-stop-on-non-retryable-failures.md` for the Operator to accept or edit (5).
 4. `playwright-core` stays an optional dependency (approved); it is still listed in the PR description before the Operator runs `corepack pnpm install`.
 
@@ -30,7 +30,7 @@ Open points for the Operator, with the default this design takes:
 ### In
 - **Provider-neutral engines** (decision 0016): config per machine `{ provider, model, fallback?, effort, maxBudgetUsd, maxTurns, providerOptions? }`, an engine registry, declared capabilities checked at startup. Only the Claude engine is implemented.
 - **Failure causes and retry policy**: every failed agent step gets a cause; non-retryable causes stop at once; denials are shown to the Operator.
-- **Non-interactive CLI**: `factory answer`, `factory plan`, `factory status T-NNNN`, `factory doctor`, `--instructions-file`, command hints that match how the CLI was started (`corepack pnpm factory ...`).
+- **Non-interactive CLI**: `apptoria answer`, `apptoria plan`, `apptoria status T-NNNN`, `apptoria doctor`, `--instructions-file`, command hints that match how the CLI was started (`corepack pnpm factory ...`).
 - `reviewing` and `approving` handlers; the task no longer parks at `reviewing`.
 - Four reviewers (security, ux, ui, code) in parallel with a clean context, each writing a validated `review.json`.
 - Approver writing `verdict-N.json`; loop back to the builder with a prioritized fix list; `limits.maxApprovalRounds` rounds per cycle, then `blocked`.
@@ -44,11 +44,11 @@ Open points for the Operator, with the default this design takes:
 ### Out, with stand-ins
 | Deferred | To | Stand-in in M2 |
 |---|---|---|
-| Risk classifier, merge, `factory review/approve/reject` | M4 | Task parks at `risk` with the note `Approved in round N. Ready for risk classification and merge (milestone 4). Branch <branch>`. The classifier's wire schema is registered and engine-tested now (7.6) so M4 starts from a proven schema. Risk stays max(rules, model) |
+| Risk classifier, merge, `apptoria review/approve/reject` | M4 | Task parks at `risk` with the note `Approved in round N. Ready for risk classification and merge (milestone 4). Branch <branch>`. The classifier's wire schema is registered and engine-tested now (7.6) so M4 starts from a proven schema. Risk stays max(rules, model) |
 | A second engine | When the Operator asks | Registry, capabilities, and config are ready; `anthropic` is the only registered provider |
-| Creating tasks from out-of-scope findings | M3 or M5 | `backlog.jsonl` in the run folder plus a `notice` event; `factory status T-NNNN` prints the count |
+| Creating tasks from out-of-scope findings | M3 or M5 | `backlog.jsonl` in the run folder plus a `notice` event; `apptoria status T-NNNN` prints the count |
 | Supervisor answering builder `scopeQuestions` | M3 | Unchanged: `needs_clarification` blocks the task |
-| Background runner, `factory cost/backup/publish` | M3 | Foreground process per task. A task parked at `risk` has no handler; M3 must count only states with a handler as active |
+| Background runner, `apptoria cost/backup/publish` | M3 | Foreground process per task. A task parked at `risk` has no handler; M3 must count only states with a handler as active |
 | Brain tools over stdio or HTTP | Phase 2 | In-process tool server only |
 | Auto-detecting how to start a product UI | Later | Screenshots only when `brain/factory.json` has a `ui` block; otherwise code-only UI and UX review |
 
@@ -417,10 +417,10 @@ All `internal`. `budget.ts` needs no change: its meta regex and `03-verify/[^/]+
 - `EngineRegistry` (`adapters/src/engines/registry.ts`): `new EngineRegistry(engines: AgentEngine[], options?: { override?: AgentEngine })`. `run(request)` routes to `override` when set, else to the engine whose `descriptor.provider === request.provider`, else throws `No engine is registered for provider "<name>"`. `describe` and `providers` read the descriptors (the override's descriptor answers for every provider).
 - `ClaudeAgentRunner` gains `readonly descriptor = CLAUDE_ENGINE` (`adapters/src/claude/descriptor.ts`): provider `anthropic`, every capability true, `keyVariable: "ANTHROPIC_API_KEY"`, `keyLooksValid: (k) => k.startsWith("sk-ant-")`, `validate`: model must match `^claude-[a-z0-9-]+$` and `providerOptions` must be empty (no option is defined yet; an unknown key is a problem, not ignored). The SDK is still loaded only inside `run()`.
 - `FakeAgentRunner` and `ResumableScriptRunner` implement `EngineCatalog` with `ALL_CAPABILITIES` for any provider and no key, so every existing test keeps passing with `agents: runner`.
-- `OrchestratorDeps.agents` becomes `EngineCatalog`. `createOrchestrator` calls `checkEngineAssignments(config, agents)` and throws `EngineConfigError` listing every problem. `factory status`, `config`, and `doctor` report the same problems without throwing.
+- `OrchestratorDeps.agents` becomes `EngineCatalog`. `createOrchestrator` calls `checkEngineAssignments(config, agents)` and throws `EngineConfigError` listing every problem. `apptoria status`, `config`, and `doctor` report the same problems without throwing.
 - `APPTORIA_AGENT_RUNNER`: unset means each machine runs on the provider named in its config (today `anthropic` for all, so the effective default is `anthropic`). Set to a registered provider name, it forces every machine onto that engine (model ids are then validated against it at startup). `fake` forces the scripted engine. `claude` is accepted as an alias of `anthropic` so M1 settings keep working. Any other value fails with `APPTORIA_AGENT_RUNNER must be one of: anthropic, fake`. The check moves from `core/env.ts` to `cli/compose.ts`, because only the composition knows the registered providers.
 - `resolveDeps` renames `modelIds` to `internalTerms`: every model id, fallback model id, and provider name. They go to the leak filter as `extraTerms`, so no client artifact can name a provider or model (decision 0016 point 6).
-- `factory config` prints `provider/model` per machine. `factory status` prints one key line per provider in use, from `descriptor.keyVariable` and `keyLooksValid` (same wording as today). `.env.example` and the help text say "one key variable per provider".
+- `apptoria config` prints `provider/model` per machine. `apptoria status` prints one key line per provider in use, from `descriptor.keyVariable` and `keyLooksValid` (same wording as today). `.env.example` and the help text say "one key variable per provider".
 
 ### 4.2 Guard
 Unchanged location and rules: `@apptoria/hooks`. An engine with `toolHooks: false` fails the startup check for every machine that requires `toolHooks`, which is every machine with tools.
@@ -461,12 +461,12 @@ Other engines classify in their own adapter; `runMachine` only reads `result.cau
 Limits: at most `MAX_RUNS_PER_STEP = 3` engine runs per step in any combination. In probe mode (`MachineContext.probe === true`) exactly one run, no retry of any kind. The failed `MachineResult` gains `cause: FailureCause`; each `StepMeta` records `cause` and the denied tools.
 
 ### 5.4 Surfacing and repeated failures (`orchestrator/src/failure-note.ts`)
-- `stepFailureNote(prefix, result, denials)` builds every "step failed" note: `<prefix> (<reason>, cause <cause>): <errors>. Denied tool calls: StructuredOutput x2 (engine_permission), Read x1 (G3). <failureHint(cause)>`, capped at 900 characters. Used by analyzing, building, reviewing, and approving. Example hints: `tool_refused`: `Not retried: a tool the step needs was refused. Retrying cannot succeed until the factory is updated.` `auth`: `Not retried: the provider rejected the key. Run factory status to see which variable is used.`
+- `stepFailureNote(prefix, result, denials)` builds every "step failed" note: `<prefix> (<reason>, cause <cause>): <errors>. Denied tool calls: StructuredOutput x2 (engine_permission), Read x1 (G3). <failureHint(cause)>`, capped at 900 characters. Used by analyzing, building, reviewing, and approving. Example hints: `tool_refused`: `Not retried: a tool the step needs was refused. Retrying cannot succeed until the factory is updated.` `auth`: `Not retried: the provider rejected the key. Run apptoria status to see which variable is used.`
 - On every block caused by a step failure, `lastFailure` is written to `run.json`: `count + 1` when step, machine, and fingerprint equal the previous one, else `count: 1`. A successful run of that step clears it.
-- When a step starts and `lastFailure` names the same step and machine, `runStep` passes `probe: true`: one attempt, so a plain `factory resume` costs at most one run.
+- When a step starts and `lastFailure` names the same step and machine, `runStep` passes `probe: true`: one attempt, so a plain `apptoria resume` costs at most one run.
 - `count >= 2` adds to the note: `Same failure <count> times ($<costUsd> spent on it).`
-- `factory resume` on a blocked task with `lastFailure.count >= 2`, a cause in `NON_RETRYABLE`, and no `--instructions`: prints the note and `Retrying will not change this. Fix the cause, then run: <prefix> resume T-NNNN --force`, exits 2, spends nothing. `--force` (or instructions) proceeds, still in probe mode.
-- `factory status T-NNNN` lists denied tool calls per step (tool, rule, count) from the metas and `hook_denied` events.
+- `apptoria resume` on a blocked task with `lastFailure.count >= 2`, a cause in `NON_RETRYABLE`, and no `--instructions`: prints the note and `Retrying will not change this. Fix the cause, then run: <prefix> resume T-NNNN --force`, exits 2, spends nothing. `--force` (or instructions) proceeds, still in probe mode.
+- `apptoria status T-NNNN` lists denied tool calls per step (tool, rule, count) from the metas and `hook_denied` events.
 - The builder limit `MAX_DENIED_TOOL_CALLS` and the tripwire are unchanged. Reviewer and approver denials are events only.
 
 ---
@@ -726,7 +726,7 @@ Instructions stay optional everywhere (a plain retry, as merged in M1). Evaluate
 `lastFailure` is kept across the unblock so the retried step runs in probe mode (5.4).
 
 ### 8.6 Resume rules
-| Crash point | On `factory resume` |
+| Crash point | On `apptoria resume` |
 |---|---|
 | During parallel reviews | Bundle and `capture.json` reused if `headSha` matches; finished reviews reused; only missing reviewers run |
 | After reviews, before the move | Step 9 moves to `approving` with no model call |
@@ -740,13 +740,13 @@ Commands in help, README, examples, and this document are written as `corepack p
 
 | Command | Behavior |
 |---|---|
-| `factory answer T-NNNN --template <file.json>` | Writes a ready-to-edit answers file for the current questionnaire, prefilled with the suggested options; each entry also carries the question and option texts for reading. Spends nothing |
-| `factory answer T-NNNN --answers <file.json> [--no-run]` | Reads `{ "round"?: n, "answers": [{ "id": "Q1", "selection": ["a"], "free_text"?: "..." }], "unanswered"?: ["Q2"] }`. Unknown keys are ignored (so the template can be sent back as is). An entry with no selection and blank text counts as unanswered. `answered_by` is `operator`. A `round` that differs from the current one is an error. Calls `orchestrator.submitAnswers`, then continues the run without prompting unless `--no-run` |
-| `factory plan T-NNNN --show` | Prints `plan.internal.md` and the approval reasons |
-| `factory plan T-NNNN --approve` or `--refine "<comments>"` or `--refine-file <path>` | Calls `orchestrator.decidePlan` as the Operator, then continues the run without prompting. Cancel stays `factory cancel` |
-| `factory resume T-NNNN [--instructions "<text>" or --instructions-file <path>] [--force] [--no-input]` | As M1, plus the file form (avoids PowerShell quoting) and `--force` (5.4) |
-| `factory status T-NNNN` | Detail view: state and note, spend by machine, review round, each review's status and finding counts by severity, last verdict, backlog count, denied tool calls per step, `lastFailure` |
-| `factory doctor` | Key-free checks, no model call: engine assignment problems, one key line per provider, the engine binary for this platform is installed, git is on the path, which browser the capturer would use or why not, `playwright-core` present or not. Exit 0 when a real run can start, 1 otherwise |
+| `apptoria answer T-NNNN --template <file.json>` | Writes a ready-to-edit answers file for the current questionnaire, prefilled with the suggested options; each entry also carries the question and option texts for reading. Spends nothing |
+| `apptoria answer T-NNNN --answers <file.json> [--no-run]` | Reads `{ "round"?: n, "answers": [{ "id": "Q1", "selection": ["a"], "free_text"?: "..." }], "unanswered"?: ["Q2"] }`. Unknown keys are ignored (so the template can be sent back as is). An entry with no selection and blank text counts as unanswered. `answered_by` is `operator`. A `round` that differs from the current one is an error. Calls `orchestrator.submitAnswers`, then continues the run without prompting unless `--no-run` |
+| `apptoria plan T-NNNN --show` | Prints `plan.internal.md` and the approval reasons |
+| `apptoria plan T-NNNN --approve` or `--refine "<comments>"` or `--refine-file <path>` | Calls `orchestrator.decidePlan` as the Operator, then continues the run without prompting. Cancel stays `apptoria cancel` |
+| `apptoria resume T-NNNN [--instructions "<text>" or --instructions-file <path>] [--force] [--no-input]` | As M1, plus the file form (avoids PowerShell quoting) and `--force` (5.4) |
+| `apptoria status T-NNNN` | Detail view: state and note, spend by machine, review round, each review's status and finding counts by severity, last verdict, backlog count, denied tool calls per step, `lastFailure` |
+| `apptoria doctor` | Key-free checks, no model call: engine assignment problems, one key line per provider, the engine binary for this platform is installed, git is on the path, which browser the capturer would use or why not, `playwright-core` present or not. Exit 0 when a real run can start, 1 otherwise |
 
 Files given on the command line are read through `readTextFile` (`cli/src/read-text-file.ts`), which accepts UTF-8 with or without BOM and UTF-16 LE with BOM, because Windows PowerShell 5 writes those by default. Parked hints name the non-interactive commands: at `awaiting_answers`, `<prefix> answer T-NNNN --template answers.json`; at `plan_review`, `<prefix> plan T-NNNN --show`. Exit codes are unchanged (0, 1, 2 blocked, 3 cancelled; `cancel` exits 0).
 
@@ -817,7 +817,7 @@ CI stays as is (lint, typecheck, tests on Ubuntu and Windows; image build and `s
 - Diff inline caps (150,000 and 30,000 characters); at most 4 pages and 8 screenshots per round.
 - The task budget and duration gates are the existing `gate`. `activeDurationMs` sums step durations, so parallel reviews count once each; conservative and left as is.
 - Default `taskBudgetUsd` stays $10. A task with one fix round can approach it on a large change; the smoke uses `--budget 5`.
-- `factory doctor` and the engine tests cost nothing and catch wiring failures before a paid run.
+- `apptoria doctor` and the engine tests cost nothing and catch wiring failures before a paid run.
 
 ---
 
@@ -831,8 +831,8 @@ Before step 1, flagged for approval: this milestone adds one optional dependency
    ```powershell
    corepack pnpm install
    corepack pnpm build
-   corepack pnpm factory doctor
-   corepack pnpm factory status
+   corepack pnpm apptoria doctor
+   corepack pnpm apptoria status
    ```
    Expected: `doctor` reports the key found, the engine binary present, no engine assignment problems, and which browser screenshots would use (or a reason).
 2. Key-free dry run of the whole flow (no cost), following `examples\fake-run\README.md`:
@@ -840,10 +840,10 @@ Before step 1, flagged for approval: this milestone adds one optional dependency
    $env:APPTORIA_HOME = ".apptoria\dry-run"
    $env:APPTORIA_AGENT_RUNNER = "fake"
    $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/script.json"
-   corepack pnpm factory task "add a health endpoint" --repo ..\testing-ground\demo-app --no-input
-   corepack pnpm factory answer T-0001 --template .apptoria\dry-run\answers.json
-   corepack pnpm factory answer T-0001 --answers .apptoria\dry-run\answers.json
-   corepack pnpm factory status T-0001
+   corepack pnpm apptoria task "add a health endpoint" --repo ..\testing-ground\demo-app --no-input
+   corepack pnpm apptoria answer T-0001 --template .apptoria\dry-run\answers.json
+   corepack pnpm apptoria answer T-0001 --answers .apptoria\dry-run\answers.json
+   corepack pnpm apptoria status T-0001
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    ```
    Expected end: `T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint`.
@@ -859,15 +859,15 @@ Before step 1, flagged for approval: this milestone adds one optional dependency
    $env:APPTORIA_AGENT_RUNNER = "fake"
    $env:APPTORIA_FAKE_FALLTHROUGH = "1"
    $env:APPTORIA_FAKE_SCRIPT = "examples/planted-flaw/script.json"
-   corepack pnpm factory task "Add a user search by name" --repo ..\testing-ground\planted-flaw --budget 5
+   corepack pnpm apptoria task "Add a user search by name" --repo ..\testing-ground\planted-flaw --budget 5
    Remove-Item Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_FALLTHROUGH, Env:APPTORIA_FAKE_SCRIPT
    ```
    The script supplies the normalizer, both Supervisor steps, and the first builder call, which commits a search built by string concatenation with a passing test. Everything after that is real: security and code reviewers (no UI, so the other two are skipped by rule), the approver, the fixing builder, and the second review. Spend is bounded at $5 by the task budget.
-   Expected: `corepack pnpm factory status T-NNNN` shows `risk` with `Approved in round 2` (or 3). Check by hand under `.apptoria\runs\T-NNNN\`: `04-review\round-1\security\review.json` has a critical or high injection finding on the search file; `05-approve\verdict-1.json` is `changes_requested` citing it; the branch head uses a parameterized query; `cost.json` lists the reviewer machines.
-4. Optional, fully real task on the existing demo app: `corepack pnpm factory task "add a health endpoint that returns status ok" --repo ..\testing-ground\demo-app --budget 5`. Expected end state `risk`.
+   Expected: `corepack pnpm apptoria status T-NNNN` shows `risk` with `Approved in round 2` (or 3). Check by hand under `.apptoria\runs\T-NNNN\`: `04-review\round-1\security\review.json` has a critical or high injection finding on the search file; `05-approve\verdict-1.json` is `changes_requested` citing it; the branch head uses a parameterized query; `cost.json` lists the reviewer machines.
+4. Optional, fully real task on the existing demo app: `corepack pnpm apptoria task "add a health endpoint that returns status ok" --repo ..\testing-ground\demo-app --budget 5`. Expected end state `risk`.
 5. Optional UI check: add a `ui` block to a test app's `brain\factory.json`, rerun, and confirm PNG files under `04-review\round-1\screenshots\` or a clear skip reason in `capture.json`.
 
-If a step blocks: the note now names the cause, the refused tools, and whether a retry can help. Send the output of `corepack pnpm factory status T-NNNN` (it never contains the key). Do not retry a `Not retried` failure; it will not change until the factory is updated.
+If a step blocks: the note now names the cause, the refused tools, and whether a retry can help. Send the output of `corepack pnpm apptoria status T-NNNN` (it never contains the key). Do not retry a `Not retried` failure; it will not change until the factory is updated.
 
 ---
 
@@ -894,7 +894,7 @@ Does this force a redesign in phase 2 or 3? No:
 - Brain tools are plain `AgentToolDef`s over the `BrainReader` port; a Postgres brain, a per-client layer, and a network transport are adapter work.
 - The diff comes from `ProjectHost.diff` (a GitHub host uses the compare API); screenshots go through `ScreenshotCapturer` (a hosted preview can implement it); `RunLog.localDir` may return `undefined` and the flow degrades.
 - Every new artifact carries `taskId`, is `internal`, and is versioned; `BacklogNote` carries `tenantId` and `projectId`.
-- `factory answer` and `factory plan` use `orchestrator.submitAnswers` and `decidePlan`, the same entry points a portal will use.
+- `apptoria answer` and `apptoria plan` use `orchestrator.submitAnswers` and `decidePlan`, the same entry points a portal will use.
 
 ---
 

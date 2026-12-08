@@ -2,7 +2,7 @@
 
 - Status: active
 - Tags: stack, web, nextjs, typescript, postgres, tailwind
-- Template: brain/templates/web (copied by `factory new <project> --stack web`)
+- Template: brain/templates/web (copied by `apptoria new <project> --stack web`)
 
 The default stack for a web app with a database (decision 0004, still proposed). A default, not a restriction: the Product Supervisor picks another stack when the product needs one (decision 0014).
 

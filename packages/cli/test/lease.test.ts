@@ -341,7 +341,7 @@ describe("withLease and continueRun", () => {
     ).toMatchObject({ status: "refused" });
     expect(err.join("\n")).toMatch(
       new RegExp(
-        `^${task.id} is running in the runner since .+\\. See: factory runner logs --task ${task.id}$`,
+        `^${task.id} is running in the runner since .+\\. See: apptoria runner logs --task ${task.id}$`,
       ),
     );
     expect(run).toHaveBeenCalledOnce();
@@ -386,7 +386,7 @@ describe("withLease and continueRun", () => {
     expect(run).not.toHaveBeenCalled();
     expect(t.out).toEqual([
       `${task.id} is queued for the runner (0 of 3 slots in use)`,
-      `Follow it: factory runner logs --task ${task.id}, or factory status`,
+      `Follow it: apptoria runner logs --task ${task.id}, or apptoria status`,
     ]);
 
     // --foreground runs here and takes the task back from the runner.
@@ -419,7 +419,7 @@ describe("withLease and continueRun", () => {
     expect(run).not.toHaveBeenCalled();
     expect(t.out).toEqual([
       `${task.id} is already running in the runner`,
-      `Follow it: factory runner logs --task ${task.id}, or factory status`,
+      `Follow it: apptoria runner logs --task ${task.id}, or apptoria status`,
     ]);
   });
 
@@ -438,7 +438,7 @@ describe("withLease and continueRun", () => {
     expect(run).not.toHaveBeenCalled();
     expect(t.out).toEqual([
       `${task.id} is queued for the runner (0 of 3 slots in use)`,
-      "The runner is not running. Start it with: factory runner start",
+      "The runner is not running. Start it with: apptoria runner start",
     ]);
   });
 
@@ -482,7 +482,7 @@ describe("withLease and continueRun", () => {
   });
 
   it("names another terminal for a cli lease", () => {
-    expect(leasedMessage(lease({ ownerKind: "cli", pid: 77 }), "factory")).toContain(
+    expect(leasedMessage(lease({ ownerKind: "cli", pid: 77 }), "apptoria")).toContain(
       "is running in another terminal (pid 77) since",
     );
   });

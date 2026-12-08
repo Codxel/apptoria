@@ -199,7 +199,7 @@ export async function makeRunnerHarness(
     runner: {
       start: (claim) => {
         const task = runner.start(claim);
-        // A worker adopts its lease with its own pid, as `factory worker` does.
+        // A worker adopts its lease with its own pid, as `apptoria worker` does.
         if (task.pid !== undefined) {
           alive.add(task.pid);
           void store.adopt(claim.lease.leaseId, task.pid);

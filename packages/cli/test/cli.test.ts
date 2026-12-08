@@ -66,7 +66,7 @@ describe("factory CLI", () => {
   it("prints help by default", async () => {
     const { out, io } = capture();
     expect(await run([], io)).toBe(0);
-    expect(out.join("\n")).toContain("Usage: corepack pnpm factory <command>");
+    expect(out.join("\n")).toContain("Usage: corepack pnpm apptoria <command>");
   });
 });
 
@@ -288,27 +288,27 @@ describe("renderStatus", () => {
       ["T-0003", { risk: { level: "low" as const, blockers: ["base_moved" as const] } }],
     ]);
     const board = { leases: [], now: new Date(at) };
-    const text = renderStatus([...records], details, "factory", board, (r) =>
-      nextStepHints(r, "factory"),
+    const text = renderStatus([...records], details, "apptoria", board, (r) =>
+      nextStepHints(r, "apptoria"),
     );
     expect(text).toContain("  T-0005  demo  Runner  [queued for the runner]");
     expect(text).toContain("Waiting for you (4)");
-    expect(text).toContain("  T-0001  human_review  [risk high]  Run: factory review T-0001");
-    expect(text).toContain("  T-0002  human_review  [risk medium]  Run: factory review T-0002");
+    expect(text).toContain("  T-0001  human_review  [risk high]  Run: apptoria review T-0001");
+    expect(text).toContain("  T-0002  human_review  [risk medium]  Run: apptoria review T-0002");
     expect(text).toContain(
-      "  T-0003  human_review  [risk low: the default branch moved since this change started]  Run: factory review T-0003",
+      "  T-0003  human_review  [risk low: the default branch moved since this change started]  Run: apptoria review T-0003",
     );
-    expect(text).toContain("  T-0004  risk  Run: factory review T-0004");
+    expect(text).toContain("  T-0004  risk  Run: apptoria review T-0004");
     expect(text).not.toContain("  T-0005  risk");
 
-    expect(nextStepHints({ ...records[3] }, "factory")).toEqual([
-      "Run: factory review T-0004  (the change, its reviews, and the verdicts)",
-      'Then: factory approve T-0004 to merge it into the default branch, or factory reject T-0004 --comments "<what to change>"',
-      "Or: factory resume T-0004 to classify it and let a low-risk change merge on its own",
+    expect(nextStepHints({ ...records[3] }, "apptoria")).toEqual([
+      "Run: apptoria review T-0004  (the change, its reviews, and the verdicts)",
+      'Then: apptoria approve T-0004 to merge it into the default branch, or apptoria reject T-0004 --comments "<what to change>"',
+      "Or: apptoria resume T-0004 to classify it and let a low-risk change merge on its own",
     ]);
-    expect(nextStepHints({ ...records[4] }, "factory")).toEqual([]);
-    expect(nextStepHints({ ...records[0] }, "factory", "high")[0]).toBe(
-      "Run: factory review T-0001  (risk high: the change, its reviews, and the verdicts)",
+    expect(nextStepHints({ ...records[4] }, "apptoria")).toEqual([]);
+    expect(nextStepHints({ ...records[0] }, "apptoria", "high")[0]).toBe(
+      "Run: apptoria review T-0001  (risk high: the change, its reviews, and the verdicts)",
     );
   });
 });
@@ -354,7 +354,7 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () => {
+describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, () => {
   let base: string;
   let repo: string;
   let env: Record<string, string>;
@@ -417,7 +417,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
       "Created T-0001: Add a health endpoint (feature, en, project demo-app",
     );
     expect(c.text()).toContain("T-0001 is awaiting_answers: 1 question, round 1");
-    expect(c.text()).toContain("Run: factory resume T-0001");
+    expect(c.text()).toContain("Run: apptoria resume T-0001");
   });
 
   it("resumes on a terminal, takes the suggested answer, and ends at human_review", async () => {
@@ -449,7 +449,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
     expect(text).toContain("Risk: medium (rules medium, model low)");
     expect(text).toContain("Risk gate: action_required: the change is medium risk");
     expect(text).toContain(
-      "Run: factory review T-0001  (risk medium: the change, its reviews, and the verdicts)",
+      "Run: apptoria review T-0001  (risk medium: the change, its reviews, and the verdicts)",
     );
   });
 
@@ -580,7 +580,7 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
       expect(await run(["resume", id], refused.io)).toBe(2);
       expect(refused.text()).toContain(`${id} is blocked: `);
       expect(refused.text()).toContain(
-        `Retrying will not change this. Fix the cause, then run: factory resume ${id} --force`,
+        `Retrying will not change this. Fix the cause, then run: apptoria resume ${id} --force`,
       );
       expect(refused.text()).not.toContain(`Retrying ${id}.`);
     }

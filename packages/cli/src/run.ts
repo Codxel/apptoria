@@ -79,8 +79,9 @@ import { workerCommand } from "./worker-command.js";
 export { apiKeyLine, apiKeyLines, providersInUse } from "./engine-report.js";
 export type { Io } from "./io.js";
 
-const HELP = `Usage: corepack pnpm factory <command> [options]
-(from the factory folder; pnpm factory with pnpm on the path, or factory when linked)
+const HELP = `Usage: corepack pnpm apptoria <command> [options]
+(from the ApptorIA folder; pnpm apptoria with pnpm on the path, or apptoria when linked;
+the old name factory still works for now)
 
 Commands:
   task "<text>" --repo <path>   Create a task for a product repo and run it
@@ -251,7 +252,7 @@ Environment:
 
 One key variable per provider in use (environment or .env in this folder):
   ANTHROPIC_API_KEY      Claude Console API key with a spend limit (provider anthropic)
-  GITHUB_TOKEN           Optional, for factory publish to an https://github.com/ remote only`;
+  GITHUB_TOKEN           Optional, for apptoria publish to an https://github.com/ remote only`;
 
 async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<StatusDetails> {
   const runLog = new FsRunLog({ runsDir });
@@ -275,7 +276,7 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
   return details;
 }
 
-/** The live runner and the live leases, for the board of `factory status` (design 6.3). */
+/** The live runner and the live leases, for the board of `apptoria status` (design 6.3). */
 async function runnerBoard(env: RuntimeEnv, store: SqliteTaskStore): Promise<RunnerBoard> {
   const registry = new SqliteRunnerRegistry({ path: env.dbPath });
   try {
@@ -337,7 +338,7 @@ async function failureClassCounts(
   return Object.fromEntries(FAILURE_CLASSES.map((c) => [c, counts[c] ?? 0]));
 }
 
-/** `factory status T-NNNN`: the detail view of one task. Spends nothing, needs no config. */
+/** `apptoria status T-NNNN`: the detail view of one task. Spends nothing, needs no config. */
 async function statusOfTask(id: string, io: Io): Promise<number> {
   const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
   const store = new SqliteTaskStore({ path: env.dbPath });
@@ -427,7 +428,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
     case "status": {
       const { positionals } = parse(rest, {});
       if (positionals.length > 0) {
-        return statusOfTask(requireTaskId(positionals, "factory status [T-NNNN]"), io);
+        return statusOfTask(requireTaskId(positionals, "apptoria status [T-NNNN]"), io);
       }
       const env = loadRuntimeEnv(io.env, io.homeDir, io.factoryRoot);
       const store = new SqliteTaskStore({ path: env.dbPath });

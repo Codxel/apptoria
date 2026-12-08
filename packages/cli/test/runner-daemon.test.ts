@@ -475,9 +475,11 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     );
     expect(mainOf(schemaRepo)).toBe("chore: init");
     const status = cli(fx, ["status"]);
-    // The command prefix depends on how the CLI was started (for example "pnpm factory" on CI).
+    // The command prefix depends on how the CLI was started (for example "pnpm apptoria" on CI).
     expect(status.out).toMatch(
-      new RegExp(`  ${schemaId}  human_review  \\[risk high\\]  Run: .*factory review ${schemaId}`),
+      new RegExp(
+        `  ${schemaId}  human_review  \\[risk high\\]  Run: .*apptoria review ${schemaId}`,
+      ),
     );
     expect(status.out).toContain("Waiting for you (1)");
     const notices = readFileSync(join(fx.home, "runner", "notices.jsonl"), "utf8");

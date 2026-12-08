@@ -40,7 +40,7 @@ export type ReviewRound = {
   };
 };
 
-/** Everything `factory review` shows (design section 7). Read-only; spends nothing. */
+/** Everything `apptoria review` shows (design section 7). Read-only; spends nothing. */
 export type ReviewSummary = {
   record: TaskRecord;
   goal?: string;
@@ -77,7 +77,7 @@ export type ReviewSummaryDeps = {
   pathExists: (path: string) => boolean;
 };
 
-/** The data of `factory review T-NNNN`: never writes, never takes the task lock. */
+/** The data of `apptoria review T-NNNN`: never writes, never takes the task lock. */
 export async function reviewSummary(
   deps: ReviewSummaryDeps,
   tenantId: string,

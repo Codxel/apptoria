@@ -29,9 +29,9 @@ import { buildId, cliEntry, runnerPaths } from "./runner-process.js";
 import { EXIT, parse, UsageError } from "./task-command.js";
 
 const USAGE =
-  "factory backup [--to <dir>] [--no-mirror] | backup --list | backup --verify <id> | backup restore <id|path> --into <empty folder> [--keep-locations]";
+  "apptoria backup [--to <dir>] [--no-mirror] | backup --list | backup --verify <id> | backup restore <id|path> --into <empty folder> [--keep-locations]";
 
-/** A backup is called old in `factory status` after this long (design 6.3). */
+/** A backup is called old in `apptoria status` after this long (design 6.3). */
 export const BACKUP_WARN_AGE_MS = 48 * HOUR_MS;
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -69,7 +69,7 @@ async function backupSettings(
   };
 }
 
-/** `factory backup` (design 9 and 6.1). */
+/** `apptoria backup` (design 9 and 6.1). */
 export async function backupCommand(argv: string[], io: Io): Promise<number> {
   if (argv[0] === "restore") return restoreCommand(argv.slice(1), io);
   const { values, positionals } = parse(argv, {
@@ -252,7 +252,7 @@ async function restoreCommand(argv: string[], io: Io): Promise<number> {
   const ref = positionals[0];
   if (positionals.length !== 1 || ref === undefined || values.into === undefined) {
     throw new UsageError(
-      "Usage: factory backup restore <id|path> --into <empty folder> [--keep-locations]",
+      "Usage: apptoria backup restore <id|path> --into <empty folder> [--keep-locations]",
     );
   }
   const env = envOf(io);
@@ -294,7 +294,7 @@ async function restoreCommand(argv: string[], io: Io): Promise<number> {
   return EXIT.ok;
 }
 
-/** The `Last backup:` line of `factory status` (design 6.3). */
+/** The `Last backup:` line of `apptoria status` (design 6.3). */
 export async function lastBackupLine(env: RuntimeEnv, prefix: string, now: Date): Promise<string> {
   const latest = await newestComplete(env.backupsDir);
   if (!latest?.manifest) {
@@ -308,7 +308,7 @@ export async function lastBackupLine(env: RuntimeEnv, prefix: string, now: Date)
   return line;
 }
 
-/** Runs `factory backup --scheduled` as a child process and returns its exit code and output. */
+/** Runs `apptoria backup --scheduled` as a child process and returns its exit code and output. */
 export function runScheduledBackup(input: {
   factoryRoot: string;
   env: Record<string, string | undefined>;
@@ -339,7 +339,7 @@ export function runScheduledBackup(input: {
 /**
  * The daily backup job of the runner (design 5.8): due when the newest complete backup is older
  * than `intervalHours` (or there is none), and at most once an hour, so a failing backup is not
- * retried on every tick. It runs `factory backup --scheduled` as a child process; the result goes
+ * retried on every tick. It runs `apptoria backup --scheduled` as a child process; the result goes
  * to the runner log, and a failure or a partial backup is a `warn` notice (written by the command;
  * a crashed child by the job).
  */

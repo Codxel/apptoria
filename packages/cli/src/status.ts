@@ -63,8 +63,8 @@ export function shortTime(iso: string, now: Date): string {
     : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
 }
 
-/** The `Runner:` header line of `factory status`. */
-export function renderRunnerLine(board: RunnerBoard, prefix = "factory"): string {
+/** The `Runner:` header line of `apptoria status`. */
+export function renderRunnerLine(board: RunnerBoard, prefix = "apptoria"): string {
   const { runner } = board;
   if (!runner) return `Runner: not running. Start it with: ${prefix} runner start`;
   return `Runner: running (pid ${runner.pid}, ${board.leases.length} of ${runner.slots} slots, since ${shortTime(runner.startedAt, board.now)})`;
@@ -82,14 +82,14 @@ export function taskMarker(record: TaskRecord, board: RunnerBoard): string {
 }
 
 /**
- * Renders the task board shown by `factory status`. Pure, so it is easy to test. With `board`,
+ * Renders the task board shown by `apptoria status`. Pure, so it is easy to test. With `board`,
  * each task gets its runner marker and a closing "Waiting for you" block lists every task that
  * waits on the Operator with its next command (`hints`).
  */
 export function renderStatus(
   records: TaskRecord[],
   details: StatusDetails = new Map(),
-  prefix = "factory",
+  prefix = "apptoria",
   board?: RunnerBoard,
   hints: (record: TaskRecord) => string[] = () => [],
 ): string {
@@ -138,7 +138,7 @@ export function renderStatus(
 /** Refused tool calls of one step, by tool and rule. */
 export type DeniedGroup = { step: string; tool: string; ruleId: string; count: number };
 
-/** What `factory status T-NNNN` shows (design 8.7). */
+/** What `apptoria status T-NNNN` shows (design 8.7). */
 export type TaskDetail = {
   record: TaskRecord;
   run?: RunState;

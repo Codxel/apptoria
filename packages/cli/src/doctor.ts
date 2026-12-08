@@ -169,7 +169,7 @@ async function brainLines(env: RuntimeEnv): Promise<string[]> {
   const templates = templatesDir(brainDir);
   if (!existsSync(templates)) {
     lines.push(
-      `Stack profiles: none (${templates} is missing; factory new cannot start a product)`,
+      `Stack profiles: none (${templates} is missing; apptoria new cannot start a product)`,
     );
   } else {
     const stacks = await listStacks(brainDir).catch(() => []);
@@ -222,7 +222,7 @@ async function mergeHookLines(
 }
 
 /**
- * `factory doctor`: key-free checks, no model call (design 8.7). Exit 0 when a real run can
+ * `apptoria doctor`: key-free checks, no model call (design 8.7). Exit 0 when a real run can
  * start, 1 otherwise. Optional pieces (screenshots) are reported but never fail the check.
  */
 export async function doctorCommand(

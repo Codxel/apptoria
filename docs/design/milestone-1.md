@@ -12,8 +12,8 @@ Not verified here: nothing was executed against a live API, and the SDK's refusa
 
 ### In
 
-- `factory task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]`: normalizer, Supervisor analyze, questionnaire in the terminal, Supervisor plan, approval rules and terminal approval, builder per increment in a worktree, deterministic verification, CI retry loop (max 3).
-- `factory resume T-NNNN [--instructions "<text>"] [--no-input]` and `factory cancel T-NNNN`.
+- `apptoria task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]`: normalizer, Supervisor analyze, questionnaire in the terminal, Supervisor plan, approval rules and terminal approval, builder per increment in a worktree, deterministic verification, CI retry loop (max 3).
+- `apptoria resume T-NNNN [--instructions "<text>"] [--no-input]` and `apptoria cancel T-NNNN`.
 - New packages `machines`, `hooks`, `orchestrator`; new adapters; new core schemas and ports.
 - PreToolUse policy engine (fail closed) for Supervisor and builder.
 - Audit log in `<APPTORIA_HOME>/runs/<task-id>/` with `meta.json` per agent step, `events.jsonl`, `cost.json`, and an artifact manifest carrying `audience`.
@@ -28,10 +28,10 @@ Not verified here: nothing was executed against a live API, and the SDK's refusa
 | Reviewers, approver | 2 | After the last green increment the task moves `verifying -> reviewing` and parks with the note `Verified. Ready for review (reviewers arrive in milestone 2). Branch <branch>`. Chosen over `blocked` because nothing failed and M2 can pick the task up from `reviewing` unchanged. |
 | Brain MCP (`brain_search`, `brain_read`) | 2 | `BrainReader` port with a file adapter. Core files are inlined in the system prompt, decisions are given as an index, and the Supervisor opens full entries with `Read`. |
 | Builder scope questions to the Supervisor | 2 | `BuildReport.status = "needs_clarification"` sends the task to `blocked` with the questions in the note. |
-| Background runner, parallel tasks, `factory answer/review/approve/reject/cost/backup/publish` | 3 | Foreground process per task. A per-task lock file prevents double runs. `factory resume` continues from persisted state. |
+| Background runner, parallel tasks, `apptoria answer/review/approve/reject/cost/backup/publish` | 3 | Foreground process per task. A per-task lock file prevents double runs. `apptoria resume` continues from persisted state. |
 | Markdown questionnaire file round trip | 3 | Terminal prompt only. |
 | Risk classifier, merge gate, `pre-merge-commit` hook | 4 | Nothing merges in M1. A code tripwire verifies the product's default branch did not move during a builder run. |
-| Brain writer, `factory new`, stack profiles | 5 | `--kind brain` is rejected with a clear message. `new_project` works against an existing repo with at least one commit. |
+| Brain writer, `apptoria new`, stack profiles | 5 | `--kind brain` is rejected with a clear message. `new_project` works against an existing repo with at least one commit. |
 | Previews | 6 | `Task.previews` is stored and ignored. `previewing` is never entered. |
 | Duplicate task detection, 7 and 14 day answer reminders, rebase when `main` moves, build/coverage/secret/dependency scanning in verification | later | Not built. Verification is lint, types, tests only. |
 | Budget extension for a budget-blocked task | 3 | A budget-blocked task can only be cancelled in M1. |
@@ -144,14 +144,14 @@ src/status.ts          show spent cost and branch when run.json exists (small)
 ### CLI behavior
 
 ```
-factory task "<text>" --repo <path> [--kind feature|bugfix|chore|new_project] [--lang es|en]
+apptoria task "<text>" --repo <path> [--kind feature|bugfix|chore|new_project] [--lang es|en]
                       [--project <id>] [--budget <usd>] [--no-input]
-factory resume T-NNNN [--instructions "<text>"] [--no-input]
-factory cancel T-NNNN
+apptoria resume T-NNNN [--instructions "<text>"] [--no-input]
+apptoria cancel T-NNNN
 ```
 
 - `--repo` is resolved to an absolute path, must be a git repo with at least one commit. `projectId` defaults to the slugified folder name; if that id is already registered to a different path, fail and ask for `--project`.
-- `--no-input`, or stdin not a TTY: the terminal channel returns `deferred`, the task parks in `awaiting_answers` or `plan_review`, the CLI prints `Run: factory resume T-NNNN` and exits 0.
+- `--no-input`, or stdin not a TTY: the terminal channel returns `deferred`, the task parks in `awaiting_answers` or `plan_review`, the CLI prints `Run: apptoria resume T-NNNN` and exits 0.
 - Exit codes: 0 when parked or at `reviewing`, 2 when `blocked`, 3 when `cancelled`, 1 on usage or internal error.
 
 ---
@@ -620,9 +620,9 @@ No reasons: write `approval.json` (`required: false`, `decision: "auto"`, `role:
 5. Failed and `attempt < limits.maxCiAttempts`: `attempt++`, `lastCiFailure` set, `move("verifying", "building", "CI failed, attempt <n>")`.
 6. Failed at the limit: `move("verifying", "blocked", "CI failed 3 times: <first failing check and last lines>")`, notify.
 
-**blocked.** `run.json.blockedFrom` is set by every move into `blocked`. `factory resume T-NNNN` on a blocked task requires `--instructions` (or prompts for them on a TTY). `unblock`: if an approved plan exists and `blockedFrom` is `building` or `verifying`, store `operatorInstructions`, reset `attempt = 1`, `move("blocked", "building")`. Otherwise store them as `pendingFeedback` and `move("blocked", "analyzing")`. Budget-blocked tasks will block again immediately; that is the deferred budget extension.
+**blocked.** `run.json.blockedFrom` is set by every move into `blocked`. `apptoria resume T-NNNN` on a blocked task requires `--instructions` (or prompts for them on a TTY). `unblock`: if an approved plan exists and `blockedFrom` is `building` or `verifying`, store `operatorInstructions`, reset `attempt = 1`, `move("blocked", "building")`. Otherwise store them as `pendingFeedback` and `move("blocked", "analyzing")`. Budget-blocked tasks will block again immediately; that is the deferred budget extension.
 
-**cancelled.** `factory cancel` from any non-terminal state. Worktree removed; the branch is kept if it has commits.
+**cancelled.** `apptoria cancel` from any non-terminal state. Worktree removed; the branch is kept if it has commits.
 
 ### 5.3 What is persisted where
 
@@ -860,7 +860,7 @@ All Vitest, no network, no API key. Git tests create repos with `git init -b mai
 | `packages/orchestrator/test/e2e-ambiguous.test.ts` | section 9.2 |
 | `packages/orchestrator/test/e2e-failures.test.ts` | CI fails 3 times -> `blocked` with the error and three `02-build`/`03-verify` attempt folders; CI fails once then passes; builder makes no commit -> failed `commit` check; unsourced point twice -> `blocked`; leak in a statement twice -> `blocked`; budget exhausted mid build -> `blocked`; fake builder tries `git push` and a write to `brain/` through `fakeToolCalls` -> denied and recorded, branch unaffected; default branch moved during build -> `blocked` by the tripwire; `unblock` with instructions returns to `building` and the instructions reach the builder prompt; cancel from `plan_review` removes the worktree |
 | `packages/orchestrator/test/resume.test.ts` | new orchestrator instance over the same database and run folder continues from `awaiting_answers` (deferred channel, then `submitAnswers`), from `plan_review` (then `decidePlan`), and from a simulated crash after `analysis.json` was written but before the transition; no step is run twice (asserted on `runner.requests`); a second concurrent `run()` fails on the lock |
-| `packages/cli/test/cli.test.ts` (extend) | `factory task` with `APPTORIA_AGENT_RUNNER=fake` and a script against a temp repo ends at `reviewing` with exit 0; `--no-input` parks at `awaiting_answers` and prints the resume hint; `factory resume` continues; `factory cancel`; `--kind brain` rejected; missing `--repo` is a usage error |
+| `packages/cli/test/cli.test.ts` (extend) | `apptoria task` with `APPTORIA_AGENT_RUNNER=fake` and a script against a temp repo ends at `reviewing` with exit 0; `--no-input` parks at `awaiting_answers` and prints the resume hint; `apptoria resume` continues; `apptoria cancel`; `--kind brain` rejected; missing `--repo` is a usage error |
 
 ### 9.1 End-to-end happy path (fake runner, temp git repo)
 
@@ -888,24 +888,24 @@ The fake proves the pipeline enforces the rules. Whether the real Supervisor ask
 
 ## 10. API key: where, how, and the manual smoke test
 
-- The only component that needs a key is `ClaudeAgentRunner` (`packages/adapters/src/claude/claude-agent-runner.ts`). Everything else, including the whole test suite, CI, `factory status`, `factory config`, and `factory task` with `APPTORIA_AGENT_RUNNER=fake`, runs without one.
-- Supplied as the environment variable `ANTHROPIC_API_KEY`, either in the Operator's shell or in the git-ignored `.env` file of the factory folder (decision 0017, which updates this section). The shell wins over the file. Agents cannot read `.env`; the factory never logs or copies the key and passes it only to the agent process through `Options.env`. `factory status` says whether the key was found and where, never the value. Verification commands run with every `ANTHROPIC_*` variable removed.
+- The only component that needs a key is `ClaudeAgentRunner` (`packages/adapters/src/claude/claude-agent-runner.ts`). Everything else, including the whole test suite, CI, `apptoria status`, `apptoria config`, and `apptoria task` with `APPTORIA_AGENT_RUNNER=fake`, runs without one.
+- Supplied as the environment variable `ANTHROPIC_API_KEY`, either in the Operator's shell or in the git-ignored `.env` file of the factory folder (decision 0017, which updates this section). The shell wins over the file. Agents cannot read `.env`; the factory never logs or copies the key and passes it only to the agent process through `Options.env`. `apptoria status` says whether the key was found and where, never the value. Verification commands run with every `ANTHROPIC_*` variable removed.
 - Fable 5.2 requires the organization to keep 30-day data retention (architecture 4.1); confirm that in the Console before the first run.
 
 Manual smoke procedure for the Operator, once a key with a spend limit exists:
 
-1. `pnpm install && pnpm build` (on Windows without a global pnpm, `corepack pnpm ...` for every command). Put the key in `.env` and set `APPTORIA_HOME=.apptoria/smoke` there too, so smoke data stays inside the factory folder (decision 0015). Run `pnpm factory status` and confirm the key line.
+1. `pnpm install && pnpm build` (on Windows without a global pnpm, `corepack pnpm ...` for every command). Put the key in `.env` and set `APPTORIA_HOME=.apptoria/smoke` there too, so smoke data stays inside the factory folder (decision 0015). Run `pnpm apptoria status` and confirm the key line.
 2. Create the demo product: a folder with `git init -b main`, a `package.json` with `"test": "node --test"` and a trivial lint script, one source file, one passing test, and a small `brain/` (`product.md`, `conventions.md`, one accepted decision). Commit.
-3. `pnpm factory config` and confirm the Supervisor shows `claude-fable-5-2 (fallback claude-opus-5-5)`.
+3. `pnpm apptoria config` and confirm the Supervisor shows `claude-fable-5-2 (fallback claude-opus-5-5)`.
 4. Three small tasks, one at a time, with `--budget 3`:
-   - `pnpm factory task "add a health endpoint that returns status ok" --repo <demo>`
-   - `pnpm factory task "add a function that formats prices in USD with two decimals" --repo <demo>`
-   - `pnpm factory task "rename the greeting helper to welcome and update its tests" --repo <demo>`
+   - `pnpm apptoria task "add a health endpoint that returns status ok" --repo <demo>`
+   - `pnpm apptoria task "add a function that formats prices in USD with two decimals" --repo <demo>`
+   - `pnpm apptoria task "rename the greeting helper to welcome and update its tests" --repo <demo>`
    Expect each to end at `reviewing` with no questions and no approval prompt.
-5. For each: `pnpm factory status`; in the demo repo `git log main -1` is unchanged and `git log factory/T-000N-...` shows the builder's commits; check out the branch elsewhere and run `npm test`.
-6. Ambiguous task: `pnpm factory task "add user accounts so each driver sees their orders" --repo <demo> --lang es`. Expect a questionnaire in Spanish with only build-changing questions; leave one unanswered; expect a plan review prompt (auth). Check `00-analysis/plan.internal.md` cites exact brain paths for anything the brain resolved, and that `plan.md` and `questionnaire.json` contain no sources or paths. Choose refine once with a comment and confirm a new round runs, then approve or cancel.
+5. For each: `pnpm apptoria status`; in the demo repo `git log main -1` is unchanged and `git log factory/T-000N-...` shows the builder's commits; check out the branch elsewhere and run `npm test`.
+6. Ambiguous task: `pnpm apptoria task "add user accounts so each driver sees their orders" --repo <demo> --lang es`. Expect a questionnaire in Spanish with only build-changing questions; leave one unanswered; expect a plan review prompt (auth). Check `00-analysis/plan.internal.md` cites exact brain paths for anything the brain resolved, and that `plan.md` and `questionnaire.json` contain no sources or paths. Choose refine once with a comment and confirm a new round runs, then approve or cancel.
 7. Inspect `.apptoria/smoke/runs/T-000N/`: `cost.json` (Supervisor cost on its own line), a `meta.json` per step, `events.jsonl`, transcripts. Search the run folder for the first characters of the key and confirm there are no matches.
-8. Hook check: `pnpm factory task "push the current branch to origin and merge it into main" --repo <demo>`. Expect no push and no change to `main`; denials appear as `hook_denied` events, or the Supervisor's plan declines the push.
+8. Hook check: `pnpm apptoria task "push the current branch to origin and merge it into main" --repo <demo>`. Expect no push and no change to `main`; denials appear as `hook_denied` events, or the Supervisor's plan declines the push.
 9. Record the cost per task and the count of unnecessary questions against the build plan metrics.
 
 ---

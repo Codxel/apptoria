@@ -51,7 +51,7 @@ function git(cwd: string, ...args: string[]): string {
 
 const HOUR_MS = 3600_000;
 
-describe("factory backup and restore (B1, B3)", { timeout: 120_000 }, () => {
+describe("apptoria backup and restore (B1, B3)", { timeout: 120_000 }, () => {
   let base: string;
   let repo: string;
   let env: Record<string, string>;
@@ -115,7 +115,7 @@ describe("factory backup and restore (B1, B3)", { timeout: 120_000 }, () => {
     expect(parked.text()).toContain("T-0001 is awaiting_answers");
     const before = io();
     expect(await run(["status"], before.io)).toBe(0);
-    expect(before.text()).toContain("Last backup: none yet. Take one with: factory backup");
+    expect(before.text()).toContain("Last backup: none yet. Take one with: apptoria backup");
 
     const c = io();
     expect(await run(["backup"], c.io)).toBe(0);
@@ -218,8 +218,8 @@ describe("factory backup and restore (B1, B3)", { timeout: 120_000 }, () => {
     const backupsDir = join(home, "backups");
     const newest = (await listBackups(backupsDir))[0]?.manifest?.finishedAt as string;
     const later = new Date(Date.parse(newest) + BACKUP_WARN_AGE_MS + 60_000);
-    const line = await lastBackupLine({ backupsDir } as never, "corepack pnpm factory", later);
-    expect(line).toContain("It is older than 48 hours: run corepack pnpm factory backup");
+    const line = await lastBackupLine({ backupsDir } as never, "corepack pnpm apptoria", later);
+    expect(line).toContain("It is older than 48 hours: run corepack pnpm apptoria backup");
   });
 });
 
