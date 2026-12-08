@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import {
   FsRunLog,
   SqliteCostLedger,
+  SqlitePreviewStore,
   SqliteRunnerRegistry,
   SqliteTaskStore,
 } from "@apptoria/adapters";
@@ -17,6 +18,8 @@ import {
   loadRuntimeEnv,
   MACHINES,
   MergeDecisionSchema,
+  type PreviewRow,
+  previewSettings,
   type Review,
   ReviewerKindSchema,
   ReviewSchema,
@@ -54,6 +57,14 @@ import { defaultIo, type Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { newCommand } from "./new-command.js";
 import { planCommand } from "./plan-command.js";
+import { previewCommand } from "./preview-command.js";
+import {
+  feedbackLine,
+  feedbackState,
+  isServed,
+  previewModeText,
+  previewStatusLines,
+} from "./preview-view.js";
 import { projectsCommand, publishCommand } from "./publish-command.js";
 import { reviewCommand } from "./review-command.js";
 import { runnerCommand } from "./runner-command.js";
@@ -94,6 +105,11 @@ Commands:
       --foreground                              Run it in this terminal, even when a runner runs
       --priority low|normal|urgent              Order in the runner's queue (default normal)
       --no-auto-merge                           Never merge it on its own, even when low risk
+      --previews off|per_milestone|every_n_tasks|daily|on_demand
+                                                When to make a local preview (default: the
+                                                product's brain/factory.json, else per_milestone
+                                                for new_project and off otherwise)
+      --every <n>                               With every_n_tasks: preview every nth task
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
       --instructions-file <path>                The same, read from a text file
@@ -127,6 +143,18 @@ Commands:
       --comments "<text>"                       What to change (this or --comments-file is required)
       --comments-file <path>                    The same, read from a text file
       --foreground                              Continue here, even when a runner runs
+  preview [T-NNNN]              Local previews: every preview, or those of one task with the
+                                note to test and the feedback (served by the background runner
+                                on localhost; the browser opens only with --open)
+      --open Pn                                 Open it in the browser; a stopped one starts again
+      --no-browser                              With --open: print the URL only
+      --stop [Pn]                               Stop one preview, or every running one of the task
+      --now                                     Make a preview of the newest verified commit
+      --feedback "<text>"                       A comment on the newest preview; it goes into the
+                                                analysis when the next increment is verified
+      --feedback-file <path>                    The same, read from a text file
+      --on Pn                                   With --feedback: comment on this preview
+      --json                                    Machine-readable output
   cancel T-NNNN                 Cancel a task (a running one is stopped first); its worktree goes
                                 away, a branch with commits stays
   status [T-NNNN]               Show the runner, every task and its state, and what waits for
@@ -221,7 +249,8 @@ Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, p
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged, 2 refused (the task is unchanged). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
-running. runner stop: 1 still running after the wait. hooks install: 2 a product could not be protected. new: 1 an unknown stack profile. brain approve,
+running. runner stop: 1 still running after the wait. preview: 2 refused (no runner, previews off,
+removed, did not start, a finished task). hooks install: 2 a product could not be protected. new: 1 an unknown stack profile. brain approve,
 apply, and revert: 0 applied or nothing to do, 2 refused (nothing changed). brain learn: 2 refused (no
 budget, the daily cap) or the step failed. Other commands: 0 success.
 Any command: 1 usage or internal error.
@@ -246,6 +275,7 @@ Environment:
                          waits for approve
   APPTORIA_LEARNING      off (or 0, false): no learning step in this session; tasks end done
                          with "learning is off"
+  APPTORIA_PREVIEWS      off (or 0, false): no preview is recorded or started in this session
   APPTORIA_BACKUP_DIR    Off-machine folder every backup is copied to (it must exist)
   APPTORIA_BROWSER_CHANNEL   Browser for UI screenshots, for example chrome or msedge
                          (default: Chrome, then Edge, then a Chromium under <home>/browsers)
@@ -288,6 +318,22 @@ async function runnerBoard(env: RuntimeEnv, store: SqliteTaskStore): Promise<Run
     };
   } finally {
     await registry.close();
+  }
+}
+
+/** The previews the live runner serves now (milestone 6 design 11.2). */
+export async function servedPreviews(
+  env: RuntimeEnv,
+  liveRunnerId: string | undefined,
+): Promise<PreviewRow[]> {
+  if (liveRunnerId === undefined) return [];
+  const previews = new SqlitePreviewStore({ path: env.dbPath });
+  try {
+    return (await previews.list(env.tenantId, { statuses: ["running"] })).filter((r) =>
+      isServed(r, liveRunnerId),
+    );
+  } finally {
+    await previews.close();
   }
 }
 
@@ -377,6 +423,13 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
     const learning = LearningSchema.safeParse(await read(RUN_PATHS.learning));
     const proposal = BrainProposalSchema.safeParse(await read(RUN_PATHS.proposal));
     const failureClasses = await failureClassCounts(runLog, ref);
+    const previewStore = new SqlitePreviewStore({ path: env.dbPath });
+    const previewRows = await previewStore
+      .list(env.tenantId, { taskId: id })
+      .finally(() => previewStore.close());
+    const liveRunnerId = (await runnerBoard(env, store)).runner?.runnerId;
+    const shownRows = previewRows.filter((r) => r.status !== "removed");
+    const showPreviews = record.task.previews.mode !== "off" || previewRows.length > 0;
     const brainWaiting = proposal.success
       ? proposal.data.entries.some(
           (e) => e.status === "pending_approval" || e.status === "pending_apply",
@@ -399,6 +452,15 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
           ...(learning.success ? { learning: learning.data } : {}),
           ...(proposal.success ? { entries: proposal.data.entries } : {}),
           ...(failureClasses ? { failureClasses } : {}),
+          ...(showPreviews
+            ? {
+                previews: {
+                  mode: previewModeText(record),
+                  lines: previewStatusLines(shownRows, liveRunnerId),
+                  feedback: feedbackLine(await feedbackState(runLog, ref)),
+                },
+              }
+            : {}),
         },
         nextStepHints(
           record,
@@ -425,6 +487,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return resumeCommand(rest, io);
     case "cancel":
       return cancelCommand(rest, io);
+    case "preview":
+      return previewCommand(rest, io);
     case "status": {
       const { positionals } = parse(rest, {});
       if (positionals.length > 0) {
@@ -436,6 +500,15 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         const records = await store.list(env.tenantId);
         const prefix = commandPrefix(io.env);
         const board = await runnerBoard(env, store);
+        const catalog = describeEngines(env, io);
+        const report = await engineReport(env, catalog);
+        const served = await servedPreviews(env, board.runner?.runnerId);
+        if (board.runner) {
+          board.previews = {
+            running: served.length,
+            max: previewSettings(report.config).maxRunning,
+          };
+        }
         const defects = await newDefectCount(env, new Date(Date.now() - 7 * 86_400_000));
         io.out(
           `Factory data: ${env.home}  (tenant ${env.tenantId})${defects > 0 ? `  defects: ${defects} new (${prefix} failures)` : ""}`,
@@ -444,8 +517,6 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         if (board.runner && board.runner.build !== buildId(io.factoryRoot)) {
           io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);
         }
-        const catalog = describeEngines(env, io);
-        const report = await engineReport(env, catalog);
         const ledger = new SqliteCostLedger({ path: env.dbPath });
         try {
           const cap = report.config ? dailyCapUsd(report.config, env) : undefined;
@@ -466,6 +537,15 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
             (record) => nextStepHints(record, prefix),
           ),
         );
+        if (served.length > 0) {
+          io.out("");
+          io.out(`Previews running (${served.length})`);
+          for (const row of served) {
+            io.out(
+              `  ${row.taskId}  ${row.previewId}  ${row.url ?? ""}  Run: ${prefix} preview ${row.taskId}`,
+            );
+          }
+        }
         for (const line of renderBrainWaiting(await waitingRows(env), prefix)) io.out(line);
       } finally {
         await store.close();
@@ -524,6 +604,11 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const learning = learningSettings(config);
       io.out(`learning: ${JSON.stringify(learning)}`);
       for (const line of learningLines(env, config)) io.out(line);
+      const previews = previewSettings(config);
+      const previewsWhy = env.previewsOff ? " (off in this session: APPTORIA_PREVIEWS)" : "";
+      io.out(`previews: ${JSON.stringify(previews)}${previewsWhy}`);
+      const note = config.machines.previewNote;
+      io.out(`preview note: ${note.provider}/${note.model}, max $${note.maxBudgetUsd} per note`);
       const writer = config.machines.brainWriter;
       io.out(
         `brain writer: ${writer.provider}/${writer.model}, max $${writer.maxBudgetUsd} per run`,

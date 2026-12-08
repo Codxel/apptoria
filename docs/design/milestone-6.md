@@ -882,6 +882,16 @@ Help text (`run.ts`) gains `preview` and the two `task` flags. `.env.example` ga
 
 Notices are internal (the Operator's terminal and the runner's notice file). The browser is never opened by a notice.
 
+As built (WP8):
+- `preview-command.ts` is the only CLI file that names `UrlOpener` (O13); the read-only views it shares with `status`, `review`, `approve`, and `runner` are in `preview-view.ts`. `--open` sets desired `running` and `lastOpenedAt` in one compare and set, so a supervisor that acts at the same moment is never overwritten; a row that is already served only gets `lastOpenedAt`.
+- `--now` for a unit and commit that already have a preview (design 5.3 step 1 returns that row) prints `Preview P2 of T-0042 already exists for I2 at a1b2c3d (<status>). Open it: <prefix> preview T-0042 --open P2` instead of "recorded", because nothing new starts.
+- `--stop` sets desired `stopped` only for a row the live runner serves (`running` or `starting`); a row nothing serves (no live runner, a `requested` row, or a stopped or failed row whose `--open` is pending) is set `stopped` directly (a failed row keeps `failed`). `--stop Pn` takes the preview id as the second positional, since a flag cannot have an optional value.
+- `status T-NNNN` shows the previews block when the mode is not `off` or the task has preview rows. `doctor` names the browser command as the Operator knows it (`start` on Windows, else `open` or `xdg-open`), checks the port range only while previews are on, and adds the proxy warning of section 14.
+- `review` rewrites `previews/feedback-pending.txt` (one paragraph per waiting entry, so `reject` makes one change of each) every time it shows waiting feedback. A `reject` with that file does not mark the entries used, so the fix round waits at `human_review` again and `approve` prints that the feedback was not used; the Operator decides.
+- The feedback notice reads `Feedback P2/F1 goes into the analysis (round 2). ...`: the terminal and the runner already put `T-0042: ` in front of every notice.
+- The ready, failed, and exit notices come from the runner, so they go to its notice file (`apptoria runner logs --notices`), not to the terminal that ran the task.
+- `examples/preview-smoke` (scripts and app) is committed with WP8 because X5 and X6 use it.
+
 ---
 
 ## 12. Cost controls

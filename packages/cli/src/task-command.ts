@@ -9,6 +9,8 @@ import {
   leaseIsDead,
   loadRuntimeEnv,
   NON_RETRYABLE,
+  type PreviewConfig,
+  PreviewConfigSchema,
   type RiskLevel,
   RunStateSchema,
   type RuntimeEnv,
@@ -141,9 +143,41 @@ export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
   return !noInput && Boolean(io.isTTY ?? false);
 }
 
+const PREVIEW_MODES: readonly PreviewConfig["mode"][] = [
+  "off",
+  "per_milestone",
+  "every_n_tasks",
+  "daily",
+  "on_demand",
+];
+
+/**
+ * `--previews <mode> [--every <n>]` (milestone 6 design 11.2): `--every` is required with
+ * `every_n_tasks` and refused otherwise. Undefined without `--previews`.
+ */
+export function previewsFlag(mode: unknown, every: unknown): PreviewConfig | undefined {
+  if (mode === undefined) {
+    if (every !== undefined) throw new UsageError("--every goes with --previews every_n_tasks");
+    return undefined;
+  }
+  if (!(PREVIEW_MODES as readonly string[]).includes(String(mode))) {
+    throw new UsageError(`--previews must be one of ${PREVIEW_MODES.join(", ")}`);
+  }
+  if (mode !== "every_n_tasks") {
+    if (every !== undefined) throw new UsageError("--every goes with --previews every_n_tasks");
+    return PreviewConfigSchema.parse({ mode });
+  }
+  const n = Number(every);
+  if (every === undefined || !Number.isInteger(n) || n < 1) {
+    throw new UsageError("--previews every_n_tasks needs --every <n>, a whole number of 1 or more");
+  }
+  return { mode: "every_n_tasks", n };
+}
+
 /**
  * `apptoria task "<text>" --repo <path> [--kind] [--lang] [--project] [--budget] [--no-input]
- * [--queue | --foreground] [--priority low|normal|urgent] [--no-auto-merge]`
+ * [--queue | --foreground] [--priority low|normal|urgent] [--no-auto-merge]
+ * [--previews <mode> [--every <n>]]`
  */
 export async function taskCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
@@ -157,7 +191,10 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     foreground: { type: "boolean" },
     priority: { type: "string" },
     "no-auto-merge": { type: "boolean" },
+    previews: { type: "string" },
+    every: { type: "string" },
   });
+  const previews = previewsFlag(values.previews, values.every);
   if (values.queue && values.foreground) {
     throw new UsageError("Use --queue or --foreground, not both");
   }
@@ -235,12 +272,17 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
       ...(budgetUsd !== undefined ? { budgetUsd } : {}),
       ...(priority ? { priority } : {}),
       ...(values["no-auto-merge"] ? { autoMerge: false } : {}),
+      ...(previews ? { previews } : {}),
     });
     const t = created.task;
     const urgency = t.priority === "normal" ? "" : `, priority ${t.priority}`;
     const manualMerge = values["no-auto-merge"] ? ", no automatic merge" : "";
+    const previewMode =
+      t.previews.mode === "off"
+        ? ""
+        : `, previews: ${t.previews.mode}${t.previews.mode === "every_n_tasks" ? ` every ${t.previews.n}` : ""}`;
     io.out(
-      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge})`,
+      `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge}${previewMode})`,
     );
     const waitingLine = waitingForTaskLine(
       await waitingRows(env, project.projectId),

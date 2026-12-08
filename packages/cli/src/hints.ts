@@ -109,3 +109,14 @@ export function nextStepHints(
       return [];
   }
 }
+
+/**
+ * The next commands for a task with a running preview (milestone 6 design 11.2): open it, then
+ * comment on it.
+ */
+export function previewHints(taskId: string, previewId: string, prefix: string): string[] {
+  return [
+    `Open it: ${prefix} preview ${taskId} --open ${previewId}`,
+    `Comment: ${prefix} preview ${taskId} --feedback "<text>"`,
+  ];
+}

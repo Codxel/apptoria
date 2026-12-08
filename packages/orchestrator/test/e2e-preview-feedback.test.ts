@@ -157,7 +157,7 @@ describe("feedback on previews (milestone 6 WP7)", { timeout: 300_000 }, () => {
       [2, "auto"],
     ]);
     expect(h.notifier.notices.map((n) => n.message)).toContain(
-      `${task.id}: feedback P1/F1 goes into the analysis (round 2). The plan is updated; you are asked only if the scope changes.`,
+      `Feedback P1/F1 goes into the analysis (round 2). The plan is updated; you are asked only if the scope changes.`,
     );
     // The entry is taken exactly once: the last increment's preview did not send it again.
     expect(moves.filter((m) => m.endsWith("->analyzing"))).toHaveLength(2);

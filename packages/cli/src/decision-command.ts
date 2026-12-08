@@ -2,6 +2,7 @@ import { MergeDecisionSchema, RiskSchema } from "@apptoria/core";
 import { DECISION_STATES, RUN_PATHS } from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
+import { feedbackState, notUsedLine } from "./preview-view.js";
 import {
   continueAndReport,
   EXIT,
@@ -57,6 +58,9 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
         `${id} is not waiting for your review (state ${record.state}). See: ${prefix} status ${id}`,
       );
     }
+    // Feedback that came after the last increment does not stop the Operator (design 9.5).
+    const { waiting } = await feedbackState(app.runLog, { tenantId: env.tenantId, taskId: id });
+    if (waiting.length > 0) io.out(notUsedLine(waiting));
     const result = await app.orchestrator.approveChange(env.tenantId, id, {
       decidedBy: env.operator,
       ...(comments ? { comments } : {}),

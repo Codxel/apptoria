@@ -266,7 +266,7 @@ export async function moveToAnalysis(
   await ctx.d.notifier.notify({
     taskId: ctx.task.id,
     level: "info",
-    message: `${ctx.task.id}: feedback ${list} goes into the analysis (round ${round}). The plan is updated; you are asked only if the scope changes.`,
+    message: `Feedback ${list} goes into the analysis (round ${round}). The plan is updated; you are asked only if the scope changes.`,
   });
   return "continue";
 }

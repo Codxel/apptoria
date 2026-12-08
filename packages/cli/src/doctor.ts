@@ -1,23 +1,29 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
+  accepts,
   type BrowserCandidate,
+  browserCommand,
   CLAUDE_ENGINE,
   FAKE_ENGINE,
   findBrowsers,
+  isPortFree,
   MIN_GIT_FOR_HOOKS,
   noBrowserReason,
   parseGitVersion,
   planGateHooks,
+  SqlitePreviewStore,
   SqliteProjectRegistry,
 } from "@apptoria/adapters";
 import {
   type FactoryConfig,
   learningSettings,
   loadRuntimeEnv,
+  type PreviewRow,
   type Project,
+  previewSettings,
   type RunnerInfo,
   type RuntimeEnv,
 } from "@apptoria/core";
@@ -51,7 +57,126 @@ export type DoctorProbes = {
   runner(env: RuntimeEnv): Promise<RunnerInfo | undefined>;
   /** The registered products, for their merge hooks. */
   projects(env: RuntimeEnv): Promise<Project[]>;
+  /** Whether a port of this machine can be bound (milestone 6 design 11.2). */
+  portFree?(port: number): Promise<boolean>;
+  /** Whether something answers on `127.0.0.1:<port>`. */
+  portAnswers?(port: number): Promise<boolean>;
+  /** Whether a command is on the path. */
+  commandFound?(file: string): boolean;
+  /** The preview rows of the tenant. */
+  previews?(env: RuntimeEnv): Promise<PreviewRow[]>;
 };
+
+/** Whether `file` is an executable on the path (with the Windows extensions there). */
+export function onPath(
+  file: string,
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter((d) => d !== "");
+  const exts =
+    platform === "win32"
+      ? ["", ...(env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").map((e) => e.toLowerCase())]
+      : [""];
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      try {
+        if (statSync(join(dir, `${file}${ext}`)).isFile()) return true;
+      } catch {
+        // Not in this folder.
+      }
+    }
+  }
+  return false;
+}
+
+/** The name the Operator knows for the browser command: `start` on Windows. */
+export function browserCommandName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "start" : browserCommand("<url>", platform).file;
+}
+
+/**
+ * The preview lines of `apptoria doctor` (milestone 6 design 11.2): on or off and why, the port
+ * range and its first free port, the limit, the browser command, previews waiting for cleanup,
+ * and ports of the range that answer while no runner runs. Never a problem: previews are optional.
+ */
+export async function previewLines(input: {
+  env: Pick<RuntimeEnv, "previewsOff">;
+  config?: FactoryConfig;
+  runnerLive: boolean;
+  rows: PreviewRow[];
+  portFree: (port: number) => Promise<boolean>;
+  portAnswers: (port: number) => Promise<boolean>;
+  commandFound: (file: string) => boolean;
+  ioEnv: Record<string, string | undefined>;
+  prefix: string;
+}): Promise<string[]> {
+  const settings = previewSettings(input.config);
+  const [from, to] = settings.portRange;
+  const lines: string[] = [];
+  const off = !settings.enabled
+    ? "off (previews.enabled: false in the config)"
+    : input.env.previewsOff
+      ? "off in this session (APPTORIA_PREVIEWS)"
+      : undefined;
+  if (off) {
+    lines.push(`Previews: ${off}`);
+  } else {
+    let firstFree: number | undefined;
+    for (let port = from; port <= to && firstFree === undefined; port++) {
+      if (await input.portFree(port)) firstFree = port;
+    }
+    lines.push(
+      `Previews: on, ports ${from}-${to} (${firstFree !== undefined ? `first free ${firstFree}` : "none free"}), at most ${settings.maxRunning} running, served by the background runner on localhost`,
+    );
+  }
+  const command = browserCommand("<url>").file;
+  const found = process.platform === "win32" || input.commandFound(command);
+  lines.push(
+    `Preview browser command: ${browserCommandName()} (${found ? "found" : `${command} not found; apptoria preview --open prints the URL to open by hand`})`,
+  );
+  if (!input.runnerLive) {
+    const cleanup = input.rows.filter((r) => r.desired === "removed" && r.status !== "removed");
+    if (cleanup.length > 0) {
+      lines.push(
+        `Previews waiting for cleanup: ${cleanup.length} (removed when the runner starts: ${input.prefix} runner start)`,
+      );
+    }
+    const ports: number[] = [];
+    const checks: Promise<void>[] = [];
+    for (let port = from; port <= to; port++) {
+      checks.push(
+        input.portAnswers(port).then((answers) => {
+          if (answers) ports.push(port);
+        }),
+      );
+    }
+    await Promise.all(checks);
+    if (ports.length > 0) {
+      ports.sort((a, b) => a - b);
+      lines.push(
+        `Preview ports that answer with no runner: ${ports.join(", ")} (a runner that was killed may have left them; the next runner start stops its own, or another program uses them)`,
+      );
+    }
+  }
+  for (const name of [
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "ALL_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "all_proxy",
+  ]) {
+    const value = input.ioEnv[name];
+    if (value && /:\/\/[^/@\s]+@/.test(value)) {
+      lines.push(
+        `Proxy: ${name} holds a user name; previews and verification pass it on to the product's commands`,
+      );
+      break;
+    }
+  }
+  return lines;
+}
 
 /** Whether `git --version` output names at least `min` (major, minor). */
 export function gitAtLeast(output: string, min: [number, number]): boolean {
@@ -98,6 +223,18 @@ export const defaultProbes: DoctorProbes = {
   },
   browser: (input) => findBrowsers(input)[0],
   runner: (env) => liveRunner(env),
+  portFree: (port) => isPortFree(port),
+  portAnswers: (port) => accepts("127.0.0.1", port, 300),
+  commandFound: (file) => onPath(file),
+  previews: async (env) => {
+    if (!existsSync(env.dbPath)) return [];
+    const store = new SqlitePreviewStore({ path: env.dbPath });
+    try {
+      return await store.list(env.tenantId);
+    } finally {
+      await store.close();
+    }
+  },
   projects: async (env) => {
     if (!existsSync(env.dbPath)) return [];
     const registry = new SqliteProjectRegistry({ path: env.dbPath });
@@ -319,6 +456,21 @@ export async function doctorCommand(
     if (runner.build !== build) {
       line(`Runner: it runs an older build than ${build}. Restart it: ${prefix} runner restart`);
     }
+  }
+  for (const text of await previewLines({
+    env,
+    ...(report.config ? { config: report.config } : {}),
+    runnerLive: runner !== undefined,
+    rows: await (probes.previews ?? defaultProbes.previews ?? (async () => []))(env).catch(
+      () => [],
+    ),
+    portFree: probes.portFree ?? (async () => true),
+    portAnswers: probes.portAnswers ?? (async () => false),
+    commandFound: probes.commandFound ?? (() => true),
+    ioEnv: io.env,
+    prefix,
+  })) {
+    line(text);
   }
   if (env.backupTargetDir) {
     line(

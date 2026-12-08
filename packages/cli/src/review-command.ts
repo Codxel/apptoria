@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { LearningSchema } from "@apptoria/core";
+import { join } from "node:path";
+import { LearningSchema, TERMINAL_STATES } from "@apptoria/core";
 import {
   type ReviewSummary,
   RUN_PATHS,
@@ -8,6 +9,7 @@ import {
 } from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
+import { feedbackState, localDateTime, type WaitingFeedback } from "./preview-view.js";
 import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
 import { parse, requireTaskId, setup, UsageError } from "./task-command.js";
 
@@ -116,6 +118,41 @@ export function renderReview(
   return lines;
 }
 
+/** Where `apptoria review` writes the waiting feedback texts for `reject --comments-file`. */
+export const FEEDBACK_PENDING_FILE = "previews/feedback-pending.txt";
+
+/**
+ * The feedback block of `apptoria review` (milestone 6 design 9.5): each waiting entry and the
+ * command that turns them into a fix list. `file` is the path of the texts.
+ */
+export function renderWaitingFeedback(
+  id: string,
+  waiting: WaitingFeedback[],
+  file: string,
+  prefix: string,
+): string[] {
+  if (waiting.length === 0) return [];
+  const lines = [`Feedback on previews not used yet (${waiting.length}):`];
+  for (const w of waiting) {
+    const text = w.entry.text.replace(/\s+/g, " ").trim();
+    const shown = text.length > 200 ? `${text.slice(0, 197)}...` : text;
+    lines.push(`  ${w.ref}  ${localDateTime(w.entry.at)}  ${w.entry.by}: "${shown}"`);
+  }
+  lines.push(
+    "It came after the last increment was verified, so no analysis used it and the change does not merge on its own.",
+  );
+  lines.push(
+    `Turn it into changes for the builder: ${prefix} reject ${id} --comments-file "${file}"`,
+  );
+  lines.push(`Or merge without it: ${prefix} approve ${id}`);
+  return lines;
+}
+
+/** The texts of the waiting entries, one paragraph each (`reject` makes one change per paragraph). */
+export function feedbackPendingText(waiting: WaitingFeedback[]): string {
+  return `${waiting.map((w) => w.entry.text.trim()).join("\n\n")}\n`;
+}
+
 /**
  * `apptoria review T-NNNN [--diff] [--json]` (design section 7): what was built, how it was
  * reviewed, and the decision commands. Read-only: no lease, no lock, no cost.
@@ -153,8 +190,23 @@ export async function reviewCommand(argv: string[], io: Io): Promise<number> {
         .catch(() => undefined),
     );
     const note = learning.success ? learning.data.note : undefined;
-    for (const line of renderReview(summary, commandPrefix(io.env), project?.location, note)) {
+    const prefix = commandPrefix(io.env);
+    for (const line of renderReview(summary, prefix, project?.location, note)) {
       io.out(line);
+    }
+    if (!TERMINAL_STATES.has(summary.record.state)) {
+      const ref = { tenantId: env.tenantId, taskId: id };
+      const { waiting } = await feedbackState(app.runLog, ref);
+      if (waiting.length > 0) {
+        await app.runLog.writeText(
+          ref,
+          FEEDBACK_PENDING_FILE,
+          feedbackPendingText(waiting),
+          "internal",
+        );
+        const file = join(app.runLog.runDir(ref), ...FEEDBACK_PENDING_FILE.split("/"));
+        for (const line of renderWaitingFeedback(id, waiting, file, prefix)) io.out(line);
+      }
     }
     return 0;
   } finally {

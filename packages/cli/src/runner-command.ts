@@ -14,6 +14,7 @@ import {
   pruneTaskLogs,
   rotateInPlace,
   SqliteCostLedger,
+  SqlitePreviewStore,
   SqliteRunnerRegistry,
   SqliteTaskStore,
   SystemClock,
@@ -380,6 +381,10 @@ async function stop(io: Io, mode: StopMode, waitSeconds: number): Promise<number
     for (;;) {
       if (!(await registry.live(env.tenantId, isRunnerDead))) {
         io.out("The runner stopped.");
+        const stopped = await previewsStoppedWith(env, live.runnerId);
+        if (stopped > 0) {
+          io.out(`${stopped} preview${stopped === 1 ? "" : "s"} stopped with the runner.`);
+        }
         return EXIT.ok;
       }
       if (Date.now() >= deadline) break;
@@ -404,6 +409,39 @@ async function stop(io: Io, mode: StopMode, waitSeconds: number): Promise<number
   }
 }
 
+/** Previews the runner stopped when it stopped (milestone 6 design 6.5 and 11.2). */
+async function previewsStoppedWith(env: RuntimeEnv, runnerId: string): Promise<number> {
+  const previews = new SqlitePreviewStore({ path: env.dbPath });
+  try {
+    const rows = await previews.list(env.tenantId, { statuses: ["stopped"] });
+    return rows.filter((r) => r.runnerId === runnerId && r.reason === "runner_stopped").length;
+  } finally {
+    await previews.close();
+  }
+}
+
+/** Previews the live runner serves: running rows under its id. */
+async function previewsServedBy(
+  env: RuntimeEnv,
+  runnerId: string | undefined,
+): Promise<{ previewId: string; taskId: string; port?: number; url?: string }[]> {
+  if (runnerId === undefined) return [];
+  const previews = new SqlitePreviewStore({ path: env.dbPath });
+  try {
+    const rows = await previews.list(env.tenantId, { statuses: ["running"] });
+    return rows
+      .filter((r) => r.runnerId === runnerId)
+      .map((r) => ({
+        taskId: r.taskId,
+        previewId: r.previewId,
+        ...(r.port !== undefined ? { port: r.port } : {}),
+        ...(r.url !== undefined ? { url: r.url } : {}),
+      }));
+  } finally {
+    await previews.close();
+  }
+}
+
 type StatusView = {
   running: boolean;
   runner?: RunnerInfo;
@@ -416,6 +454,8 @@ type StatusView = {
   /** Spend since local midnight and the daily cap (undefined: none). */
   todayUsd: number;
   dailyCapUsd?: number;
+  /** Previews the runner serves (milestone 6 design 11.2). */
+  previews: { taskId: string; previewId: string; port?: number; url?: string }[];
 };
 
 function statusView(
@@ -424,7 +464,7 @@ function statusView(
   records: TaskRecord[],
   build: string,
   now: Date,
-): Omit<StatusView, "todayUsd" | "dailyCapUsd"> {
+): Omit<StatusView, "todayUsd" | "dailyCapUsd" | "previews"> {
   const byId = new Map(records.map((r) => [r.task.id, r]));
   const leased = new Set(leases.map((l) => l.taskId));
   const forRunner = records.filter((r) => r.dispatch === "runner" && isRunnable(r.state));
@@ -478,6 +518,7 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
       ),
       todayUsd: await spentToday(ledger, env.tenantId),
       ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
+      previews: await previewsServedBy(env, runner?.runnerId),
     };
     if (values.json) {
       io.out(JSON.stringify(view, null, 2));
@@ -500,6 +541,14 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
     );
     for (const d of view.deferred) {
       io.out(`  ${d.taskId}  waits until ${localTime(d.until)}${d.reason ? `: ${d.reason}` : ""}`);
+    }
+    if (runner) {
+      const ports = view.previews
+        .flatMap((p) => (p.port !== undefined ? [p.port] : []))
+        .sort((a, b) => a - b);
+      io.out(
+        `Previews: ${view.previews.length} running${ports.length > 0 ? ` (ports ${ports.join(", ")})` : ""}`,
+      );
     }
     io.out(todayLine(view.todayUsd, view.dailyCapUsd));
     io.out(`Build: ${view.build}${runner ? ` (runner: ${runner.build})` : ""}`);
