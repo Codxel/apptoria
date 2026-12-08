@@ -1,5 +1,10 @@
 import { AnalysisSchema, RunStateSchema, SpecSchema, type TaskRecord } from "@apptoria/core";
-import { planApprovalReasons, RUN_PATHS, RUN_STATE_PATH } from "@apptoria/orchestrator";
+import {
+  planApprovalReasons,
+  planReasons,
+  RUN_PATHS,
+  RUN_STATE_PATH,
+} from "@apptoria/orchestrator";
 import type { Composed } from "./compose.js";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
@@ -30,7 +35,17 @@ async function approvalReasons(
   );
   const spec = SpecSchema.safeParse(await app.runLog.readJson(ref, RUN_PATHS.spec));
   if (!analysis.success || !spec.success) return undefined;
-  return planApprovalReasons(record.task, analysis.data, spec.data, operator);
+  if (!run.data.feedbackResume) {
+    return planApprovalReasons(record.task, analysis.data, spec.data, operator);
+  }
+  // A plan updated after preview feedback: the same reasons the plan step used (design 10.4).
+  const ctx = { task: record.task, ref, d: { runLog: app.runLog, env: { operator } } };
+  return planReasons(
+    ctx as unknown as Parameters<typeof planReasons>[0],
+    run.data,
+    analysis.data,
+    spec.data,
+  );
 }
 
 /**

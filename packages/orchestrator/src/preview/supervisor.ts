@@ -589,7 +589,7 @@ export class PreviewSupervisor {
       ...(titles.length > 0 ? [`What to test: ${titles.join("; ")}.`] : []),
       `Note: ${notePath ?? paths.previewNote(row.previewId)}.`,
       `Open it: ${this.d.prefix} preview ${row.taskId} --open ${row.previewId}.`,
-      `Comment: ${this.d.prefix} preview ${row.taskId} --feedback "<text>"`,
+      `Comment: ${this.d.prefix} preview ${row.taskId} --feedback "<text>".`,
     ];
     if (evicted) {
       parts.push(`${evicted.previewId} of ${evicted.taskId} was stopped to make room.`);

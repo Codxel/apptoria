@@ -54,7 +54,7 @@ Expected:
 - `Created T-0001: An order list in three steps (new_project, en, project preview-app, budget $10, previews: per_milestone)`, then `T-0001 is plan_review: new_project` (a new project's plan always waits for you).
 - After the approval the task builds I1 and I2, records a preview of each, and ends `T-0001 is blocked: CI failed 3 times: ...` at I3 (the script makes it fail on purpose). The build never waited for a preview.
 - `preview T-0001` prints `Previews of T-0001 (per_milestone): 2 running` and two lines like `P1  I1  running  http://localhost:4300  <commit>  <date time>  Order list` and `P2  I2  running  http://localhost:4301  ...  Order details`, the path of the note of P2, `Feedback: 0 waiting, 0 used`, and the commands to open and comment. If a line still says `requested` or `starting`, wait a few seconds and run it again.
-- The notices come from the runner: `Preview P1 of T-0001 is ready: http://localhost:4300 (I1: Order list). What to test: Open the order page; Check order list. Note: ...` and the same for P2.
+- The notices come from the runner, one JSON line each; the sentence is in its text: `Preview P1 of T-0001 is ready: http://localhost:4300 (I1: Order list). What to test: Open the order page; Check order list. Note: ...` and the same for P2.
 
 ## 4. Look at them
 
