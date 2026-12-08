@@ -173,7 +173,7 @@ it.skipIf(!process.env.CI)("has the built CLI in CI, so the turn process tests n
   expect(built).toBe(true);
 });
 
-describe.skipIf(!built)("file turns and syncing (child processes)", { timeout: 240_000 }, () => {
+describe.skipIf(!built)("file turns and syncing (child processes)", { timeout: 360_000 }, () => {
   let f: Fixture | undefined;
 
   afterEach(async () => {
@@ -217,6 +217,8 @@ describe.skipIf(!built)("file turns and syncing (child processes)", { timeout: 2
       "both tasks to be done",
       () => stateOf(fx, "T-0001") === "done" && stateOf(fx, "T-0002") === "done",
       fx,
+      // Two whole tasks one after the other: 90 s was too short on a loaded Windows runner.
+      200_000,
     );
     const subjects = git(fx.repo, "log", "--first-parent", "--format=%s", "main");
     expect(subjects.match(/^Merge T-000[12]: /gm)).toHaveLength(2);
