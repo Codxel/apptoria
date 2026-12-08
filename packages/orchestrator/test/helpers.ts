@@ -41,6 +41,7 @@ import {
   SqliteCostLedger,
   SqliteFailureStore,
   SqliteIntakeLedger,
+  SqlitePreviewStore,
   SqliteProjectRegistry,
   SqliteTaskStore,
 } from "../../adapters/src/index.js";
@@ -115,12 +116,38 @@ export function writerReply(
   };
 }
 
+/** A "what to test" note reply (milestone 6 design 8.1): one step on the first criterion. */
+export function noteReply(
+  extra: { summary?: string; criteria?: string[]; limitations?: string[]; costUsd?: number } = {},
+) {
+  return {
+    structuredOutput: {
+      summary: extra.summary ?? "This increment adds a small part of the app.",
+      steps: [
+        {
+          title: "Try the new part",
+          action: "Open the app and use the new part.",
+          expected: "It works as described.",
+          criteria: extra.criteria ?? [],
+        },
+      ],
+      limitations: extra.limitations ?? [],
+    },
+    costUsd: extra.costUsd ?? 0,
+  };
+}
+
 /**
- * The harness defaults: a classifier that answers low and a brain writer that proposes nothing
- * and costs nothing, unless a test scripts its own.
+ * The harness defaults: a classifier that answers low, a brain writer that proposes nothing and
+ * costs nothing, and a note with one step and no limitation, unless a test scripts its own.
  */
 export function withDefaultClassifier(handlers: FakeHandlers): FakeHandlers {
-  return { riskClassifier: () => riskReply("low"), brainWriter: () => writerReply(), ...handlers };
+  return {
+    riskClassifier: () => riskReply("low"),
+    brainWriter: () => writerReply(),
+    previewNote: () => noteReply(),
+    ...handlers,
+  };
 }
 
 export function git(cwd: string, ...args: string[]): string {
@@ -247,6 +274,8 @@ export type Harness = {
   failures?: FailureStore;
   /** The brain entry index, when the harness was made with `brainIndex` (milestone 5). */
   brainIndex?: SqliteBrainEntryIndex;
+  /** The preview store (milestone 6), wired unless the harness was made with `previews: false`. */
+  previews?: SqlitePreviewStore;
   /** A fresh orchestrator over the same database, run folder, and repo (a new process). */
   reopen(options?: {
     handlers?: FakeHandlers;
@@ -287,6 +316,10 @@ export async function makeHarness(options: {
   intake?: { channels: IntakeChannel[] };
   /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
   gateHook?: LocalGitProjectHostOptions["gateHook"];
+  /** Wire the SQLite preview store (milestone 6; default true). */
+  previews?: boolean;
+  /** Whether a runner is live to serve previews (milestone 6 design 5.3). Default: not wired. */
+  runnerLive?: () => Promise<boolean>;
 }): Promise<Harness> {
   const base = tempDir("apptoria-orch-");
   const home = join(base, "home");
@@ -327,6 +360,8 @@ export async function makeHarness(options: {
       ? new SqliteBrainEntryIndex({ path: env.dbPath })
       : undefined;
     const intake = options.intake ? new SqliteIntakeLedger({ path: env.dbPath }) : undefined;
+    const previews =
+      options.previews !== false ? new SqlitePreviewStore({ path: env.dbPath }) : undefined;
     const orchestrator = createOrchestrator({
       store,
       projects,
@@ -360,6 +395,8 @@ export async function makeHarness(options: {
         : {}),
       ...(options.secrets ? { secrets: options.secrets } : {}),
       ...(options.now ? { now: options.now } : {}),
+      ...(previews ? { previews } : {}),
+      ...(options.runnerLive ? { runnerLive: options.runnerLive } : {}),
     });
     const project: Project = {
       tenantId: env.tenantId,
@@ -385,6 +422,7 @@ export async function makeHarness(options: {
       ...(ledger ? { ledger } : {}),
       ...(failures ? { failures } : {}),
       ...(brainIndex ? { brainIndex } : {}),
+      ...(previews ? { previews } : {}),
       reopen: (o = {}) =>
         build(
           o.handlers ?? handlers,
@@ -399,6 +437,7 @@ export async function makeHarness(options: {
         await sqliteFailures?.close();
         await brainIndex?.close();
         await intake?.close();
+        await previews?.close();
       },
       dispose: async () => {
         await harness.close();

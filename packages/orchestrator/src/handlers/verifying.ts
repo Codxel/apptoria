@@ -8,7 +8,8 @@ import {
 import { writeCost } from "../budget.js";
 import { block, type Ctx, ensureWorkspace, event, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
-import { requireRunState, without, writeRunState } from "../run-state.js";
+import { afterGreen } from "../preview/advance.js";
+import { requireRunState, writeRunState } from "../run-state.js";
 import { discoverVerification } from "../verify/discover.js";
 import { runChecks } from "../verify/run-checks.js";
 import { isLastAttemptOfCycle } from "./cursor.js";
@@ -17,10 +18,7 @@ import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
 import { currentUnit } from "./unit.js";
 
-/** Note of the move into review round 1 after the last increment is verified. */
-export function reviewingNote(branch: string): string {
-  return `Verified. Review round 1. Branch ${branch}`;
-}
+export { reviewingNote } from "../preview/advance.js";
 
 /** headShaBefore of the first attempt of this unit, so earlier commits do not count. */
 async function unitStartSha(ctx: Ctx, unitId: string): Promise<string | undefined> {
@@ -158,38 +156,8 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   }
 
   if (report.passed) {
-    if (unit.kind === "fix") {
-      // Both round values come from the unit, so a crash between the write and the move is
-      // idempotent (milestone 2 design 8.4).
-      const next = unit.round + 1;
-      await writeRunState(runLog, ctx.ref, {
-        ...without(state, "fixRound", "lastCiFailure"),
-        reviewRound: next,
-        attempt: 1,
-      });
-      await moveTask(
-        ctx,
-        "verifying",
-        "reviewing",
-        `Fix for round ${unit.round} verified. Review round ${next}`,
-      );
-      return "continue";
-    }
-    if (unit.index + 1 < spec.increments.length) {
-      await writeRunState(runLog, ctx.ref, {
-        ...without(state, "lastCiFailure"),
-        incrementIndex: unit.index + 1,
-        attempt: 1,
-      });
-      await moveTask(ctx, "verifying", "building", `increment ${unit.id} green`);
-      return "continue";
-    }
-    await writeRunState(runLog, ctx.ref, {
-      ...without(state, "lastCiFailure"),
-      reviewRound: 1,
-    });
-    await moveTask(ctx, "verifying", "reviewing", reviewingNote(ws.branch));
-    return "continue";
+    // Milestone 6 design 4.2: a preview when one is due, then the next unit.
+    return afterGreen(ctx, { state, spec, unit, report });
   }
 
   const max = ctx.d.config.limits.maxCiAttempts;

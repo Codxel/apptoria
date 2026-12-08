@@ -46,11 +46,29 @@ describe("ALLOWED_TRANSITIONS", () => {
     expect([...ALLOWED_TRANSITIONS.automerge].sort()).toEqual(
       ["blocked", "cancelled", "human_review", "merged"].sort(),
     );
+    // blocked -> verifying is the milestone 6 addition (design 4.1).
     expect([...ALLOWED_TRANSITIONS.blocked].sort()).toEqual(
-      ["analyzing", "building", "cancelled", "reviewing", "risk"].sort(),
+      ["analyzing", "building", "cancelled", "reviewing", "risk", "verifying"].sort(),
     );
     expect([...ALLOWED_TRANSITIONS.human_review].sort()).toEqual(
       ["blocked", "building", "cancelled", "merged"].sort(),
+    );
+  });
+
+  it("adds the six edges of milestone 6 (design 4.1)", () => {
+    const edges: [string, string][] = [
+      ["previewing", "reviewing"],
+      ["verifying", "analyzing"],
+      ["previewing", "analyzing"],
+      ["plan_ready", "reviewing"],
+      ["plan_review", "reviewing"],
+      ["blocked", "verifying"],
+    ];
+    for (const [from, to] of edges) {
+      expect(canTransition(from as never, to as never), `${from} -> ${to}`).toBe(true);
+    }
+    expect([...ALLOWED_TRANSITIONS.previewing].sort()).toEqual(
+      ["analyzing", "blocked", "building", "cancelled", "reviewing"].sort(),
     );
   });
 

@@ -18,6 +18,7 @@ import type {
   LearnedBrainStore,
   MergeGateStatus,
   Notifier,
+  PreviewStore,
   Project,
   ProjectHost,
   ProjectLocks,
@@ -111,6 +112,16 @@ export type OrchestratorDeps = {
    * design 5.4). The CLI passes them; without them only paths are scrubbed.
    */
   secrets?: readonly string[];
+  /**
+   * Live state of local previews (milestone 6 design 6.2). Without it no preview is recorded,
+   * as if previews were off.
+   */
+  previews?: PreviewStore;
+  /**
+   * Whether a background runner is live to serve previews (milestone 6 design 5.3 step 7). The
+   * CLI wires it; without it no "not served" notice is sent.
+   */
+  runnerLive?: () => Promise<boolean>;
 };
 
 /** The capturer used when none is given: every capture is skipped as not configured. */

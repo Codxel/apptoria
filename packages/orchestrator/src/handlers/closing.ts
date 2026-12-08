@@ -29,6 +29,7 @@ import { trimSnapshot } from "../learning/brain-view.js";
 import { collectLearningInput, learningSignals, relatedEntries } from "../learning/collect.js";
 import { buildProposal } from "../learning/proposal.js";
 import { type LearningSwitches, learningSwitches } from "../learning/switches.js";
+import { recordPreviewFailures } from "../preview/cleanup.js";
 import { applyBrainChange, readProposal, writeProposal } from "./merge.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
@@ -308,6 +309,8 @@ export async function runLearning(
 ): Promise<LearningRun> {
   const { d } = ctx;
   const project = await loadProject(ctx);
+  // Milestone 6 design 3.5: failed previews become failure records before the input is read.
+  await recordPreviewFailures(ctx);
   const switches = await learningSwitches(ctx, project);
   const from: TaskState = "learning";
 

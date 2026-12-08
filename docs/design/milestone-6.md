@@ -440,6 +440,15 @@ It runs under the task lock (the worker, or the CLI for `--now` on a task that i
 
 Cost of this step: the note only (section 12).
 
+As built (WP5):
+- The run log cannot rename or delete a file, so "rename `request.json` to `request.used.json`" writes `request.used.json` with the same request; a request is waiting while `request.json` differs from it (`requestedAt`). A request is also marked used when the preview of the same unit and commit already exists.
+- `preview.json` is written right after the note and before the note's step metas, so a rerun that finds it makes no second model call; `publishPreview` returns the row.
+- The note's budget is checked like `gate` but with no side effect: no `limit` failure record and no deferral of the task at the daily cap, because the task goes on either way.
+- The `previewing` handler recomputes the trigger; for `every_n_tasks` it takes the task as due (it reached the state only that way), so the counter is bumped once per task. A run state already written for a review round (a crash between the write and the move of `advance`) moves `previewing -> reviewing` at once.
+- No `PreviewStore` in the dependencies means previews are off. The CLI wiring (`compose.ts`, `runnerLive`) is WP6.
+- `requestPreview` answers `{ status: "recorded", preview, unitId, incrementId, sha }`, `{ status: "requested", reason: "running" | "no_verified", state }`, or `{ status: "refused", reason: "finished" | "previews_off", state }`; the CLI of WP8 turns them into the texts of 11.1.
+- `markPreviewsRemoved` runs `recordPreviewFailures` first in the merge and cancel paths: the removal overwrites `reason`, which holds the failure code. The learning step still calls it (nothing is recorded twice), so a cancelled task also keeps its preview failure records.
+
 ---
 
 ## 6. The preview supervisor in the runner

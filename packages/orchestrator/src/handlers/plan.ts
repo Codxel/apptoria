@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type PlanApproval, PlanApprovalSchema, type RunState } from "@apptoria/core";
 import { planApprovalReasons } from "../approval-rules.js";
 import { type Ctx, moveTask } from "../context.js";
+import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { readApproval, readSpec, requireAnalysis } from "./load.js";
 import { paths } from "./paths.js";
@@ -148,6 +149,7 @@ async function applyDecision(
       return;
     case "cancelled":
       await moveTask(ctx, "plan_review", "cancelled", `Cancelled by ${decidedBy}`);
+      await markTaskPreviewsRemoved(ctx, "cancelled");
       if (state.workspace) {
         const project = await ctx.d.projects.get({
           tenantId: ctx.task.tenantId,

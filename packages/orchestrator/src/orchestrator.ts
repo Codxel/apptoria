@@ -36,6 +36,8 @@ import { readVerdict } from "./handlers/reviewing.js";
 import { recordFailure } from "./learning/failures.js";
 import { type IntakeResult, intakeItem, type PollSummary, pollIntake } from "./learning/intake.js";
 import { learningSwitches } from "./learning/switches.js";
+import { markTaskPreviewsRemoved } from "./preview/cleanup.js";
+import { type PreviewRequestResult, requestPreviewImpl } from "./preview/request.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
 
 /** `crashLimit`: the runner's crash limit; a `crash_limit` failure record is written (milestone 5 design 5.1). */
@@ -138,6 +140,12 @@ export type Orchestrator = {
   pollIntake(): Promise<PollSummary>;
   /** The configured intake channels (empty in phase 1). */
   readonly intakeChannels: readonly IntakeChannel[];
+  /**
+   * `apptoria preview T-NNNN --now` (milestone 6 design 11.1), in every mode: records the request
+   * and, when no worker holds the task and a unit was verified, records the preview at once for
+   * the newest verified commit. Otherwise the preview is made at the next verified unit.
+   */
+  requestPreview(tenantId: string, taskId: string, by: string): Promise<PreviewRequestResult>;
 };
 
 /** `apptoria brain approve|apply` (milestone 5 design 7.2 and section 11). */
@@ -186,6 +194,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           (approval.decision === "approved" || approval.decision === "auto");
         const fromBuild = state.blockedFrom === "building" || state.blockedFrom === "verifying";
         const base = without(state, "blockedFrom");
+        if (state.blockedFrom === "previewing") {
+          // Milestone 6 design 4.3: the verified report is reused and the preview is not made twice.
+          await writeRunState(d.runLog, ctx.ref, {
+            ...base,
+            ...(text !== undefined ? { operatorInstructions: text } : {}),
+          });
+          await moveTask(ctx, "blocked", "verifying", "unblocked by the Operator");
+          return;
+        }
         if (approved && fromBuild) {
           await writeRunState(d.runLog, ctx.ref, {
             ...base,
@@ -241,6 +258,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           throw new Error(`${taskId} is already ${record.state}`);
         }
         await moveTask(ctx, record.state, "cancelled", `Cancelled by ${by}`);
+        await markTaskPreviewsRemoved(ctx, "cancelled");
         const state = await requireRunState(d.runLog, ctx.ref);
         if (state.workspace) {
           const project = await d.projects.get({
@@ -332,6 +350,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     intakeChannels: deps.intakeChannels ?? [],
+
+    requestPreview: (tenantId, taskId, by) => requestPreviewImpl(d, ref(tenantId, taskId), by),
 
     revertBrain: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx) => {

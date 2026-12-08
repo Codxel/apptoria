@@ -36,6 +36,8 @@ export type FailureInput = {
   reason: string;
   /** The text of the summary, when it is not `reason`. Scrubbed (design 5.4). */
   summary?: string;
+  /** preview_failed only: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). */
+  code?: string;
 };
 
 /** Refused tool calls grouped by tool and rule, in order of first appearance, at most 20. */
@@ -150,7 +152,13 @@ export async function recordFailure(ctx: Ctx, input: FailureInput): Promise<Fail
   }
   const settings = learningSettings(ctx.d.config);
   const classified = classifyFailureRecord(
-    { kind: input.kind, cause: input.cause, result: input.result, denied },
+    {
+      kind: input.kind,
+      cause: input.cause,
+      result: input.result,
+      denied,
+      ...(input.code !== undefined ? { code: input.code } : {}),
+    },
     history,
     { defectRepeatTasks: settings.defectRepeatTasks },
   );
@@ -167,6 +175,7 @@ export async function recordFailure(ctx: Ctx, input: FailureInput): Promise<Fail
     ...(input.cause !== undefined ? { cause: input.cause } : {}),
     ...(input.result !== undefined ? { result: input.result } : {}),
     denied,
+    ...(input.code !== undefined ? { code: input.code } : {}),
     summary: scrubFailureText(input.summary ?? input.reason, {
       secrets: ctx.d.secrets ?? [],
       roots,

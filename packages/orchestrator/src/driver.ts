@@ -7,6 +7,7 @@ import { handleAwaitingAnswers } from "./handlers/awaiting-answers.js";
 import { handleBuilding } from "./handlers/building.js";
 import { handleLearning, handleMerged } from "./handlers/closing.js";
 import { handlePlanReady, handlePlanReview } from "./handlers/plan.js";
+import { handlePreviewing } from "./handlers/previewing.js";
 import { handleReviewing } from "./handlers/reviewing.js";
 import { handleRisk } from "./handlers/risk.js";
 import type { Handler } from "./handlers/types.js";
@@ -23,6 +24,8 @@ export const HANDLERS: Partial<Record<TaskState, Handler>> = {
   plan_review: handlePlanReview,
   building: handleBuilding,
   verifying: handleVerifying,
+  // Milestone 6 design 5.2: takes a worker slot only for the seconds the note takes.
+  previewing: handlePreviewing,
   reviewing: handleReviewing,
   approving: handleApproving,
   risk: handleRisk,

@@ -14,6 +14,8 @@ export const paths = {
   specFolder: "01-spec",
   specInput: "01-spec/input.json",
   spec: "01-spec/spec.json",
+  /** The spec of plan version N, copied before preview feedback replaces it (milestone 6 9.2). */
+  specVersion: (n: number) => `01-spec/spec.v${n}.json`,
   specMd: "01-spec/output.md",
   specMeta: "01-spec/meta.json",
   build: (incrementId: string, attempt: number) => `02-build/${incrementId}-a${attempt}`,
@@ -50,4 +52,16 @@ export const paths = {
   brainGate: "07-learning/brain-gate.json",
   brainDecision: "07-learning/decision.json",
   brainDecisions: "07-learning/decisions.jsonl",
+  // Milestone 6 design section 2: previews.
+  previewsFolder: "previews",
+  previewRequest: "previews/request.json",
+  previewRequestUsed: "previews/request.used.json",
+  previewFolder: (id: string) => `previews/${id}`,
+  preview: (id: string) => `previews/${id}/preview.json`,
+  previewNote: (id: string) => `previews/${id}/what-to-test.md`,
+  previewNoteStep: (id: string) => `previews/${id}/note`,
+  previewNoteInput: (id: string) => `previews/${id}/note/input.json`,
+  previewFeedback: (id: string) => `previews/${id}/feedback.json`,
+  previewHistory: (id: string) => `previews/${id}/history.jsonl`,
+  previewLog: (id: string) => `previews/${id}/server.log`,
 };

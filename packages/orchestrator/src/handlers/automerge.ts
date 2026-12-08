@@ -1,5 +1,6 @@
 import { decideGate, type MergeDecision, MergeDecisionSchema } from "@apptoria/core";
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
+import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { readProductRisk } from "../risk/assess.js";
 import { requireRunState } from "../run-state.js";
 import { recordMergeRefused } from "./decision.js";
@@ -68,6 +69,7 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
       deleteBranchIfEmpty: false,
       deleteBranchIfMerged: true,
     });
+    await markTaskPreviewsRemoved(ctx, "merged");
     const note = autoMergedNote(previous.merge.baseBranch, previous.merge.mergeSha.slice(0, 12));
     await moveTask(ctx, "automerge", "merged", note);
     await d.notifier.notify({ taskId: ctx.task.id, level: "info", message: note });

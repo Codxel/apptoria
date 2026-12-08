@@ -1,7 +1,12 @@
 import {
   defaultPreviewConfig,
   type Language,
+  type PreviewConfig,
+  PreviewConfigSchema,
+  type ProductPreviewDefault,
   type Project,
+  ProjectVerifyConfigSchema,
+  resolvePreviewConfig,
   type Task,
   type TaskKind,
   type TaskPriority,
@@ -30,7 +35,30 @@ export type CreateTaskInput = {
   source?: TaskSource;
   /** The external item, stored in `intake/input.json`. The URL is internal. */
   external?: { id: string; url?: string };
+  /**
+   * `apptoria task --previews` (milestone 6 design 3.6). Without it the product's `preview.mode`
+   * in `brain/factory.json` at the default branch tip, else the default of the kind.
+   */
+  previews?: PreviewConfig;
 };
+
+/** The `preview` mode of the product's `brain/factory.json` at the default branch tip, or none. */
+async function productPreviewDefault(
+  d: Resolved,
+  project: Project,
+): Promise<ProductPreviewDefault | undefined> {
+  try {
+    const { headSha } = await d.host.inspect(project);
+    const text = await d.host.readFileAt(project, headSha, "brain/factory.json");
+    if (text === undefined) return undefined;
+    const parsed = ProjectVerifyConfigSchema.safeParse(JSON.parse(text));
+    const preview = parsed.success ? parsed.data.preview : undefined;
+    if (!preview?.mode) return undefined;
+    return { mode: preview.mode, ...(preview.n !== undefined ? { n: preview.n } : {}) };
+  } catch {
+    return undefined;
+  }
+}
 
 const TITLE_MAX = 80;
 
@@ -58,6 +86,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
   }
   const budgetUsd = input.budgetUsd ?? d.config.limits.taskBudgetUsd;
   if (!(budgetUsd > 0)) throw new Error("The task budget must be a positive number of USD");
+  const previewFlag = input.previews ? PreviewConfigSchema.parse(input.previews) : undefined;
   const requestedBy = input.requestedBy ?? d.env.operator;
   const source: TaskSource = input.source ?? "manual";
   const startedAt = d.now();
@@ -110,7 +139,11 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     priority: input.priority ?? "normal",
     requestedBy,
     budgetUsd,
-    previews: defaultPreviewConfig(kind),
+    previews: resolvePreviewConfig(
+      previewFlag,
+      previewFlag ? undefined : await productPreviewDefault(d, input.project),
+      kind,
+    ),
     language,
   });
   const task = record.task;

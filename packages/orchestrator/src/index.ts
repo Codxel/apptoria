@@ -56,6 +56,7 @@ export {
 } from "./handlers/merge.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
+export { handlePreviewing } from "./handlers/previewing.js";
 export {
   DEFAULT_PARALLEL_REVIEWS,
   DEFAULT_UI_READY_TIMEOUT_MS,
@@ -103,6 +104,24 @@ export {
   type LearnInput,
   type Orchestrator,
 } from "./orchestrator.js";
+export { advance, afterGreen, duePreview } from "./preview/advance.js";
+export {
+  markPreviewsRemoved,
+  markTaskPreviewsRemoved,
+  recordPreviewFailures,
+} from "./preview/cleanup.js";
+export { type PreviewFacts, readPreviewFacts } from "./preview/facts.js";
+export {
+  LOCAL_PREVIEW_HOST,
+  localDate,
+  markRequestUsed,
+  PREVIEW_PREFIX,
+  pendingRequest,
+  previewIncrement,
+  previewsEnabled,
+  publishPreview,
+} from "./preview/publish.js";
+export { latestVerified, type PreviewRequestResult } from "./preview/request.js";
 export { leakNote, writeClientArtifact } from "./publish.js";
 export { CLIENT_LABELS, clientLabels } from "./render/i18n.js";
 export { renderPlanClient } from "./render/plan-client.js";
