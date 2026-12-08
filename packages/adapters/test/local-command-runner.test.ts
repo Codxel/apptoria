@@ -38,7 +38,8 @@ describe("LocalCommandRunner", () => {
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     } catch (error) {
-      if (process.platform !== "win32" || (error as { code?: string }).code !== "EBUSY") throw error;
+      if (process.platform !== "win32" || (error as { code?: string }).code !== "EBUSY")
+        throw error;
     }
   });
 
