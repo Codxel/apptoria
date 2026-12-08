@@ -52,20 +52,28 @@ function get(port: number): Promise<{ status: number; body: string }> {
   });
 }
 
-/** A port the OS says is free, and the range of 20 ports from it. */
-function freeRange(): Promise<[number, number]> {
-  return new Promise((resolvePromise, reject) => {
+function canListen(port: number): Promise<boolean> {
+  return new Promise((resolvePromise) => {
     const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => {
-        const from = Math.min(port, 65535 - 20);
-        resolvePromise([from, from + 20]);
-      });
-    });
+    server.once("error", () => resolvePromise(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolvePromise(true)));
   });
+}
+
+/**
+ * A range of 21 free ports in a band of its own (28000 to 31999), so the preview
+ * tests of other files, which run at the same time, never pick a port of this test. A port the
+ * OS hands out is not used: Windows hands them out in sequence, so ranges built from them
+ * overlap.
+ */
+async function freeRange(): Promise<[number, number]> {
+  for (let i = 0; i < 50; i++) {
+    const from = 28000 + 25 * Math.floor(Math.random() * 159);
+    let free = true;
+    for (let port = from; free && port <= from + 20; port++) free = await canListen(port);
+    if (free) return [from, from + 20];
+  }
+  throw new Error("no free port range in 28000-31999");
 }
 
 function localDate(iso: string): string {
