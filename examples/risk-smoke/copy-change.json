@@ -133,5 +133,12 @@
         "The change sets the text of a heading in a locale file and shows it; it reads no data and checks no access."
       ]
     }
+  ],
+  "brainWriter": [
+    {
+      "entries": [],
+      "covered": [],
+      "summary": "Nothing new."
+    }
   ]
 }

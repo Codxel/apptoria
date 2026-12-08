@@ -83,7 +83,7 @@ corepack pnpm factory reject T-0002 --comments "Rename the endpoint to /healthz"
 corepack pnpm factory status
 ```
 
-Expected: `review` shows `Risk: medium` with the M5 hit, `Model: low`, and `Gate: action_required: the change is medium risk`, then the two decision commands. `approve` prints `Risk: medium`, then `T-0001 is merged into main (<sha>). Nothing was pushed.`, and a moment later `status T-0001` shows `done: Merged; nothing recorded (milestone 5)`. The git log shows `Merge T-0001: Add a health endpoint` on top. T-0002 goes back to the builder in the runner; the fake script has no builder step left for a fix, so it ends `blocked` with a clear note. That is expected in the dry run. `approve T-0003` works the same way and adds a second merge commit on `main` of `demo-app`.
+Expected: `review` shows `Risk: medium` with the M5 hit, `Model: low`, and `Gate: action_required: the change is medium risk`, then the two decision commands. `approve` prints `Risk: medium`, then `T-0001 is merged into main (<sha>). Nothing was pushed.`, and a moment later `status T-0001` shows `done: Merged; nothing to record`. The git log shows `Merge T-0001: Add a health endpoint` on top. T-0002 goes back to the builder in the runner; the fake script has no builder step left for a fix, so it ends `blocked` with a clear note. That is expected in the dry run. `approve T-0003` works the same way and adds a second merge commit on `main` of `demo-app`.
 
 ## 6. Spend and backup
 

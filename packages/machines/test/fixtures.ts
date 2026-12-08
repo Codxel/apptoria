@@ -5,6 +5,7 @@ import type {
   AnalysisPoint,
   BrainSnapshot,
   InternalQuestion,
+  LearningInput,
   Spec,
   SupervisorAnalyzeOutput,
   Task,
@@ -120,6 +121,7 @@ export const brain: BrainSnapshot = {
     },
   ],
   others: [{ layer: "project", path: "brain/product.md" }],
+  lessons: [],
 };
 
 export const spec: Spec = {
@@ -140,6 +142,88 @@ export const spec: Spec = {
   affectedFiles: ["src/orders.ts"],
   sensitiveAreas: [],
   contradictsBrain: [],
+};
+
+/** A learning input of a merged task (milestone 5 design 6.2): one answer, one review round, one failure. */
+export const learningInput: LearningInput = {
+  schemaVersion: 1,
+  taskId: "T-0001",
+  task: {
+    id: "T-0001",
+    kind: "feature",
+    title: "Order list for drivers",
+    description: "Drivers need a list of their orders. Only show orders from today.",
+    language: "en",
+  },
+  questions: [
+    {
+      ref: "R1/Q1",
+      text: "Which orders can each driver see?",
+      selected: ["Only their own"],
+      answeredBy: "operator",
+    },
+    {
+      ref: "R1/Q2",
+      text: "How long are orders kept?",
+      selected: [],
+      assumption: "We will assume 30 days.",
+    },
+  ],
+  spec: {
+    goal: "Drivers see their orders for today.",
+    stack: "Next.js",
+    scope: ["Order list screen"],
+    outOfScope: ["Editing orders"],
+    acceptanceCriteria: [
+      { ref: "AC1", text: "The list shows only today's orders." },
+      { ref: "AC2", text: "A driver sees only their own orders." },
+    ],
+    sensitiveAreas: [],
+    contradictions: [],
+  },
+  reviews: [
+    {
+      round: 1,
+      decision: "changes_requested",
+      decidedBy: "approver",
+      changes: [
+        {
+          ref: "R1/security/SEC-1",
+          reviewer: "security",
+          title: "Orders of other drivers are readable",
+          instruction: "Filter the query by the signed-in driver.",
+        },
+      ],
+      waived: [],
+    },
+    { round: 2, decision: "approve", decidedBy: "rule", changes: [], waived: [] },
+  ],
+  operatorComments: [{ ref: "approve", text: "Keep the list sorted by time." }],
+  failures: [
+    {
+      id: "T-0001#1",
+      kind: "tool_denied",
+      machine: "builder",
+      tool: "Bash",
+      ruleId: "B15",
+      count: 2,
+      summary: "Bash refused by B15 (2x): npx downloads and runs packages",
+      signature: "4f9c21ab00000000",
+    },
+  ],
+  change: {
+    files: [{ path: "src/orders.ts", status: "modified", additions: 12, deletions: 1 }],
+    patch: "diff --git a/src/orders.ts b/src/orders.ts\n+export const x = 1;\n",
+    patchTruncated: false,
+  },
+  related: [
+    {
+      path: "brain/decisions/0004-client-app-stack.md",
+      layer: "factory",
+      title: "Default stack for web apps",
+      status: "proposed",
+    },
+  ],
 };
 
 /** Minimal scripted runner: returns the queued results in order and records requests. */

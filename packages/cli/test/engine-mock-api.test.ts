@@ -6,6 +6,7 @@ import { BRAIN_TOOL_NAMES, createBrainToolServer } from "@apptoria/brain-mcp";
 import type { AgentRunRequest, Machine, Task } from "@apptoria/core";
 import {
   approverPolicy,
+  brainWriterPolicy,
   builderPolicy,
   guardFor,
   noToolsPolicy,
@@ -15,10 +16,12 @@ import {
   type ToolPolicy,
 } from "@apptoria/hooks";
 import {
+  brainWriterCall,
   type MachineCall,
   NormalizerOutputSchema,
   riskClassifierCall,
   runMachine,
+  validateBrainWriterOutput,
   WIRE_SCHEMAS,
   type WireSchemaKey,
   wireJsonSchema,
@@ -26,6 +29,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import factoryConfig from "../../../factory.config.js";
 import { riskFixture } from "../../core/test/risk-fixture.js";
+import { learningInput } from "../../machines/test/fixtures.js";
 import { claudeBinary } from "./claude-binary.js";
 import { ENGINE_SAMPLES } from "./engine-samples.js";
 import { type MockApi, startMockApi, toolResultImageCount, toolResultTexts } from "./mock-api.js";
@@ -249,6 +253,12 @@ describe.skipIf(bin === undefined)(
         policy: riskClassifierPolicy(),
         brain: false,
       },
+      brainWriter: {
+        machine: "brainWriter",
+        tools: [],
+        policy: brainWriterPolicy({ mcpTools }),
+        brain: true,
+      },
     };
 
     const request = (key: WireSchemaKey, extra: Partial<AgentRunRequest> = {}): AgentRunRequest => {
@@ -408,6 +418,7 @@ describe.skipIf(bin === undefined)(
           core: [{ layer: "factory", path: "brain/security.md", text: "# Security\n" }],
           decisions: [],
           others: [],
+          lessons: [],
         },
         cwd: worktree,
         guard: guardFor(riskClassifierPolicy()),
@@ -421,6 +432,63 @@ describe.skipIf(bin === undefined)(
       expect(result.output).toEqual(answer);
       expect(result.metas).toHaveLength(1);
       expect(result.metas[0]).toMatchObject({ machine: "riskClassifier", step: "risk", round: 1 });
+      expect(result.metas[0]?.denied ?? []).toEqual([]);
+    });
+
+    // E8 (milestone 5): the real brain writer call, built from a fixture, through the engine.
+    it("runs the brain writer call with the two brain tools and the structured answer only", async () => {
+      const answer = {
+        entries: [
+          {
+            kind: "decision",
+            scope: "project",
+            title: "Drivers see only their own orders",
+            tags: ["orders"],
+            context: "The visibility of orders was settled in the analysis.",
+            statement: "A driver sees only the orders assigned to them.",
+            consequences: "Every order query filters by the signed-in driver.",
+            appliesTo: ["all"],
+            evidence: [{ kind: "answer", ref: "R1/Q1" }],
+            supersedes: "",
+          },
+        ],
+        covered: [],
+        summary: "One decision.",
+      };
+      api.script([
+        { toolUse: { name: "mcp__brain__brain_search", input: { query: "orders driver" } } },
+        { toolUse: { name: "StructuredOutput", input: answer } },
+      ]);
+      const brain = {
+        core: [{ layer: "factory" as const, path: "brain/security.md", text: "# Security\n" }],
+        decisions: [],
+        others: [],
+        lessons: [],
+      };
+      const call = brainWriterCall({
+        task: TASK,
+        learning: learningInput,
+        limits: { lessons: 3, decisions: 2, glossary: 3, conventions: 1 },
+        brain,
+        cwd: worktree,
+        guard: guardFor(brainWriterPolicy({ mcpTools })),
+        toolServers: [brainServer()],
+        validate: (output) =>
+          validateBrainWriterOutput(output, {
+            input: learningInput,
+            limits: { lessons: 3, decisions: 2, glossary: 3, conventions: 1 },
+            brain,
+            internalTerms: ["claude-sonnet-5-5", "anthropic"],
+          }),
+      });
+      const result = await runMachine(machineContext(runner()), call);
+      const offered = (api.requests[0]?.tools ?? []).filter((t) => t !== "DeferredToolPlaceholder");
+      expect([...offered].sort()).toEqual(["StructuredOutput", ...BRAIN_TOOL_NAMES].sort());
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.output).toEqual(answer);
+      expect(result.metas).toHaveLength(1);
+      expect(result.metas[0]).toMatchObject({ machine: "brainWriter", step: "learn" });
       expect(result.metas[0]?.denied ?? []).toEqual([]);
     });
 

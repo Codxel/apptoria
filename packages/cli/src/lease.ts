@@ -126,6 +126,15 @@ export async function continueRun(
   if (!foreground && (runner || queue)) {
     await app.store.reap(ref.tenantId, (l) => l.taskId === ref.taskId && leaseIsDead(l, liveness));
     const held = (await app.store.liveLeases(ref.tenantId)).find((l) => l.taskId === ref.taskId);
+    if (held?.ownerKind === "runner" && runner) {
+      // The decision just made the task runnable and the runner claimed it first: handed off.
+      io.out(`${ref.taskId} is already running in the runner`);
+      io.out(`Follow it: ${prefix} runner logs --task ${ref.taskId}, or ${prefix} status`);
+      return {
+        status: "queued",
+        record: (await app.store.get(ref.tenantId, ref.taskId)) ?? record,
+      };
+    }
     if (held) {
       io.err(leasedMessage(held, prefix));
       return { status: "refused", lease: held };

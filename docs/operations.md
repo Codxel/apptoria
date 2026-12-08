@@ -1,8 +1,8 @@
 # Operations
 
-How to run the factory day to day on the Operator's machine (phase 1): the background runner, logs, updating, spend, backup and restore, publishing, autostart, and the automatic merge with its hooks. Commands are written as `corepack pnpm factory ...`, run from the factory folder; the CLI prints its own hints the way it was started. Design: [design/milestone-3.md](design/milestone-3.md) and [design/milestone-4.md](design/milestone-4.md). Decisions: `brain/decisions/0019` to `0022`.
+How to run the factory day to day on the Operator's machine (phase 1): the background runner, logs, updating, spend, backup and restore, publishing, autostart, the automatic merge with its hooks, new products, the intake channel, and learning. Commands are written as `corepack pnpm factory ...`, run from the factory folder; the CLI prints its own hints the way it was started. Design: [design/milestone-3.md](design/milestone-3.md), [design/milestone-4.md](design/milestone-4.md), and [design/milestone-5.md](design/milestone-5.md). Decisions: `brain/decisions/0019` to `0023`.
 
-Everything below writes inside `APPTORIA_HOME` (default `.apptoria` in the factory folder), except: a merge into a product's local default branch (`factory approve`, or the factory's automatic merge of a low-risk change, section 8), the two merge hook files in each product's git folder (section 8), a copy of each backup to `APPTORIA_BACKUP_DIR`, and a push to a remote (`factory publish`). Nothing is ever pushed except by `factory publish`.
+Everything below writes inside `APPTORIA_HOME` (default `.apptoria` in the factory folder), except: a merge into a product's local default branch (`factory approve`, or the factory's automatic merge of a low-risk change, section 8), a brain change merged into a product's local default branch (section 11), the two merge hook files in each product's git folder (section 8), a new product repo made with `factory new --dir` (section 9), a copy of each backup to `APPTORIA_BACKUP_DIR`, and a push to a remote (`factory publish`). Nothing is ever pushed except by `factory publish`.
 
 ## 1. The background runner
 
@@ -87,6 +87,7 @@ A runner started before an update keeps running the old build; `factory status` 
 `factory backup` writes one folder `<APPTORIA_HOME>/backups/<id>/` with:
 - `factory.db`: a consistent snapshot of the database (`VACUUM INTO`, safe while tasks run), checked with `PRAGMA integrity_check`.
 - `runs/`: every task's audit log, with a SHA-256 per file in `files.jsonl`.
+- `learned/`: the factory-wide lessons the factory learned (`learned/brain/`) and the ones reverted (`learned/removed/`); `--verify` and `restore` cover it.
 - `projects/<project>.bundle`: a git bundle of every registered product with all its branches and tags. Uncommitted changes in a product are not included; the manifest says `dirty` so you know.
 - `manifest.json`: what is in it, its sizes and hashes, `complete` or `partial`, and any task that was running at the time.
 
@@ -124,15 +125,37 @@ corepack pnpm factory backup --verify <id>   # check every file against its hash
 Nothing goes to GitHub on its own. `factory publish <project>` is the only code path that pushes, only you run it, and the runner, workers, and agents never do.
 
 1. Create an empty repository yourself (private recommended).
-2. Check what would be pushed, then push:
+2. Set your own git name and email in the product repo (once): the delivery is authored by you, never by the factory.
+   ```powershell
+   git -C <product folder> config user.name "Your Name"
+   git -C <product folder> config user.email "you@example.com"
+   ```
+   A global git identity works too. Without one, publish refuses and prints these commands.
+3. Check what would be delivered, then deliver:
    ```powershell
    corepack pnpm factory projects                     # products, locations, remotes, last publication
    corepack pnpm factory publish demo-app --url https://github.com/<you>/<repo>.git --dry-run
-   corepack pnpm factory publish demo-app             # shows each branch and asks Push? [y/N]
+   corepack pnpm factory publish demo-app             # shows the delivery and asks Push? [y/N]
    ```
    `--url` adds the remote (`origin`, or `--remote <name>`) after you confirm; later publishes need no flag.
 
-What it pushes: the default branch only. `--branch <name>` adds a branch (task branches `factory/*` only when named), `--tags` adds tags. There is no force, no `--all`, and no mirror. Before pushing it refuses: a URL with a password or token in it, the factory's own folder as the product, and any branch whose files include `.apptoria/`, `factory.db`, or a secret file (`.env`, `.env.*` other than examples, key files). A push the remote rejects (for example the remote has commits your branch lacks) exits 2 with what to do; merge by hand and publish again.
+**What it delivers: the product only.** Publish delivers the product and everything it needs to run, never the factory's internal elements (decision 0020, amended on 2026-12-07). It does not push your local history. It builds one delivery commit:
+
+- **Files**: the files of the default branch tip, minus the factory-internal paths. Today that is the `brain/` folder at the repo root (decisions, lessons, glossary, `factory.json`); the list lives in one place, `INTERNAL_DELIVERY_PATHS` in `packages/core/src/delivery.ts`. Your working tree, your index, and your local branches are never touched.
+- **Parent**: the remote branch tip, fetched first, so every push is a fast-forward. When the remote has no branch yet, the first delivery is a root commit. The last delivered commit is kept in the local ref `refs/apptoria/delivery/<branch>`.
+- **Message**: neutral: `Release <YYYY-MM-DD>` by default, or `--message "<text>"`. A message that names a task id, the factory, its notes, or a model is refused.
+- **Author and committer**: your git `user.name` and `user.email` from the product repo.
+- **Tag**: `--tag <name>` also tags the delivery on the remote. A tag the remote already has on another commit is refused; tags are never moved.
+
+The screen before `Push? [y/N]` shows the number of files delivered, the internal paths left out, the parent, the message, and the author. When the delivered files equal the remote tip's files (for example only `brain/` changed), it says `up to date, nothing to deliver` and pushes nothing. `--dry-run` shows the same screen and pushes nothing; `--yes` skips the question (required without a terminal).
+
+Task branches, brain branches, local tags, and factory commit messages ("Merge T-0001: ...", "Record project notes from T-0001") never leave the machine: `--branch` and `--tags` are refused, because every other ref carries that internal history.
+
+Warnings on the screen:
+- **The remote has commits that did not come from your deliveries** (someone pushed to it): the delivery still parents on them so the push is a fast-forward, but its files are your local default branch, so what those commits changed and your branch lacks is undone in the delivered files. Bring their changes into your branch first to keep them.
+- **The remote history already contains `brain/`** from a publish made before this change, when publish pushed the local history: the new delivery leaves `brain/` out, but the old commits keep it, along with their factory messages. Rewriting the remote history (or starting a new repository) is the Operator's call; publish never force-pushes.
+
+Before pushing it refuses: a URL with a password or token in it, the factory's own folder as the product, and a default branch whose files include `.apptoria/`, `factory.db`, or a secret file (`.env`, `.env.*` other than examples, key files), anywhere, `brain/` included: those are refused, never silently left out. A push the remote rejects (for example the remote branch moved while you were publishing) exits 2 with what to do; publish again.
 
 **Sign-in.** Without `GITHUB_TOKEN`, git uses your own sign-in (Git Credential Manager on Windows, or the SSH agent for an SSH URL). With `GITHUB_TOKEN` in `.env` and an `https://github.com/` remote, the token goes to that one git process as environment config, never in the URL, a command-line argument, or git config on disk. Use a fine-grained token limited to the product repositories with Contents read and write. Token publishing needs git 2.31 or later; `factory doctor` prints the version. Every attempt is recorded and shown by `factory projects`.
 
@@ -177,3 +200,48 @@ corepack pnpm factory hooks remove demo-app      # delete only the factory's own
 - **After a restore or a move.** The hook script holds the paths of the factory's CLI, node, and data folder. When the factory folder or the data folder moved, or another data folder installed last (the dry runs of the examples do that), `hooks status` shows `installed, out of date`; `hooks install --all`, or the next task of the product, rewrites them.
 - **When the factory is missing.** If the factory's CLI entry is not found (the factory folder was deleted or moved), the hook prints a warning and lets the merge through, so a product never becomes unusable. If the factory is there but the gate cannot answer (an error, an unreadable database), the hook refuses the merge and shows `git merge --no-verify` as the override.
 - **What they do not cover:** fast-forwards are only warned about; `git commit` after a refused merge, `--no-verify`, `--squash`, `rebase`, `cherry-pick`, `reset`, and `branch -f` are not checked. They guard against a slip, not against you; agents cannot merge at all.
+
+## 9. Starting a new product
+
+`factory new` starts a product repo from a stack profile's template brain. It calls no model, needs no key, uses no network, and installs nothing.
+
+```powershell
+corepack pnpm factory new --list-stacks                  # id, title, and summary of each profile (phase 1: web)
+corepack pnpm factory new notes-app --stack web --name "Notes" --lang es
+corepack pnpm factory new notes-app --dir ..\testing-ground\notes-app
+```
+
+- **Where.** By default `<APPTORIA_HOME>/projects/<project>` (`.apptoria\projects\<project>`, decision 0015). That folder is inside the factory's git repository but ignored by it, which is allowed: an ignored nested repository is never part of the outer one. A folder inside a git repository that does not ignore it is refused, as is a folder that exists and is not empty. With `--dir <path>` the repo goes there on your word; when that path is outside the factory folder, the command first prints `Note: <path> is outside the factory folder (<root>).`
+- **What.** `git init -b main`, the files of `brain/templates/<profile>/files/` rendered with the project id, name, language, date, and the Operator, and one commit `Start <name>` with the factory's identity and hooks off. Then the product is registered and its merge hooks are installed. A failure after the commit removes the folder it created. No application code is written; the first task builds the app.
+- **The web profile** (`brain/stacks/web.md`): Next.js with the App Router, TypeScript strict, Postgres, Tailwind (decision 0004, still proposed), npm, the scripts `lint`, `typecheck`, `test`, `dev`, `build`, and data access behind one module with an in-memory implementation for tests. The template brain has `product.md` to fill, `architecture.md`, `conventions.md`, `security.md` (project additions only), `ui.md`, `glossary.md`, `factory.json` (UI screenshots on `npm run dev`, no `verify` block, so verification is discovered from `package.json` once the first task creates it), and `decisions/0001-stack.md`.
+- **Next.** The command prints the path, the profile, and the first task to run, with the profile's example text: `corepack pnpm factory task "a home page that lists the main things a user keeps, with tests" --repo <path> --kind new_project`. A `new_project` plan always waits for your approval.
+
+## 10. The intake channel
+
+Requests can come from somewhere other than your terminal through the `IntakeChannel` port (phase 2: GitHub issues and Sentry). In phase 1 the list of channels is empty, so nothing polls and nothing arrives; `factory task` stays the only way in.
+
+- **Created once.** Each item carries its source and an external id (the issue or event id). The intake ledger remembers which task an item became, so the same item never creates a second task.
+- **No more rights.** An item never creates a product (an unknown project is refused), its text is data for the normalizer, its link stays internal, and the plan approval rules and the risk gate apply as for a task you typed. An item from Sentry defaults to kind `bugfix`.
+- **Cursors.** When channels exist, the runner polls each one once a minute, 20 items at a time, and keeps each channel's cursor in the database (`IntakeCursors`, key `intake_cursor:<source>`). Messages back to the origin (a comment on the issue) are built by code from a fixed table and pass the leak filter first.
+
+## 11. Learning: the brain writer and failures
+
+After every merge, the `learning` step records what the task settled and what failed (details: [task-lifecycle.md](task-lifecycle.md#the-learning-step); decision 0023). Project lessons and glossary terms apply on their own; decisions, conventions, anything that supersedes an entry, and factory-wide lessons wait for you. The end of a task tells you, for example `T-0042 is done: Merged; 1 decision waits for your approval: factory brain show T-0042`, followed by the commands with your prefix. `factory status` lists such tasks under `Brain entries waiting for you`, and `factory task` says when the product has entries waiting, because a new task does not see them until you approve.
+
+```powershell
+corepack pnpm factory brain list                  # entries waiting for you, by product and task (--all, --json, --rebuild)
+corepack pnpm factory brain show T-0042           # the outcome, each entry with its evidence, and the file as it would be written
+corepack pnpm factory brain approve T-0042        # apply every waiting entry (or name them: E1 E2); prints the paths and "Nothing was pushed."
+corepack pnpm factory brain apply T-0042          # only the lessons and terms a switch or a refusal held back
+corepack pnpm factory brain reject T-0042 E2 --comments "Too general"   # no git
+corepack pnpm factory brain revert T-0042         # undo applied entries with a new commit
+corepack pnpm factory brain learn T-0042          # run the step again after it failed or was skipped (--add-budget <usd>)
+corepack pnpm factory failures                    # defects by signature, then counts per class (--class all, --report)
+```
+
+- **What a brain change is.** One commit `Record project notes from T-NNNN` that touches only `brain/` of the product, on the short-lived branch `factory/brain/T-NNNN` made from the default branch tip, checked by the `brain-gate`, and merged with `Merge project notes from T-NNNN`. Nothing is pushed. The brain gate refuses any path outside `brain/`, and `brain/security.md` and `brain/factory.json` are never changed by the factory. A refusal (modified files in the main working tree, a conflict with a hand edit, another brain change of the product in progress) changes nothing; the entries keep waiting and the command exits 2 with what to do.
+- **Revert.** `brain revert` never deletes a file: an added lesson gets `Status: retired`, an added decision gets `Status: withdrawn (T-NNNN reverted)`, a status line it rewrote is restored, and an appended glossary or convention line is removed, in one commit `Withdraw project notes from T-NNNN` merged as `Merge withdrawn project notes from T-NNNN`. An entry whose file changed since it was applied is left as it is, and the command prints the git commands to look and undo it by hand (exit 2). `brain show` also says when an applied file changed since.
+- **Factory-wide lessons.** A lesson that would apply to every product always waits for your approval and is not a git change: `brain approve` writes it to `<APPTORIA_HOME>/learned/brain/lessons/`, which every task of this data folder reads as part of the factory brain. `brain revert` moves it to `<APPTORIA_HOME>/learned/removed/`. The tracked `brain/` of the factory folder is never written; `factory brain promote brain/lessons/<name>.md` prints the lesson and the two commands to copy it there on a branch for a normal pull request, and writes nothing. `factory doctor` counts the files in the learned folder, and `factory backup` includes it.
+- **Failures.** Every failure is recorded with a class set by code. `factory failures` shows defects (the factory's own bugs, for example a tool the engine refused) grouped by signature with the rule, the count, the tasks, the step, the machine, and the refused tools; `--class all` shows every class. `--report` writes `<APPTORIA_HOME>/reports/defects-<date>.md` to give to a factory task or an issue; nothing is sent anywhere. The first record of a new defect sends one notice, and `factory status` shows `defects: N new` in its header for a week.
+- **Switches.** `learning.enabled: false` in the factory config, `APPTORIA_LEARNING=off` in the environment, or `"learning": { "enabled": false }` in the product's `brain/factory.json` turn the step off (the task ends `Merged; learning is off`). Applying on its own also needs `learning.autoApply` (config and product) and every automatic merge switch of section 8; when one is off, lessons wait for `brain apply`. `factory doctor` prints `Learning: on` and `Brain changes applied automatically: lessons and glossary terms`, or which switch turned them off; `factory config` shows the `learning` block and the brain writer's provider and model.
+- **Cost.** The brain writer runs only when the task has something to learn from (an answered question, a second review round, your comments, or a guidance failure), under its own cap ($0.50) and the task budget. A copy change with no question costs nothing more. `factory cost --by machine` shows it as `brainWriter`.

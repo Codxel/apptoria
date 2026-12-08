@@ -6,6 +6,7 @@ export type PolicyKind =
   | "reviewer"
   | "approver"
   | "riskClassifier"
+  | "brainWriter"
   | "none";
 
 /** What one agent run may do. Pure data: `evaluateToolCall` applies it. */
@@ -127,5 +128,24 @@ export function riskClassifierPolicy(): ToolPolicy {
     tools: [],
     readRoots: Object.freeze([]),
     mcpTools: Object.freeze([]),
+  });
+}
+
+/** The two read-only brain tools, by their short names (`brain_search`, `brain_read`). */
+const BRAIN_TOOL_SUFFIXES = ["__brain_search", "__brain_read"] as const;
+
+/**
+ * Brain writer (milestone 5 design 6.3 and 14): no built-in tools, nothing to read as files, and
+ * of the tool server tools only the two brain tools. It writes nothing: code applies its entries.
+ */
+export function brainWriterPolicy(input?: { mcpTools?: readonly string[] }): ToolPolicy {
+  const brainOnly = (input?.mcpTools ?? []).filter((name) =>
+    BRAIN_TOOL_SUFFIXES.some((suffix) => name.endsWith(suffix)),
+  );
+  return Object.freeze({
+    kind: "brainWriter" as const,
+    tools: [],
+    readRoots: Object.freeze([]),
+    mcpTools: mcpList(brainOnly),
   });
 }

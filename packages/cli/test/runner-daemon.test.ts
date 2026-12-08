@@ -460,6 +460,11 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     expect(schema.status, schema.out).toBe(0);
     const schemaId = created(schema.out);
     await waitFor("the schema plan waiting", () => stateOf(fx, schemaId) === "plan_review");
+    // The worker parks the task, then releases its lease; plan --approve needs the lease free.
+    await waitFor(
+      "the lease to be released",
+      () => query(fx, "SELECT 1 FROM task_leases WHERE released_at IS NULL").length === 0,
+    );
     const approved = cli(fx, ["plan", schemaId, "--approve"], smoke("schema-change"));
     expect(approved.status, approved.out).toBe(0);
     await waitFor(

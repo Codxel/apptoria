@@ -28,7 +28,13 @@ export {
 } from "./handlers/approving.js";
 export { autoMergedNote } from "./handlers/automerge.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
-export { LEARNING_NOTE } from "./handlers/closing.js";
+export {
+  LearnRefusedError,
+  learningNote,
+  MERGED_NOTE,
+  NOTHING_TO_RECORD,
+  RELEARN_STATUSES,
+} from "./handlers/closing.js";
 export { isLastAttemptOfCycle, nextCycleAttempt } from "./handlers/cursor.js";
 export {
   type ApproveRefusal,
@@ -39,6 +45,11 @@ export {
 } from "./handlers/decision.js";
 export type { CreateTaskInput } from "./handlers/intake.js";
 export {
+  BRAIN_LOCK_WAIT_MS,
+  type BrainApplyRefusal,
+  type BrainApplyResult,
+  type BrainRevertRefusal,
+  type BrainRevertResult,
   decisionRisk,
   type MergeOutcome,
   type MergeRefusal,
@@ -58,7 +69,40 @@ export {
 } from "./handlers/risk.js";
 export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
 export { reviewingNote } from "./handlers/verifying.js";
-export { createOrchestrator, type Orchestrator } from "./orchestrator.js";
+export {
+  collectLearningInput,
+  LEARNING_SIGNALS,
+  type LearningSignal,
+  learningSignals,
+  relatedEntries,
+} from "./learning/collect.js";
+export {
+  FAILURES_FILE,
+  type FailureInput,
+  failureHistory,
+  failureRoots,
+  groupDenials,
+  recordFailure,
+} from "./learning/failures.js";
+export {
+  acknowledgeIntake,
+  INTAKE_POLL_LIMIT,
+  INTAKE_POLL_MS,
+  IntakeRefusedError,
+  type IntakeResult,
+  intakeItem,
+  intakePollJob,
+  type PollSummary,
+  pollIntake,
+} from "./learning/intake.js";
+export { answerQuotes, buildProposal, evidenceNotes } from "./learning/proposal.js";
+export {
+  type BlockByFactoryOptions,
+  type BrainApplyInput,
+  createOrchestrator,
+  type LearnInput,
+  type Orchestrator,
+} from "./orchestrator.js";
 export { leakNote, writeClientArtifact } from "./publish.js";
 export { CLIENT_LABELS, clientLabels } from "./render/i18n.js";
 export { renderPlanClient } from "./render/plan-client.js";
@@ -99,6 +143,7 @@ export {
   evaluateMergeGate,
   type MergeGateAnswer,
   type MergeGateQueryDeps,
+  taskIdOfBrainBranch,
   taskIdOfBranch,
 } from "./risk/gate-query.js";
 export {

@@ -486,4 +486,14 @@ describe("OperatorDecision (milestone 3 design 3.4)", () => {
     ).toBe(false);
     expect(OperatorDecisionSchema.safeParse({ ...decision, extra: 1 }).success).toBe(false);
   });
+
+  it("accepts a learning block in brain/factory.json and rejects unknown keys (milestone 5 K10)", () => {
+    const learning = { enabled: false, autoApply: false };
+    expect(ProjectVerifyConfigSchema.parse({ learning })).toEqual({ learning });
+    expect(ProjectVerifyConfigSchema.safeParse({ learning: {} }).success).toBe(true);
+    expect(ProjectVerifyConfigSchema.safeParse({ learning: { auto: true } }).success).toBe(false);
+    expect(ProjectVerifyConfigSchema.safeParse({ learning: { enabled: "no" } }).success).toBe(
+      false,
+    );
+  });
 });

@@ -9,6 +9,7 @@ import {
 } from "@apptoria/core";
 import type { MachineResult } from "@apptoria/machines";
 import type { Ctx } from "./context.js";
+import { recordFailure } from "./learning/failures.js";
 import { updateRunState } from "./run-state.js";
 
 type Denial = AgentRunResult["deniedToolCalls"][number];
@@ -85,8 +86,9 @@ export function nextLastFailure(
 }
 
 /**
- * Records a step failure that is about to block the task in `run.json` and returns the note for
- * the block. Call it right before `block`.
+ * Records a step failure that is about to block the task in `run.json` and as a `step_failed`
+ * failure record (milestone 5 design 5.1), and returns the note for the block. Call it right
+ * before `block` (or where a failed step is reported without a block, as in risk).
  */
 export async function recordStepFailure(
   ctx: Ctx,
@@ -105,5 +107,15 @@ export async function recordStepFailure(
       costUsd: result.costUsd,
     }),
   }));
+  await recordFailure(ctx, {
+    kind: "step_failed",
+    step: call.step,
+    machine: call.machine,
+    cause: result.cause,
+    ...(result.reason !== "validation" ? { result: result.reason } : {}),
+    denied: denials,
+    reason: result.errors[0] ?? result.reason,
+    summary: `${prefix} (${result.reason}, cause ${result.cause}): ${result.errors[0] ?? ""}`,
+  });
   return stepFailureNote(prefix, result, denials, state.lastFailure);
 }

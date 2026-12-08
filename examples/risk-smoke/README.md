@@ -45,7 +45,7 @@ corepack pnpm factory hooks status
 ```
 
 Expected:
-- The task never asks you anything. It prints `T-0001: Merged automatically into main as <sha12> (risk low). Nothing was pushed` and ends with `T-0001 is done: Merged; nothing recorded (milestone 5)`.
+- The task never asks you anything. It prints `T-0001: Merged automatically into main as <sha12> (risk low). Nothing was pushed` and ends with `T-0001 is done: Merged; nothing to record` (the task asked nothing and had one review round, so the learning step has nothing to learn from and calls no model).
 - The log shows `Merge T-0001: Change the welcome text` on top of `main`.
 - `review` shows `Risk: low`, `Rules: low`, `Model: low` with the classifier's reason, `Gate: success`, and `Decision: auto_merged by factory, risk low at ..., merged into main as <sha12>`.
 - `hooks status` shows `demo-app: installed` and the hooks folder (`...\demo-app\.git\hooks`).
@@ -85,7 +85,7 @@ corepack pnpm factory approve T-0002
 git -C ..\testing-ground\demo-app log --oneline -3
 ```
 
-Expected: `Risk: high`, then `T-0002 is merged into main (<sha12>). Nothing was pushed.`, then `T-0002 is done: Merged; nothing recorded (milestone 5)`. The log shows `Merge T-0002: Add a notes table` on top. Your approval merges at any level.
+Expected: `Risk: high`, then `T-0002 is merged into main (<sha12>). Nothing was pushed.`, then `T-0002 is done: Merged; nothing to record`. The log shows `Merge T-0002: Add a notes table` on top. Your approval merges at any level.
 
 ## 6. The same through the runner (optional), then clean up
 

@@ -9,6 +9,8 @@ import {
   FakeAgentRunner,
   FallthroughRunner,
   FileBrainReader,
+  FsLearnedBrain,
+  FsProjectLocks,
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
@@ -16,10 +18,14 @@ import {
   NoScreenshotCapturer,
   PlaywrightScreenshotCapturer,
   type ScriptedSteps,
+  SqliteBrainEntryIndex,
   SqliteCostLedger,
+  SqliteFailureStore,
+  SqliteIntakeLedger,
   SqliteProjectRegistry,
   SqliteRunnerRegistry,
   SqliteTaskStore,
+  secretNeedles,
   TerminalNotifier,
   TerminalRequesterChannel,
 } from "@apptoria/adapters";
@@ -261,6 +267,9 @@ export function compose(
   const projects = new SqliteProjectRegistry({ path: env.dbPath });
   const runners = new SqliteRunnerRegistry({ path: env.dbPath });
   const ledger = new SqliteCostLedger({ path: env.dbPath });
+  const failures = new SqliteFailureStore({ path: env.dbPath });
+  const brainIndex = new SqliteBrainEntryIndex({ path: env.dbPath });
+  const intake = new SqliteIntakeLedger({ path: env.dbPath });
   const host = new LocalGitProjectHost({
     worktreesDir: env.worktreesDir,
     noHooksDir: join(env.tempDir, "no-hooks"),
@@ -286,6 +295,15 @@ export function compose(
     screenshots: createScreenshotCapturer(env),
     ledger,
     queue: store,
+    failures,
+    brainIndex,
+    locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
+    learned: new FsLearnedBrain(join(env.home, "learned")),
+    // Phase 1 has no intake channel: the runner's intake job is not started (design 10).
+    intakeChannels: [],
+    intakeLedger: intake,
+    intakeCursors: intake,
+    secrets: secretNeedles(io.env),
   });
   return {
     orchestrator,
@@ -302,6 +320,9 @@ export function compose(
       await projects.close();
       await runners.close();
       await ledger.close();
+      await failures.close();
+      await brainIndex.close();
+      await intake.close();
     },
   };
 }

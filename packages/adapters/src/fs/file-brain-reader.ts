@@ -1,14 +1,18 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type {
-  BrainDecision,
-  BrainEntry,
-  BrainLayer,
-  BrainReader,
-  BrainRoots,
-  BrainSnapshot,
+import {
+  type BrainEntry,
+  type BrainLayer,
+  type BrainReader,
+  type BrainRoots,
+  type BrainSnapshot,
+  isLessonPath,
+  parseDecision,
+  parseLesson,
 } from "@apptoria/core";
+
+export { parseDecision };
 
 /** Files every agent reads, in this order. Missing ones are skipped. */
 export const CORE_BRAIN_FILES = [
@@ -35,7 +39,13 @@ async function readIfExists(path: string): Promise<string | undefined> {
   }
 }
 
-/** All `.md` files under `dir`, as forward-slash paths relative to it, sorted. */
+/** Top-level folders of a layer that are not brain entries (milestone 5 design 4.3). */
+const SKIPPED_TOP_FOLDERS = new Set(["templates"]);
+
+/**
+ * All `.md` files under `dir`, as forward-slash paths relative to it, sorted. The top-level
+ * `templates/` folder is skipped, so template files never become entries.
+ */
 async function listMarkdown(dir: string): Promise<string[]> {
   const out: string[] = [];
   const walk = async (rel: string): Promise<void> => {
@@ -49,95 +59,73 @@ async function listMarkdown(dir: string): Promise<string[]> {
     }
     for (const entry of entries) {
       const child = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) await walk(child);
-      else if (entry.isFile() && entry.name.endsWith(".md")) out.push(child);
+      if (entry.isDirectory()) {
+        if (!rel && SKIPPED_TOP_FOLDERS.has(entry.name.toLowerCase())) continue;
+        await walk(child);
+      } else if (entry.isFile() && entry.name.endsWith(".md")) out.push(child);
     }
   };
   await walk("");
   return out.sort();
 }
 
-/**
- * Parses a decision record header: `# NNNN. Title`, `- Status: ...`, `- Tags: a, b`, and the first
- * paragraph under `## Decision`. Returns undefined when the title line does not match.
- */
-export function parseDecision(
-  text: string,
-  layer: BrainLayer,
-  path: string,
-): BrainDecision | undefined {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  let id: string | undefined;
-  let title = "";
-  let status = "";
-  let tags: string[] = [];
-  let decision = "";
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] as string).trim();
-    const heading = /^#\s+(\d{4})\.\s+(.+)$/.exec(line);
-    if (heading && id === undefined) {
-      id = heading[1] as string;
-      title = (heading[2] as string).trim();
-      continue;
-    }
-    const field = /^-\s+(Status|Tags):\s*(.*)$/i.exec(line);
-    if (field) {
-      const value = (field[2] as string).trim();
-      if ((field[1] as string).toLowerCase() === "status") {
-        if (!status) status = value;
-      } else if (tags.length === 0) {
-        tags = value
-          .split(",")
-          .map((t) => t.trim())
-          .filter((t) => t.length > 0);
-      }
-      continue;
-    }
-    if (/^##\s+Decision\s*$/i.test(line) && !decision) {
-      const paragraph: string[] = [];
-      let j = i + 1;
-      while (j < lines.length && (lines[j] as string).trim() === "") j++;
-      for (; j < lines.length; j++) {
-        const next = (lines[j] as string).trim();
-        if (next === "" || next.startsWith("#")) break;
-        paragraph.push(next);
-      }
-      decision = paragraph.join(" ");
-      i = j - 1;
-    }
-  }
-  if (id === undefined) return undefined;
-  return { layer, path, id, title, status, tags, decision };
-}
+/** One Markdown file of a layer: its path relative to the layer and where it is read from. */
+type LayerFile = { rel: string; abs: string };
 
 /**
  * `BrainReader` over two `brain/` folders: the factory layer (`roots.factoryBrainDir`, which is
- * itself a `brain/` folder) and the project layer (`<roots.projectRoot>/brain`). Paths are
- * reported as `brain/<relative>` with forward slashes.
+ * itself a `brain/` folder, plus `roots.factoryLearnedDir` when set) and the project layer
+ * (`<roots.projectRoot>/brain`). Paths are reported as `brain/<relative>` with forward slashes.
+ * On the same path the tracked factory file wins over the learned one (milestone 5 design 4.3).
  */
 export class FileBrainReader implements BrainReader {
-  private layerDir(roots: BrainRoots, layer: BrainLayer): string {
-    return layer === "factory"
-      ? resolve(roots.factoryBrainDir)
-      : resolve(roots.projectRoot, "brain");
+  /** The folders of a layer, in priority order. */
+  private layerDirs(roots: BrainRoots, layer: BrainLayer): string[] {
+    if (layer === "project") return [resolve(roots.projectRoot, "brain")];
+    const dirs = [resolve(roots.factoryBrainDir)];
+    if (roots.factoryLearnedDir !== undefined) dirs.push(resolve(roots.factoryLearnedDir));
+    return dirs;
   }
 
-  private async readLayer(dir: string, layer: BrainLayer, snapshot: BrainSnapshot): Promise<void> {
-    const files = await listMarkdown(dir);
+  private async layerFiles(roots: BrainRoots, layer: BrainLayer): Promise<LayerFile[]> {
+    const seen = new Map<string, LayerFile>();
+    for (const dir of this.layerDirs(roots, layer)) {
+      for (const rel of await listMarkdown(dir)) {
+        if (!seen.has(rel)) seen.set(rel, { rel, abs: join(dir, ...rel.split("/")) });
+      }
+    }
+    return [...seen.values()].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  }
+
+  private async readLayer(
+    roots: BrainRoots,
+    layer: BrainLayer,
+    snapshot: BrainSnapshot,
+  ): Promise<void> {
+    const files = await this.layerFiles(roots, layer);
+    const byRel = new Map(files.map((f) => [f.rel, f]));
     const core = new Set<string>(CORE_BRAIN_FILES);
     for (const name of CORE_BRAIN_FILES) {
-      if (!files.includes(name)) continue;
-      const text = await readIfExists(join(dir, name));
+      const file = byRel.get(name);
+      if (!file) continue;
+      const text = await readIfExists(file.abs);
       if (text !== undefined) snapshot.core.push({ layer, path: `brain/${name}`, text });
     }
-    for (const rel of files) {
+    for (const { rel, abs } of files) {
       if (core.has(rel)) continue;
       const path = `brain/${rel}`;
       if (/^decisions\/[^/]+\.md$/.test(rel)) {
-        const text = await readIfExists(join(dir, ...rel.split("/")));
+        const text = await readIfExists(abs);
         const parsed = text === undefined ? undefined : parseDecision(text, layer, path);
         if (parsed) {
           snapshot.decisions.push(parsed);
+          continue;
+        }
+      }
+      if (isLessonPath(path)) {
+        const text = await readIfExists(abs);
+        if (text !== undefined) {
+          snapshot.lessons.push(parseLesson(text, layer, path));
           continue;
         }
       }
@@ -146,23 +134,22 @@ export class FileBrainReader implements BrainReader {
   }
 
   async snapshot(roots: BrainRoots): Promise<BrainSnapshot> {
-    const snapshot: BrainSnapshot = { core: [], decisions: [], others: [] };
-    await this.readLayer(this.layerDir(roots, "factory"), "factory", snapshot);
-    await this.readLayer(this.layerDir(roots, "project"), "project", snapshot);
+    const snapshot: BrainSnapshot = { core: [], decisions: [], others: [], lessons: [] };
+    await this.readLayer(roots, "factory", snapshot);
+    await this.readLayer(roots, "project", snapshot);
     return snapshot;
   }
 
   /**
    * Every Markdown entry of both layers, factory first, each sorted by path. A decision record
-   * takes its title, status, and tags from its header; any other entry takes its title from the
-   * first `# ` heading, else the file name.
+   * takes its title, status, and tags from its header, and so does a lesson; any other entry
+   * takes its title from the first `# ` heading, else the file name.
    */
   async entries(roots: BrainRoots): Promise<BrainEntry[]> {
     const out: BrainEntry[] = [];
     for (const layer of ["factory", "project"] as const) {
-      const dir = this.layerDir(roots, layer);
-      for (const rel of await listMarkdown(dir)) {
-        const text = await readIfExists(join(dir, ...rel.split("/")));
+      for (const { rel, abs } of await this.layerFiles(roots, layer)) {
+        const text = await readIfExists(abs);
         if (text === undefined) continue;
         const path = `brain/${rel}`;
         const decision = /^decisions\/[^/]+\.md$/.test(rel)
@@ -179,6 +166,18 @@ export class FileBrainReader implements BrainReader {
           });
           continue;
         }
+        if (isLessonPath(path)) {
+          const lesson = parseLesson(text, layer, path);
+          out.push({
+            layer,
+            path,
+            title: lesson.title,
+            status: lesson.status,
+            tags: lesson.tags,
+            text,
+          });
+          continue;
+        }
         const heading = /^#\s+(.+)$/m.exec(text.replace(/\r\n?/g, "\n"));
         const title = heading ? (heading[1] as string).trim() : (rel.split("/").pop() as string);
         out.push({ layer, path, title, tags: [], text });
@@ -190,16 +189,19 @@ export class FileBrainReader implements BrainReader {
   async exists(roots: BrainRoots, layer: BrainLayer, path: string): Promise<boolean> {
     const normalized = path.replaceAll("\\", "/");
     if (!normalized.startsWith("brain/")) return false;
-    const dir = this.layerDir(roots, layer);
-    const abs = resolve(dir, ...normalized.slice("brain/".length).split("/"));
-    const rel = relative(dir, abs);
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
-    try {
-      return (await stat(abs)).isFile();
-    } catch (error) {
-      const code = errorCode(error);
-      if (code === "ENOENT" || code === "ENOTDIR") return false;
-      throw error;
+    const inner = normalized.slice("brain/".length);
+    if (inner.split("/")[0]?.toLowerCase() === "templates") return false;
+    for (const dir of this.layerDirs(roots, layer)) {
+      const abs = resolve(dir, ...inner.split("/"));
+      const rel = relative(dir, abs);
+      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
+      try {
+        if ((await stat(abs)).isFile()) return true;
+      } catch (error) {
+        const code = errorCode(error);
+        if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      }
     }
+    return false;
   }
 }

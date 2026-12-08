@@ -2,6 +2,7 @@ import { decideGate, type MergeDecision, MergeDecisionSchema } from "@apptoria/c
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { readProductRisk } from "../risk/assess.js";
 import { requireRunState } from "../run-state.js";
+import { recordMergeRefused } from "./decision.js";
 import { decisionRisk, mergeAndClose } from "./merge.js";
 import { paths } from "./paths.js";
 import { readVerdict } from "./reviewing.js";
@@ -128,6 +129,7 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
     mergedNote: autoMergedNote,
   });
   if (result.status === "refused") {
+    await recordMergeRefused(ctx, result.reason, result.detail);
     const note = `Automatic merge refused (${result.reason}): ${result.detail}. Nothing was lost: branch ${ws.branch} is intact`;
     await event(ctx, { type: "notice", step: "risk", note, data: { reason: result.reason } });
     return toHuman(note, "warn");

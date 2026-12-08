@@ -5,26 +5,31 @@ import {
   forbiddenPaths,
   GitRemotePublisher,
   hasUrlCredentials,
+  isFactoryIdentity,
   isInside,
   LocalGitProjectHost,
   makeScrubber,
   maskUrl,
-  type RefStanding,
   SqliteProjectRegistry,
 } from "@apptoria/adapters";
 import {
+  defaultDeliveryMessage,
+  deliveryTextProblems,
+  INTERNAL_DELIVERY_PATHS,
   loadRuntimeEnv,
   type Project,
   type Publication,
   type PushResult,
+  type PushUpdate,
   type RuntimeEnv,
 } from "@apptoria/core";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
+import { loadFactoryConfig } from "./load-config.js";
 import { askLine, EXIT, parse, UsageError } from "./task-command.js";
 
 const USAGE =
-  "factory publish <project> [--remote <name>] [--url <url>] [--branch <name>]... [--tags] [--dry-run] [--yes]";
+  'factory publish <project> [--remote <name>] [--url <url>] [--message "<text>"] [--tag <name>] [--dry-run] [--yes]';
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -59,30 +64,47 @@ function short(ref: string): string {
   return ref.replace(/^refs\/(heads|tags)\//, "");
 }
 
-function describeStanding(ref: string, s: RefStanding): string {
-  const name = short(ref);
-  const kind = ref.startsWith("refs/tags/") ? "tag" : "branch";
-  switch (s.kind) {
-    case "new":
-      return kind === "tag"
-        ? `${name}: new tag`
-        : `${name}: new on the remote, ${s.commits} commit(s)`;
-    case "ahead":
-      return `${name}: ${s.commits} commit(s) to push`;
-    case "up_to_date":
-      return `${name}: up to date`;
-    case "remote_ahead":
-      return kind === "tag"
-        ? `${name}: the remote has another tag with this name; it will be refused`
-        : `${name}: the remote has commits your local ${name} lacks; the push will be refused`;
+/** Model ids and provider names of the config, forbidden in delivered text; none when it cannot load. */
+async function configTerms(env: RuntimeEnv): Promise<string[]> {
+  try {
+    const config = await loadFactoryConfig(env.configPath);
+    const terms = new Set<string>();
+    for (const machine of Object.values(config.machines)) {
+      terms.add(machine.model);
+      terms.add(machine.provider);
+      if (machine.fallback) {
+        terms.add(machine.fallback.model);
+        terms.add(machine.fallback.provider);
+      }
+    }
+    return [...terms];
+  } catch {
+    return [];
   }
 }
 
+const TAG_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
+function validTag(name: string): boolean {
+  return (
+    TAG_NAME.test(name) &&
+    !name.includes("..") &&
+    !name.includes("//") &&
+    !name.endsWith("/") &&
+    !name.endsWith(".") &&
+    !name.endsWith(".lock")
+  );
+}
+
+const sha7 = (sha: string) => sha.slice(0, 7);
+
 /**
- * `factory publish <project>` (design 10): the only code path that pushes, and only from the
- * Operator's foreground command. Pushes the default branch (plus named branches and, with
- * `--tags`, the tags) to a remote that already exists, after a preflight and a confirmation.
- * Never forced, never `.apptoria` data, never creates a repository.
+ * `factory publish <project>` (design 10, decision 0020 as amended on 2026-12-07): the only code
+ * path that pushes, and only from the Operator's foreground command. It delivers the product only:
+ * one commit whose tree is the default branch's tree without the factory-internal paths
+ * (`brain/`), authored by the Operator, with a neutral message, on top of the remote branch tip
+ * (or a root commit). Local history, task branches, and factory commit messages never leave the
+ * machine. Never forced, never `.apptoria` data or a secret file, never creates a repository.
  */
 export async function publishCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
@@ -90,6 +112,8 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
     url: { type: "string" },
     branch: { type: "string", multiple: true },
     tags: { type: "boolean" },
+    tag: { type: "string" },
+    message: { type: "string" },
     "dry-run": { type: "boolean" },
     yes: { type: "boolean" },
   });
@@ -109,6 +133,35 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
     io.err(clean(message));
     return EXIT.error;
   };
+
+  // Only the delivery leaves the machine: other branches and local tags carry factory history.
+  if ((values.branch ?? []).length > 0) {
+    return refuse(
+      "Refusing --branch: publish delivers only the product, as one commit built from the default branch. Other branches carry the factory's internal history (task branches, notes, commit messages), so they are never published.",
+    );
+  }
+  if (values.tags) {
+    return refuse(
+      `Refusing --tags: local tags point into the factory's internal history. Tag the delivery instead: ${prefix} publish ${projectId} --tag <name>`,
+    );
+  }
+  const tag = values.tag;
+  if (tag !== undefined && !validTag(tag)) throw new UsageError(`Invalid tag name: ${tag}`);
+  const message = (values.message ?? defaultDeliveryMessage(new Date())).trim();
+  if (message.length === 0) throw new UsageError("--message must not be empty");
+  const terms = await configTerms(env);
+  for (const [what, text] of [
+    ["message", message],
+    ["tag", tag],
+  ] as const) {
+    if (text === undefined) continue;
+    const problems = deliveryTextProblems(text, terms);
+    if (problems.length > 0) {
+      return refuse(
+        `Refusing the ${what} ${JSON.stringify(text)}: delivered text must not mention the factory, task ids, its notes, or model names (${problems.join(", ")}). Use a neutral ${what}${what === "message" ? ', for example "Release 2026-12-07" (the default)' : ""}.`,
+      );
+    }
+  }
 
   const registry = new SqliteProjectRegistry({ path: env.dbPath });
   try {
@@ -136,6 +189,8 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
     }
     const publisher = publisherFor(env);
     const info = await publisher.inspect(project, remoteName);
+    const branch = info.defaultBranch;
+    const branchRef = `refs/heads/${branch}`;
 
     // The remote: an existing one, or --url to add one (after the confirmation).
     let url = info.url;
@@ -169,58 +224,133 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
     // Before the remote exists, a dry run talks to the URL directly and changes nothing.
     const target = addRemote !== undefined ? url : remoteName;
 
-    // The refs: the default branch, named branches, and tags with --tags. No --all, no force.
-    const refs = [`refs/heads/${info.defaultBranch}`];
-    for (const branch of values.branch ?? []) {
-      const ref = `refs/heads/${branch}`;
-      if (!/^[^\s\0-][^\s\0]*$/.test(branch) || branch.includes("..")) {
-        throw new UsageError(`Invalid branch name: ${branch}`);
-      }
-      if (!(await publisher.refSha(project, ref))) {
-        return refuse(`Branch ${branch} does not exist in ${project.location}.`);
-      }
-      if (!refs.includes(ref)) refs.push(ref);
-    }
-    if (values.tags) refs.push(...(await publisher.tags(project)));
-
-    // Preflight: nothing from the factory and no secret file in any tree to push.
-    for (const ref of refs) {
-      const bad = forbiddenPaths(await publisher.treePaths(project, ref));
-      if (bad.length > 0) {
-        const shown = bad.slice(0, 10).join(", ");
-        const more = bad.length > 10 ? ` and ${bad.length - 10} more` : "";
-        return refuse(
-          `Refusing to publish ${short(ref)}: it contains factory data or secret files: ${shown}${more}. Remove them from the history first.`,
-        );
-      }
+    // The delivery is authored by the Operator, never by the factory.
+    const identity = await publisher.identity(project);
+    if (!identity || isFactoryIdentity(identity)) {
+      return refuse(
+        `Refusing to publish ${projectId}: the delivery is authored with your own git name and email, and ${identity ? "the product repo is set to the factory's identity" : "none is set for the product repo"}. Set them, then publish again:\n  git -C "${project.location}" config user.name "Your Name"\n  git -C "${project.location}" config user.email "you@example.com"`,
+      );
     }
 
-    // Show where each ref stands, then confirm.
-    const remote = await publisher.remoteRefs(project, target, token);
-    if ("error" in remote) {
-      io.err(clean(`Cannot reach the remote ${remoteName} (${maskUrl(url)}): ${remote.error}`));
+    // Preflight: nothing from the factory data and no secret file anywhere in the branch's
+    // files, the internal ones included: those are refused, never silently left out.
+    const bad = forbiddenPaths(await publisher.treePaths(project, branchRef));
+    if (bad.length > 0) {
+      const shown = bad.slice(0, 10).join(", ");
+      const more = bad.length > 10 ? ` and ${bad.length - 10} more` : "";
+      return refuse(
+        `Refusing to publish ${branch}: it contains factory data or secret files: ${shown}${more}. Remove them from the branch first.`,
+      );
+    }
+
+    // The remote branch tip, fetched, is the delivery's parent.
+    const unreachable = (error: string, auth: boolean) => {
+      io.err(clean(`Cannot reach the remote ${remoteName} (${maskUrl(url)}): ${error}`));
       io.err(
-        remote.auth
+        auth
           ? "Check your access: sign in with git (Git Credential Manager or an SSH key), or set GITHUB_TOKEN in .env for a github.com HTTPS remote."
           : "Check the URL and your network, then publish again.",
       );
       return EXIT.blocked;
+    };
+    const remote = await publisher.remoteRefs(project, target, token);
+    if ("error" in remote) return unreachable(remote.error, remote.auth);
+    let parent: string | undefined;
+    if (remote.refs.has(branchRef)) {
+      const fetched = await publisher.fetchBranch(project, target, branch, token);
+      if ("error" in fetched) return unreachable(fetched.error, fetched.auth);
+      parent = fetched.sha;
     }
+
+    const plan = await publisher.prepareDelivery(project, {
+      defaultBranch: branch,
+      ...(parent !== undefined ? { parent } : {}),
+      message,
+      identity,
+    });
+    const delivered = plan.commit ?? plan.parent ?? "";
+    const tagRef = tag !== undefined ? `refs/tags/${tag}` : undefined;
+    const remoteTag = tagRef !== undefined ? remote.refs.get(tagRef) : undefined;
+    if (tagRef !== undefined && remoteTag !== undefined && remoteTag !== delivered) {
+      return refuse(
+        `The remote already has a tag ${tag} on another commit; pick another tag name. Tags are never moved.`,
+      );
+    }
+    const updates: PushUpdate[] = [];
+    if (plan.commit !== undefined) updates.push({ ref: branchRef, source: plan.commit });
+    if (tagRef !== undefined && remoteTag === undefined) {
+      updates.push({ ref: tagRef, source: delivered });
+    }
+
+    // Show the delivery.
     io.out(`Publish ${projectId} (${project.location})`);
     io.out(
       `Remote ${remoteName}: ${maskUrl(url)}${addRemote !== undefined ? " (will be added)" : ""}`,
     );
-    const shas = new Map<string, string>();
-    for (const ref of refs) {
-      shas.set(ref, (await publisher.refSha(project, ref)) ?? "");
-      const standing = await publisher.standing(project, ref, remote.refs.get(ref));
-      io.out(`  ${describeStanding(ref, standing)}`);
+    io.out(`Delivery of ${branch} (local ${branch} at ${sha7(plan.sourceSha)}):`);
+    io.out(`  Files delivered: ${plan.files}`);
+    io.out(
+      `  Left out (factory internal): ${
+        plan.leftOut.length > 0
+          ? plan.leftOut.map((e) => `${e.entry}/ (${e.files} file(s))`).join(", ")
+          : "nothing"
+      }`,
+    );
+    io.out(
+      `  Parent: ${
+        plan.parent !== undefined
+          ? `${sha7(plan.parent)} ${await publisher.subject(project, plan.parent)} (the remote ${branch})`
+          : `none, the remote has no ${branch} yet: the delivery is a root commit`
+      }`,
+    );
+    if (plan.commit !== undefined) {
+      io.out(`  Message: ${message}`);
+      io.out(`  Author: ${identity.name} <${identity.email}>`);
+    }
+    if (tag !== undefined) {
+      io.out(`  Tag: ${tag}${remoteTag !== undefined ? " (already on the remote)" : ""}`);
+    }
+    if (plan.parent !== undefined) {
+      const history = await publisher.remoteHistory(project, plan.parent, branch);
+      if (history.foreign > 0) {
+        io.out(
+          `  Warning: the remote ${branch} has ${history.foreign} commit(s) that did not come from this product's deliveries:`,
+        );
+        for (const line of history.foreignCommits) io.out(clean(`    ${line}`));
+        io.out(
+          `    The delivery parents on them, so the push is a fast-forward, but its files are your local ${branch}: what those commits changed and ${branch} lacks is undone in the delivered files. Bring their changes into ${branch} first to keep them.`,
+        );
+      }
+      if (history.internalPaths) {
+        io.out(
+          `  Warning: the remote history already contains factory-internal paths (${INTERNAL_DELIVERY_PATHS.map((p) => `${p}/`).join(", ")}) from an earlier publish. This delivery leaves them out, but the old commits keep them; rewriting the remote history is the Operator's call.`,
+        );
+      }
+    }
+
+    if (plan.commit === undefined) io.out(`  ${branch}: up to date, nothing to deliver`);
+    if (updates.length === 0) {
+      if (!dryRun) {
+        await registry.recordPublication({
+          tenantId: env.tenantId,
+          projectId,
+          remoteName,
+          remoteUrl: maskUrl(url),
+          ref: branchRef,
+          sha: delivered,
+          at: new Date().toISOString(),
+          by: env.operator,
+          result: "up_to_date",
+        } satisfies Publication);
+      }
+      io.out("Nothing was pushed.");
+      return EXIT.ok;
     }
 
     if (dryRun) {
       const results = await publisher.push(project, {
         remote: target,
-        refs,
+        refs: updates,
         ...(token ? { token } : {}),
         dryRun: true,
       });
@@ -249,7 +379,7 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
     }
     const results = await publisher.push(project, {
       remote: remoteName,
-      refs,
+      refs: updates,
       ...(token ? { token } : {}),
       dryRun: false,
     });
@@ -261,15 +391,18 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
         remoteName,
         remoteUrl: maskUrl(url),
         ref: r.ref,
-        sha: shas.get(r.ref) ?? "",
+        sha: delivered,
         at,
         by: env.operator,
         result: r.result,
       } satisfies Publication);
+      if (r.ref === branchRef && (r.result === "pushed" || r.result === "up_to_date")) {
+        await publisher.recordDelivery(project, branch, delivered);
+      }
     }
     let code: number = EXIT.ok;
     for (const r of results) {
-      if (r.result === "pushed") io.out(`  ${short(r.ref)}: pushed`);
+      if (r.result === "pushed") io.out(`  ${short(r.ref)}: pushed ${sha7(delivered)}`);
       else if (r.result === "up_to_date") io.out(`  ${short(r.ref)}: already up to date`);
       else {
         code = EXIT.blocked;
@@ -279,7 +412,7 @@ export async function publishCommand(argv: string[], io: Io): Promise<number> {
           ),
         );
         if (r.detail) for (const line of r.detail.split("\n")) io.err(clean(`    ${line}`));
-        io.err(adviceFor(r, info.defaultBranch));
+        io.err(adviceFor(r, branch));
       }
     }
     if (code === EXIT.ok) io.out(`Published ${projectId} to ${remoteName}.`);
@@ -305,7 +438,9 @@ function dryRunWord(r: PushResult): string {
 function adviceFor(r: PushResult, defaultBranch: string): string {
   const name = short(r.ref);
   if (r.result === "rejected" && /non-fast-forward|fetch first|rejected/i.test(r.detail ?? "")) {
-    return `    The remote has commits your local ${name} lacks; merge them by hand, then publish again.`;
+    return r.ref.startsWith("refs/tags/")
+      ? `    The remote already has a tag ${name}; pick another tag name.`
+      : `    The remote ${name} changed while publishing; publish again.`;
   }
   if (r.result === "rejected") {
     return "    Check your access: sign in with git (Git Credential Manager or an SSH key), or set GITHUB_TOKEN in .env for a github.com HTTPS remote.";

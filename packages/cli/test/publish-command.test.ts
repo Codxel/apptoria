@@ -78,6 +78,15 @@ function io(
   return { out, err, io: value, text: () => [...out, ...err].join("\n") };
 }
 
+/** The notes the factory keeps in a product: never delivered. */
+function addBrain(): void {
+  mkdirSync(join(repo, "brain", "decisions"), { recursive: true });
+  writeFileSync(join(repo, "brain", "factory.json"), "{}\n");
+  writeFileSync(join(repo, "brain", "decisions", "0001-stack.md"), "# 0001. Stack\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "Record project notes from T-0001");
+}
+
 const remoteMain = () => {
   try {
     return git(bare, "rev-parse", "--verify", "--quiet", "refs/heads/main");
@@ -101,18 +110,28 @@ describe("factory publish", () => {
     expect(unknown.text()).toContain("Product nope is not registered");
   });
 
-  it("--url with --dry-run shows the plan, pushes nothing, and adds no remote", async () => {
+  it("--url with --dry-run shows the delivery, pushes nothing, and adds no remote", async () => {
+    addBrain();
     const c = io();
     expect(await run(["publish", "demo-app", "--url", bare, "--dry-run"], c.io)).toBe(0);
     expect(c.text()).toContain(`Remote origin: ${bare} (will be added)`);
-    expect(c.text()).toContain("main: new on the remote, 1 commit(s)");
+    expect(c.text()).toContain("Delivery of main (local main at ");
+    expect(c.text()).toContain("  Files delivered: 1");
+    expect(c.text()).toContain("  Left out (factory internal): brain/ (2 file(s))");
+    expect(c.text()).toContain(
+      "  Parent: none, the remote has no main yet: the delivery is a root commit",
+    );
+    expect(c.text()).toMatch(/ {2}Message: Release \d{4}-\d\d-\d\d/);
+    expect(c.text()).toContain("  Author: Test <test@example.com>");
     expect(c.text()).toContain("Dry run (nothing was pushed):");
     expect(c.text()).toContain("main: would be pushed");
     expect(remoteMain()).toBeUndefined();
     expect(git(repo, "remote")).toBe("");
   });
 
-  it("needs --yes without a terminal; asks on a terminal; pushes with --yes and records it", async () => {
+  it("needs --yes without a terminal; asks on a terminal; delivers with --yes and records it", async () => {
+    addBrain();
+    const localMain = git(repo, "rev-parse", "main");
     const noTty = io();
     expect(await run(["publish", "demo-app", "--url", bare], noTty.io)).toBe(1);
     expect(noTty.text()).toContain("Nothing was pushed. Without a terminal, add --yes");
@@ -127,14 +146,21 @@ describe("factory publish", () => {
     const accepted = io({ tty: true, input: "y\n" });
     expect(await run(["publish", "demo-app", "--url", bare], accepted.io)).toBe(0);
     expect(accepted.text()).toContain("Added the remote origin.");
-    expect(accepted.text()).toContain("main: pushed");
-    expect(remoteMain()).toBe(git(repo, "rev-parse", "main"));
+    const delivered = remoteMain() as string;
+    expect(accepted.text()).toContain(`main: pushed ${delivered.slice(0, 7)}`);
+    expect(delivered).not.toBe(localMain);
+    expect(git(repo, "rev-parse", "main")).toBe(localMain);
+    expect(git(repo, "rev-parse", "refs/apptoria/delivery/main")).toBe(delivered);
+    expect(git(bare, "ls-tree", "-r", "--name-only", "main")).toBe("README.md");
+    expect(git(bare, "rev-parse", "main:README.md")).toBe(git(repo, "rev-parse", "main:README.md"));
     expect(git(repo, "remote", "get-url", "origin")).toBe(bare);
 
     const again = io();
     expect(await run(["publish", "demo-app", "--yes"], again.io)).toBe(0);
-    expect(again.text()).toContain("main: up to date");
-    expect(again.text()).toContain("main: already up to date");
+    expect(again.text()).toContain(`  Parent: ${delivered.slice(0, 7)} Release `);
+    expect(again.text()).toContain("main: up to date, nothing to deliver");
+    expect(again.text()).toContain("Nothing was pushed.");
+    expect(remoteMain()).toBe(delivered);
 
     const projects = io();
     expect(await run(["projects"], projects.io)).toBe(0);
@@ -147,64 +173,132 @@ describe("factory publish", () => {
     expect(await run(["projects", "--json"], json.io)).toBe(0);
     const parsed = JSON.parse(json.out.join("\n")) as {
       projectId: string;
-      lastPublication: { result: string };
+      lastPublication: { result: string; sha: string };
     }[];
     expect(parsed[0]).toMatchObject({
       projectId: "demo-app",
-      lastPublication: { result: "up_to_date" },
+      lastPublication: { result: "up_to_date", sha: delivered },
     });
   });
 
-  it("only the default branch unless --branch or --tags name more", async () => {
+  it("a second delivery parents on the first, with --message and --tag; history stays neutral", async () => {
+    addBrain();
+    git(repo, "remote", "add", "origin", bare);
+    expect(await run(["publish", "demo-app", "--yes"], io().io)).toBe(0);
+    const first = remoteMain() as string;
+    writeFileSync(join(repo, "app.txt"), "app\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "Merge T-0002: add the app");
+    const c = io();
+    expect(
+      await run(
+        ["publish", "demo-app", "--yes", "--message", "First public version", "--tag", "v1.0.0"],
+        c.io,
+      ),
+    ).toBe(0);
+    expect(c.text()).toContain(`  Parent: ${first.slice(0, 7)} Release `);
+    expect(c.text()).toContain("  Message: First public version");
+    expect(c.text()).toContain("  Tag: v1.0.0");
+    const second = remoteMain() as string;
+    expect(git(bare, "log", "--format=%P", "-n", "1", "main")).toBe(first);
+    expect(git(bare, "rev-parse", "refs/tags/v1.0.0")).toBe(second);
+    expect(git(bare, "for-each-ref", "--format=%(refname)").split("\n").sort()).toEqual([
+      "refs/heads/main",
+      "refs/tags/v1.0.0",
+    ]);
+    const log = git(bare, "log", "--format=%s %b %an %ae", "main");
+    expect(log).not.toMatch(/T-\d{4}|apptoria|factory|brain/i);
+    expect(git(bare, "rev-list", "--all", "--", "brain")).toBe("");
+
+    // The same tag on a later delivery is refused before anything is pushed.
+    writeFileSync(join(repo, "app.txt"), "app 2\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "more");
+    const retag = io();
+    expect(await run(["publish", "demo-app", "--yes", "--tag", "v1.0.0"], retag.io)).toBe(1);
+    expect(retag.text()).toContain("The remote already has a tag v1.0.0 on another commit");
+    expect(remoteMain()).toBe(second);
+  });
+
+  it("refuses other branches, local tags, a leaky message, and a missing identity", async () => {
     git(repo, "remote", "add", "origin", bare);
     git(repo, "branch", "factory/T-0001-x");
     git(repo, "tag", "v1");
-    const c = io();
-    expect(await run(["publish", "demo-app", "--yes"], c.io)).toBe(0);
-    expect(git(bare, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
-    const more = io();
+    const branch = io();
     expect(
-      await run(
-        ["publish", "demo-app", "--yes", "--branch", "factory/T-0001-x", "--tags"],
-        more.io,
-      ),
-    ).toBe(0);
-    expect(git(bare, "for-each-ref", "--format=%(refname)").split("\n").sort()).toEqual([
-      "refs/heads/factory/T-0001-x",
-      "refs/heads/main",
-      "refs/tags/v1",
-    ]);
-    const missing = io();
-    expect(await run(["publish", "demo-app", "--yes", "--branch", "nope"], missing.io)).toBe(1);
-    expect(missing.text()).toContain("Branch nope does not exist");
+      await run(["publish", "demo-app", "--yes", "--branch", "factory/T-0001-x"], branch.io),
+    ).toBe(1);
+    expect(branch.text()).toContain("Refusing --branch: publish delivers only the product");
+    const tags = io();
+    expect(await run(["publish", "demo-app", "--yes", "--tags"], tags.io)).toBe(1);
+    expect(tags.text()).toContain("Refusing --tags");
+    expect(tags.text()).toContain("--tag <name>");
+    const leaky = io();
+    expect(
+      await run(["publish", "demo-app", "--yes", "--message", "Merge T-0001: login"], leaky.io),
+    ).toBe(1);
+    expect(leaky.text()).toContain('Refusing the message "Merge T-0001: login"');
+    expect(leaky.text()).toContain("task_id");
+    const factoryTag = io();
+    expect(await run(["publish", "demo-app", "--yes", "--tag", "apptoria-1"], factoryTag.io)).toBe(
+      1,
+    );
+    expect(factoryTag.text()).toContain('Refusing the tag "apptoria-1"');
+
+    git(repo, "config", "user.name", "");
+    const anonymous = io();
+    expect(await run(["publish", "demo-app", "--yes"], anonymous.io)).toBe(1);
+    expect(anonymous.text()).toContain("none is set for the product repo");
+    expect(anonymous.text()).toContain(`git -C "${repo}" config user.name "Your Name"`);
+    git(repo, "config", "user.name", "ApptorIA Factory");
+    git(repo, "config", "user.email", "factory@apptoria.local");
+    const factoryIdentity = io();
+    expect(await run(["publish", "demo-app", "--yes"], factoryIdentity.io)).toBe(1);
+    expect(factoryIdentity.text()).toContain("set to the factory's identity");
+    expect(git(bare, "for-each-ref", "--format=%(refname)")).toBe("");
   });
 
-  it("a remote that has commits the local branch lacks: exit 2 with what to do", async () => {
+  it("a remote with commits that are not ours: a warning, then a fast-forward delivery", async () => {
     git(repo, "remote", "add", "origin", bare);
     expect(await run(["publish", "demo-app", "--yes"], io().io)).toBe(0);
     const other = join(base, "other");
     git(base, "clone", "-q", bare, other);
     git(other, "config", "user.name", "Other");
     git(other, "config", "user.email", "other@example.com");
+    git(other, "config", "commit.gpgsign", "false");
     writeFileSync(join(other, "b.txt"), "b\n");
     git(other, "add", "-A");
     git(other, "commit", "-q", "-m", "theirs");
     git(other, "push", "-q", "origin", "main");
+    const theirs = remoteMain() as string;
     writeFileSync(join(repo, "c.txt"), "c\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "ours");
     const c = io();
-    expect(await run(["publish", "demo-app", "--yes"], c.io)).toBe(2);
-    expect(c.text()).toContain("the remote has commits your local main lacks");
-    expect(c.text()).toContain("main: refused by the remote");
-    expect(c.text()).toContain("merge them by hand, then publish again");
-    const registry = new SqliteProjectRegistry({ path: join(home, "factory.db") });
-    try {
-      const [last] = await registry.publications({ tenantId: "local", projectId: "demo-app" }, 1);
-      expect(last?.result).toBe("rejected");
-    } finally {
-      await registry.close();
-    }
+    expect(await run(["publish", "demo-app", "--yes"], c.io)).toBe(0);
+    expect(c.text()).toContain(
+      "Warning: the remote main has 1 commit(s) that did not come from this product's deliveries:",
+    );
+    expect(c.text()).toMatch(/ {4}[0-9a-f]{7} theirs/);
+    expect(git(bare, "log", "--format=%P", "-n", "1", "main")).toBe(theirs);
+    expect(git(bare, "ls-tree", "-r", "--name-only", "main").split("\n").sort()).toEqual([
+      "README.md",
+      "c.txt",
+    ]);
+  });
+
+  it("a remote that holds an earlier publish of the local history: a warning about it", async () => {
+    addBrain();
+    git(repo, "push", "-q", bare, "main:main");
+    git(repo, "remote", "add", "origin", bare);
+    const c = io();
+    expect(await run(["publish", "demo-app", "--yes"], c.io)).toBe(0);
+    expect(c.text()).toContain(
+      "Warning: the remote history already contains factory-internal paths (brain/) from an earlier publish.",
+    );
+    expect(c.text()).toContain("rewriting the remote history is the Operator's call");
+    expect(c.text()).not.toContain("did not come from this product's deliveries");
+    expect(git(bare, "ls-tree", "-r", "--name-only", "main")).toBe("README.md");
   });
 
   it("preflight refusals: credentials in the URL, a secret file, factory data, the factory clone", async () => {
@@ -240,6 +334,18 @@ describe("factory publish", () => {
     expect(await run(["publish", "demo-app", "--yes"], secret.io)).toBe(1);
     expect(secret.text()).toContain(
       "Refusing to publish main: it contains factory data or secret files: .apptoria/factory.db, .env",
+    );
+    expect(remoteMain()).toBeUndefined();
+    // A secret file under brain/ is refused too, never silently left out.
+    git(repo, "rm", "-q", "-r", "--cached", ".env", ".apptoria");
+    mkdirSync(join(repo, "brain"), { recursive: true });
+    writeFileSync(join(repo, "brain", ".env.local"), "SECRET=2\n");
+    git(repo, "add", "-f", "brain/.env.local");
+    git(repo, "commit", "-q", "-m", "oops again");
+    const inBrain = io();
+    expect(await run(["publish", "demo-app", "--yes"], inBrain.io)).toBe(1);
+    expect(inBrain.text()).toContain(
+      "Refusing to publish main: it contains factory data or secret files: brain/.env.local",
     );
     expect(remoteMain()).toBeUndefined();
 

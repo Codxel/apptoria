@@ -2,6 +2,10 @@ import {
   type Answer,
   checkEngineAssignments,
   EngineConfigError,
+  type EntryStatus,
+  type IntakeChannel,
+  type IntakeItem,
+  type Learning,
   type TaskRecord,
   TERMINAL_STATES,
 } from "@apptoria/core";
@@ -9,6 +13,7 @@ import { writeCost } from "./budget.js";
 import { block, event, moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
 import { type DriveOptions, drive, withTaskLock } from "./driver.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
+import { LearnRefusedError, runLearning } from "./handlers/closing.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
 import {
   type ApproveResult,
@@ -18,9 +23,23 @@ import {
 } from "./handlers/decision.js";
 import { type CreateTaskInput, createTaskImpl } from "./handlers/intake.js";
 import { readApproval } from "./handlers/load.js";
+import {
+  applyBrainChange,
+  type BrainApplyResult,
+  type BrainRevertResult,
+  readProposal,
+  rejectBrainEntries,
+  revertBrainChange,
+} from "./handlers/merge.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
 import { readVerdict } from "./handlers/reviewing.js";
+import { recordFailure } from "./learning/failures.js";
+import { type IntakeResult, intakeItem, type PollSummary, pollIntake } from "./learning/intake.js";
+import { learningSwitches } from "./learning/switches.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
+
+/** `crashLimit`: the runner's crash limit; a `crash_limit` failure record is written (milestone 5 design 5.1). */
+export type BlockByFactoryOptions = { crashLimit?: { abandons: number } };
 
 export type Orchestrator = {
   createTask(input: CreateTaskInput): Promise<TaskRecord>;
@@ -49,7 +68,12 @@ export type Orchestrator = {
    * often) and housekeeping. Under the task lock; a task already blocked or finished is left as
    * it is. Returns the record afterwards.
    */
-  blockByFactory(tenantId: string, taskId: string, note: string): Promise<TaskRecord>;
+  blockByFactory(
+    tenantId: string,
+    taskId: string,
+    note: string,
+    options?: BlockByFactoryOptions,
+  ): Promise<TaskRecord>;
   /**
    * Raises the task budget by `usd` (`resume --add-budget`, design section 8): the store,
    * `task.json`, `cost.json`, and a notice event naming who raised it. Under the task lock; a
@@ -74,7 +98,60 @@ export type Orchestrator = {
    * afterwards to continue.
    */
   rejectChange(tenantId: string, taskId: string, input: OperatorDecisionInput): Promise<TaskRecord>;
+  /**
+   * The Operator applies waiting brain entries of a finished task (milestone 5 design 7.2, 7.4):
+   * one commit on `factory/brain/T-NNNN`, the brain gate, and a merge commit. Never pushes. Under
+   * the task lock. A refusal changes nothing but the entries' notes.
+   */
+  applyBrain(tenantId: string, taskId: string, input: BrainApplyInput): Promise<BrainApplyResult>;
+  /** The Operator rejects waiting brain entries (design 7.5). No git. Returns the ids rejected. */
+  rejectBrain(
+    tenantId: string,
+    taskId: string,
+    input: { decidedBy: string; entryIds?: string[]; comments: string },
+  ): Promise<string[]>;
+  /**
+   * The Operator reverses applied brain entries (design 7.5): one commit that retires, withdraws,
+   * restores a status line, or removes an appended line, through the brain gate and a merge
+   * commit; a factory-scope lesson leaves the learned folder. Never deletes a file and never
+   * pushes. Entries whose file changed since stay applied and come back in `refused` with the
+   * git commands to do it by hand. Under the task lock.
+   */
+  revertBrain(
+    tenantId: string,
+    taskId: string,
+    input: { decidedBy: string; entryIds?: string[]; comments?: string },
+  ): Promise<BrainRevertResult>;
+  /**
+   * Runs the learning step again for a `done` task whose step failed or was skipped (design 6.5),
+   * in the foreground, with no transition. `addBudgetUsd` raises the task budget first. Throws
+   * `LearnRefusedError` when no budget is left or the daily cap is reached.
+   */
+  learn(tenantId: string, taskId: string, input: LearnInput): Promise<Learning>;
+  /**
+   * One external request (milestone 5 design 10): the task already made for it, or a new task
+   * with the item's source and external id, handed to the runner. Throws `IntakeRefusedError`
+   * for an invalid item or an unknown product. Not under a task lock (there is no task yet).
+   */
+  intake(item: IntakeItem, channel?: IntakeChannel): Promise<IntakeResult>;
+  /** Polls every configured channel once (design 10). Nothing to do without channels. */
+  pollIntake(): Promise<PollSummary>;
+  /** The configured intake channels (empty in phase 1). */
+  readonly intakeChannels: readonly IntakeChannel[];
 };
+
+/** `factory brain approve|apply` (milestone 5 design 7.2 and section 11). */
+export type BrainApplyInput = {
+  decidedBy: string;
+  /** Default: every waiting entry. */
+  entryIds?: string[];
+  comments?: string;
+  /** `pending_apply`: only the entries that could have applied on their own (`brain apply`). */
+  only?: "pending_apply";
+};
+
+/** `factory brain learn` (milestone 5 design 6.5). */
+export type LearnInput = { by: string; addBudgetUsd?: number };
 
 /** Builds the transport-agnostic orchestrator (design 5.1) over ports. */
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
@@ -176,9 +253,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         }
       }),
 
-    blockByFactory: (tenantId, taskId, note) =>
+    blockByFactory: (tenantId, taskId, note, options = {}) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
         if (record.state === "blocked" || TERMINAL_STATES.has(record.state)) return record;
+        if (options.crashLimit) {
+          await recordFailure(ctx, {
+            kind: "crash_limit",
+            step: record.state,
+            reason: `the run stopped unexpectedly while ${record.state}`,
+            summary: `The run stopped unexpectedly ${options.crashLimit.abandons} times in a row while ${record.state}`,
+          });
+        }
         await block(ctx, record.state, note);
         return (await d.store.get(tenantId, taskId)) ?? record;
       }),
@@ -210,5 +295,84 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     rejectChange: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), (ctx) => rejectNow(ctx, input)),
+
+    applyBrain: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx) => {
+        if (!(await readProposal(ctx))) {
+          throw new Error(`${taskId} has no brain entries proposed`);
+        }
+        const project = await d.projects.get({
+          tenantId: ctx.task.tenantId,
+          projectId: ctx.task.projectId,
+        });
+        if (!project) throw new Error(`Project ${ctx.task.projectId} is not registered`);
+        const switches = await learningSwitches(ctx, project);
+        const statuses: EntryStatus[] | undefined =
+          input.only === "pending_apply" ? ["pending_apply"] : undefined;
+        return applyBrainChange(ctx, {
+          actor: "operator",
+          decidedBy: input.decidedBy,
+          autoApply: switches.autoApply,
+          ...(input.entryIds !== undefined ? { entryIds: input.entryIds } : {}),
+          ...(input.comments !== undefined ? { comments: input.comments } : {}),
+          ...(statuses !== undefined ? { statuses } : {}),
+        });
+      }),
+
+    rejectBrain: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => rejectBrainEntries(ctx, input)),
+
+    intake: (item, channel) => intakeItem(d, item, channel),
+
+    pollIntake: async () => {
+      const channels = d.intakeChannels ?? [];
+      if (channels.length === 0) return { created: [], existing: [], refused: [] };
+      if (!d.intakeCursors) throw new Error("Intake needs a cursor store, which is not configured");
+      return pollIntake(d, channels, d.intakeCursors);
+    },
+
+    intakeChannels: deps.intakeChannels ?? [],
+
+    revertBrain: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx) => {
+        if (!(await readProposal(ctx))) {
+          throw new Error(`${taskId} has no brain entries proposed`);
+        }
+        return revertBrainChange(ctx, input);
+      }),
+
+    learn: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {
+        if (record.state !== "done") {
+          throw new Error(
+            `${taskId} is not done (state ${record.state}); only a done task can learn again`,
+          );
+        }
+        let current = ctx;
+        if (input.addBudgetUsd !== undefined) {
+          const usd = input.addBudgetUsd;
+          if (!(usd > 0)) throw new Error("The added budget must be a positive number of USD");
+          const before = record.task.budgetUsd;
+          const after = Math.round((before + usd) * 100) / 100;
+          const patched = await d.store.patchTask(tenantId, taskId, { budgetUsd: after });
+          await d.runLog.writeJson(ctx.ref, "task.json", patched.task, "internal");
+          await writeCost(d.runLog, ctx.ref, patched.task);
+          current = { ...ctx, task: patched.task };
+          const money = (n: number) => `USD ${n.toFixed(2)}`;
+          await event(current, {
+            type: "notice",
+            note: `Budget raised by ${input.by} by ${money(usd)}: ${money(before)} to ${money(after)}`,
+            data: { by: input.by, addedUsd: usd, budgetUsd: after },
+          });
+        }
+        const run = await runLearning(current, { mode: "learn" });
+        if (run.kind === "park") {
+          throw new LearnRefusedError(
+            `${taskId}: the daily cap is reached; try again after midnight`,
+            "daily_cap",
+          );
+        }
+        return run.learning;
+      }),
   };
 }

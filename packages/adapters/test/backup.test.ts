@@ -540,3 +540,66 @@ describe.skipIf(!built)("backup while two processes write (B2)", () => {
     expect(consistent(dbPath).problems).toEqual([]);
   });
 });
+
+describe("learned/ in backups (milestone 5 Q9)", () => {
+  it("backs up, verifies, and restores the learned folder", async () => {
+    const { projects } = await seed();
+    const learnedDir = join(home, "learned");
+    writeIn(learnedDir, "brain/lessons/2026-12-07-T-0001-x.md", "# Learned\n");
+    writeIn(learnedDir, "removed/lessons/old.md", "# Old\n");
+    const result = await createBackup({
+      backupsDir,
+      dbPath,
+      runsDir,
+      learnedDir,
+      tenantId: "local",
+      build: "0.0.0+test",
+      trigger: "manual",
+      projects: projects.filter((p) => p.projectId === "demo"),
+      host,
+      liveTasks: [],
+    });
+    expect(result.manifest.learned).toMatchObject({ files: 2 });
+    expect(
+      readFileSync(
+        join(result.dir, "learned", "brain", "lessons", "2026-12-07-T-0001-x.md"),
+        "utf8",
+      ),
+    ).toBe("# Learned\n");
+    expect(await verifyBackup(result.dir)).toEqual({ ok: true, problems: [] });
+    writeFileSync(join(result.dir, "learned", "removed", "lessons", "old.md"), "# Tampered\n");
+    expect((await verifyBackup(result.dir)).ok).toBe(false);
+    writeFileSync(join(result.dir, "learned", "removed", "lessons", "old.md"), "# Old\n");
+
+    const into = join(base, "restored-learned");
+    const restored = await restoreBackup({
+      dir: result.dir,
+      into,
+      keepLocations: true,
+      restorer: host,
+      forbidden: [home],
+    });
+    expect(restored.learnedFiles).toBe(2);
+    expect(restored.runFiles).toBe(3);
+    expect(
+      readFileSync(join(into, "learned", "brain", "lessons", "2026-12-07-T-0001-x.md"), "utf8"),
+    ).toBe("# Learned\n");
+  });
+
+  it("records no learned block when the folder does not exist", async () => {
+    const { projects } = await seed();
+    const result = await createBackup({
+      backupsDir,
+      dbPath,
+      runsDir,
+      learnedDir: join(home, "learned"),
+      tenantId: "local",
+      build: "0.0.0+test",
+      trigger: "manual",
+      projects: projects.filter((p) => p.projectId === "demo"),
+      host,
+      liveTasks: [],
+    });
+    expect(result.manifest.learned).toBeUndefined();
+  });
+});

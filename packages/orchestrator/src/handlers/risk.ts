@@ -18,10 +18,9 @@ import {
 } from "@apptoria/core";
 import { guardFor, riskClassifierPolicy } from "@apptoria/hooks";
 import { riskClassifierCall } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
-  brainRoots,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -31,6 +30,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { taskBrainView } from "../learning/brain-view.js";
 import {
   assessRisk,
   type ProductRisk,
@@ -338,7 +338,7 @@ async function classifyWithModel(
     patch: input.inputs.patch,
     maxPatchChars: settings.maxPatchChars,
     criticalGlobs: input.inputs.product.critical,
-    brain: await ctx.d.brain.snapshot(brainRoots(ctx, ws)),
+    brain: await taskBrainView(ctx, ws, "riskClassifier"),
     cwd: ws.path,
     guard: guardFor(riskClassifierPolicy()),
   });
@@ -356,7 +356,7 @@ async function classifyWithModel(
     };
   }
   if (result.reason === "budget_exceeded") {
-    const note = budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task));
+    const note = await budgetLimitNote(ctx, "risk");
     return {
       model: { status: "skipped_budget", reasons: [note] },
       truncated: call.patchTruncated,

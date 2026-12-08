@@ -38,13 +38,30 @@ export function riskMarker(mark: RiskMark): string {
   return first ? `[risk low: ${GATE_BLOCKER_TEXT[first]}]` : "[risk low]";
 }
 
+/** Whether a task note says brain entries wait for the Operator (milestone 5 design 6.5). */
+export function noteSaysBrainWaiting(note: string | undefined): boolean {
+  return /\bwaits? for your approval: \S*\s*brain show T-\d+/.test(note ?? "");
+}
+
 /**
  * The next commands for a task in this state, written with `prefix`. Empty when none. `risk`,
- * when known, goes into the first line of a task waiting at `human_review`.
+ * when known, goes into the first line of a task waiting at `human_review`. For a `done` task,
+ * `brainWaiting` says whether brain entries wait for the Operator (default: what the note says).
  */
-export function nextStepHints(record: TaskRecord, prefix: string, risk?: RiskLevel): string[] {
+export function nextStepHints(
+  record: TaskRecord,
+  prefix: string,
+  risk?: RiskLevel,
+  brainWaiting?: boolean,
+): string[] {
   const id = record.task.id;
   switch (record.state) {
+    case "done":
+      if (!(brainWaiting ?? noteSaysBrainWaiting(record.note))) return [];
+      return [
+        `Run: ${prefix} brain show ${id}  (the brain entries waiting for you)`,
+        `Then: ${prefix} brain approve ${id}, or ${prefix} brain reject ${id} --comments "<why>"`,
+      ];
     case "awaiting_answers":
       return [
         `Run: ${prefix} resume ${id}  (answer in the terminal)`,

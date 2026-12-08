@@ -7,6 +7,7 @@ import {
 } from "@apptoria/core";
 import { writeCost } from "../budget.js";
 import { block, type Ctx, ensureWorkspace, event, moveTask } from "../context.js";
+import { recordFailure } from "../learning/failures.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { discoverVerification } from "../verify/discover.js";
 import { runChecks } from "../verify/run-checks.js";
@@ -88,6 +89,28 @@ function lastLines(check: CiCheck, count = 5): string {
   return text.length > 400 ? `${text.slice(0, 397)}...` : text;
 }
 
+/** The first line of a failed check's output that names a failure, or its last line. */
+export function firstFailingLine(check: Pick<CiCheck, "outputTail" | "reason">): string {
+  const lines = check.outputTail
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  const named = lines.find((l) => /\b(error|fail(ed|ure)?|not ok|cannot|missing)\b/i.test(l));
+  return check.reason ?? named ?? lines.at(-1) ?? "";
+}
+
+/** A `verify_failed` record for a failed attempt (milestone 5 design 5.1). */
+async function recordVerifyFailure(ctx: Ctx, check: CiCheck): Promise<void> {
+  const line = firstFailingLine(check);
+  const command = check.command ? ` (${check.command})` : "";
+  await recordFailure(ctx, {
+    kind: "verify_failed",
+    step: "verify",
+    reason: `${check.name}${command}: ${line}`,
+    summary: `The ${check.name} check failed${command}: ${line}`,
+  });
+}
+
 /** verifying (design 5.2): commit check plus deterministic lint, types, and test. */
 export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   const { runLog } = ctx.d;
@@ -130,6 +153,8 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
     });
     await runLog.writeJson(ctx.ref, reportPath, report, "internal");
     await writeCost(runLog, ctx.ref, ctx.task);
+    const failed = report.checks.find((c) => c.status === "failed");
+    if (failed) await recordVerifyFailure(ctx, failed);
   }
 
   if (report.passed) {

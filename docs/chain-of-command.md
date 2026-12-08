@@ -55,7 +55,7 @@ flowchart TD
 | 4 | **Reviewers** | Agents | Review security, UX, UI, and code with clean context against the spec and the brain. | Edit code, see the builder's conversation |
 | 4 | **Approver** | Agent, Opus 5.5 | Consolidates the four reviews into approve or changes requested. | Merge, override the risk classifier |
 | 4 | **Risk classifier** | Code + agent | Sets low, medium, or high risk; the highest of rules and model wins. The rules run first; when they already say high, the model is not called. | Lower a risk the rules raised, use any tool, see the reviews, merge |
-| 4 | **Brain writer** | Agent, Sonnet 5.5 | Proposes new brain entries after each merge. | Accept its own decisions or security changes |
+| 4 | **Brain writer** | Agent, Sonnet 5.5 | Proposes new brain entries (decisions, lessons, glossary terms, conventions) after a merge, each with evidence from the task. Code validates and writes them; project lessons and glossary terms apply on their own, decisions and conventions wait for the Operator (decision 0023). | Write any file, set the level of its own entries, approve its own decisions, or change `brain/security.md` or `brain/factory.json` |
 | | **Client** | Human, phase 2 | Commissions an app; answers and approves through the Operator. | Talk to the factory directly, see internal information |
 | | **User** | Human, phase 3 | Requests and approves their own app through the platform, and answers the intake questionnaire directly (client version). | See internal information, override levels 1 and 2 |
 
@@ -119,6 +119,9 @@ sequenceDiagram
 | A hook blocks an action | Orchestrator, then Operator | The step fails; repeated blocks put the task in `blocked` |
 | Medium or high risk, a classifier that cannot answer, or a low-risk change that is behind the default branch | Operator | The merge waits for `factory approve` (a PR approval in phase 2+); `risk-gate` enforces it. A low-risk change that passes the gate is merged by the orchestrator on its own |
 | The automatic merge is refused (modified files, a conflict, a moved branch) | Operator | The task waits at `human_review`; nothing is lost and nothing is retried on its own |
+| The brain writer proposes a decision, a convention, a superseding entry, or a factory-wide lesson | Operator | The task ends `done` with the entries waiting; `factory brain approve` applies them, `factory brain reject` drops them. The next task does not see them until then |
+| A brain change is refused (modified files, a conflict, another brain change in progress) | Operator | The entries keep waiting with the reason; `factory brain apply` or `approve` later. Nothing changed |
+| A failure is a factory defect (for example a tool the engine refused) | Operator | One notice; `factory failures` lists it. It is fixed in code, never turned into guidance for agents |
 | Questionnaire unanswered for 14 days | Operator | Task goes to `blocked` |
 | The Supervisor's request is refused by the model | Orchestrator | Automatic fallback to Opus 5.5 |
 

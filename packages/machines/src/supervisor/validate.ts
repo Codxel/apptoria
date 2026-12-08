@@ -1,10 +1,13 @@
 import {
+  type BrainEntry,
   type BrainLayer,
   findLeaks,
   type LeakOptions,
   type ScopeRulingOutput,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
+  searchEntries,
+  tokenize,
   validateSpec,
 } from "@apptoria/core";
 import type { AnalysisRound } from "./schema.js";
@@ -79,6 +82,11 @@ export async function validateAnalysis(
     leakOptions?: LeakOptions;
     taskDescription?: string;
     feedback?: string;
+    /**
+     * Decision entries of the product (milestone 5 design 8.4). A question that matches an
+     * accepted one gets a warning, never an error.
+     */
+    settledDecisions?: readonly BrainEntry[];
   },
 ): Promise<{ errors: string[]; warnings: string[] }> {
   const errors: string[] = [];
@@ -253,7 +261,42 @@ export async function validateAnalysis(
     }
   }
 
+  warnings.push(...settledWarnings(output, input.settledDecisions ?? []));
   return { errors, warnings };
+}
+
+/** Score at or above which a question may already be settled by a decision (design 8.4). */
+export const SETTLED_MIN_SCORE = 6;
+
+/**
+ * Questions that an accepted decision of the product may already answer (design 8.4): a word
+ * search over the accepted project decisions with the question text and its option labels; a
+ * hit with a title or tag match and a score of 6 or more. Word matching across languages is
+ * unreliable, so this only warns.
+ */
+export function settledWarnings(
+  output: Pick<SupervisorAnalyzeOutput, "questions">,
+  decisions: readonly BrainEntry[],
+): string[] {
+  const accepted = decisions.filter(
+    (d) =>
+      d.layer === "project" &&
+      /^brain\/decisions\//.test(d.path) &&
+      /^\s*accepted\b/i.test(d.status ?? ""),
+  );
+  if (accepted.length === 0) return [];
+  const warnings: string[] = [];
+  for (const q of output.questions) {
+    const query = [q.question, ...q.options.map((o) => o.text)].join(" ");
+    const tokens = new Set(tokenize(query));
+    const hit = searchEntries(accepted, { query, limit: accepted.length }).results.find((h) => {
+      if (h.score < SETTLED_MIN_SCORE) return false;
+      const head = [...tokenize(h.title), ...h.tags.flatMap(tokenize)];
+      return head.some((t) => tokens.has(t));
+    });
+    if (hit) warnings.push(`${q.id} may already be settled by ${hit.path}`);
+  }
+  return warnings;
 }
 
 /**

@@ -117,5 +117,12 @@
       "summary": "The migration follows the conventions and has a test.",
       "findings": []
     }
+  ],
+  "brainWriter": [
+    {
+      "entries": [],
+      "covered": [],
+      "summary": "Nothing new."
+    }
   ]
 }

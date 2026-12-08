@@ -488,7 +488,9 @@ describe("factory task, resume, cancel (fake runner)", { timeout: 120_000 }, () 
   it("rejects --kind brain, a missing --repo, a folder that is not a repo, and bad flags", async () => {
     const brain = io();
     expect(await run(["task", "x", "--repo", repo, "--kind", "brain"], brain.io)).toBe(1);
-    expect(brain.err.join("\n")).toContain("brain writer arrives in milestone 5");
+    expect(brain.err.join("\n")).toContain(
+      "--kind brain is not supported: edit the product's brain/ folder by hand",
+    );
     const missing = io();
     expect(await run(["task", "x"], missing.io)).toBe(1);
     expect(missing.err.join("\n")).toContain("Missing --repo");

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   ALL_CAPABILITIES,
   BuildReportSchema,
@@ -11,7 +12,12 @@ import {
   StepMetaSchema,
 } from "@apptoria/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { FileBrainReader, fakeToolCalls, LocalCommandRunner } from "../../adapters/src/index.js";
+import {
+  FileBrainReader,
+  FsProjectLocks,
+  fakeToolCalls,
+  LocalCommandRunner,
+} from "../../adapters/src/index.js";
 import { createOrchestrator, TRIPWIRE_NOTE } from "../src/index.js";
 import {
   analysis,
@@ -66,6 +72,7 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
       notifier: h.notifier,
       config: h.config,
       env: h.env,
+      locks: new FsProjectLocks({ dir: join(h.env.home, "locks") }),
     };
     let error: unknown;
     try {

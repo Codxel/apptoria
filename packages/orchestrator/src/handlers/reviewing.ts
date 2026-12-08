@@ -30,11 +30,10 @@ import {
   type ReviewerScreenshots,
   reviewerCall,
 } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
-  brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -44,6 +43,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { taskBrainView } from "../learning/brain-view.js";
 import { splitAllowance } from "../review/allowance.js";
 import { buildReviewBundle, type HostDiff, shapeDiff } from "../review/bundle.js";
 import { planReviewers } from "../review/rerun.js";
@@ -331,12 +331,12 @@ async function runReviewers(
     allowed.remainingUsd,
   );
   if (!split.ok) {
-    await block(ctx, "reviewing", budgetNote(await computeCost(runLog, ctx.ref, ctx.task)));
+    await block(ctx, "reviewing", await budgetLimitNote(ctx, "reviewing"));
     return false;
   }
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));
   const brain = brainTools(ctx, ws);
-  const snapshot = await ctx.d.brain.snapshot(brainRoots(ctx, ws));
+  const snapshot = await taskBrainView(ctx, ws, "securityReviewer");
 
   const persist = async (done: Finished, shots: ReviewerScreenshots | undefined) => {
     const folder = paths.reviewer(round, done.kind);
@@ -435,7 +435,7 @@ async function runReviewers(
   if (failed && !failed.result.ok) {
     const note =
       failed.result.reason === "budget_exceeded"
-        ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
+        ? await budgetLimitNote(ctx, "reviewing")
         : await recordStepFailure(
             ctx,
             `Review step failed: ${failed.call.machine}`,

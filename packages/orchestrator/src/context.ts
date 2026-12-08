@@ -3,17 +3,24 @@ import type {
   AgentRunner,
   AgentRunResult,
   AgentToolServer,
+  BrainEntryIndex,
   BrainReader,
   BrainRoots,
   CommandRunner,
   CostLedger,
   EngineCatalog,
   FactoryConfig,
+  FailureStore,
+  IntakeChannel,
+  IntakeCursors,
+  IntakeLedger,
   LeakOptions,
+  LearnedBrainStore,
   MergeGateStatus,
   Notifier,
   Project,
   ProjectHost,
+  ProjectLocks,
   ProjectRegistry,
   RequesterChannel,
   RunLog,
@@ -30,6 +37,7 @@ import type {
 import { mcpToolName, taskBranchName } from "@apptoria/core";
 import { type MachineCall, type MachineResult, runMachine } from "@apptoria/machines";
 import {
+  budgetNote,
   checkLimits,
   computeCost,
   dailyCapUsd,
@@ -39,6 +47,7 @@ import {
   toSpendEntry,
   writeCost,
 } from "./budget.js";
+import { recordDenials, recordFailure } from "./learning/failures.js";
 import { requireRunState, updateRunState, without, writeRunState } from "./run-state.js";
 import { appendEvent, type EventInput, move } from "./transitions.js";
 
@@ -74,7 +83,34 @@ export type OrchestratorDeps = {
    */
   ledger?: CostLedger;
   /** Keeps a task out of the runner's queue until a time (the daily cap defers to midnight). */
-  queue?: Pick<TaskQueue, "defer">;
+  queue?: Pick<TaskQueue, "defer"> & Partial<Pick<TaskQueue, "enqueue">>;
+  /**
+   * Failure records indexed across tasks (milestone 5 design 4.2). Without it the run folder is
+   * still written; an index error becomes one notice and never fails a step.
+   */
+  failures?: FailureStore;
+  /** Proposed brain entries indexed across tasks (milestone 5). Optional, like `failures`. */
+  brainIndex?: BrainEntryIndex;
+  /** One brain change per product at a time (milestone 5 design 7.4). */
+  locks: ProjectLocks;
+  /** How long a brain change waits for the product's brain lock. Default 60 s; tests shorten it. */
+  brainLockWaitMs?: number;
+  /** Factory-scope entries the factory learned, outside the tracked brain (milestone 5 design 7.6). */
+  learned?: LearnedBrainStore;
+  /**
+   * Channels requests come from besides the terminal (milestone 5 design 10). The runner polls
+   * them once a minute when the list is not empty; `compose()` passes an empty list in phase 1.
+   */
+  intakeChannels?: readonly IntakeChannel[];
+  /** Which task an external request became (milestone 5 design 10). Needed by `intake`. */
+  intakeLedger?: IntakeLedger;
+  /** The channels' poll cursors (milestone 5 design 10). Needed by `pollIntake`. */
+  intakeCursors?: IntakeCursors;
+  /**
+   * Secret values of the environment (`secretNeedles`), masked in failure summaries (milestone 5
+   * design 5.4). The CLI passes them; without them only paths are scrubbed.
+   */
+  secrets?: readonly string[];
 };
 
 /** The capturer used when none is given: every capture is skipped as not configured. */
@@ -226,8 +262,17 @@ async function ensureMergeGate(ctx: Ctx, project: Project): Promise<void> {
   });
 }
 
+/**
+ * The brain roots of a workspace: the factory layer (with the learned folder of milestone 5
+ * design 7.6 when a store is wired) and the project's `brain/`.
+ */
 export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
-  return { factoryBrainDir: ctx.d.factoryBrainDir, projectRoot: ws.path };
+  const learned = ctx.d.learned?.dir();
+  return {
+    factoryBrainDir: ctx.d.factoryBrainDir,
+    projectRoot: ws.path,
+    ...(learned !== undefined ? { factoryLearnedDir: learned } : {}),
+  };
 }
 
 /**
@@ -262,6 +307,7 @@ export async function gate(
   const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
   const check = checkLimits(cost, ctx.d.config);
   if (!check.ok) {
+    await recordLimit(ctx, from, check.note);
     // `report` (the risk step, milestone 4 design 6.2): the caller records the limit and goes on.
     if (options.onTaskLimit === "report") return { ok: false, limit: check.note };
     await block(ctx, from, check.note);
@@ -278,6 +324,7 @@ export async function gate(
   const daily = dailyGate(today, cap);
   if (daily.ok) return { ok: true, remainingUsd: Math.min(taskLeft, daily.remainingUsd) };
   const until = nextLocalMidnight(now).toISOString();
+  await recordLimit(ctx, from, daily.note);
   await ctx.d.queue?.defer(ctx.task.tenantId, ctx.task.id, until, daily.note);
   await event(ctx, { type: "notice", note: `${daily.note}; waits until ${until}` });
   await ctx.d.notifier.notify({
@@ -286,6 +333,21 @@ export async function gate(
     message: `${ctx.task.id} waits until local midnight: ${daily.note}`,
   });
   return { ok: false };
+}
+
+/** A `limit` failure record (milestone 5 design 5.1): a task budget, duration, or daily cap. */
+export async function recordLimit(ctx: Ctx, from: TaskState, note: string): Promise<void> {
+  await recordFailure(ctx, { kind: "limit", step: from, reason: note });
+}
+
+/**
+ * The note of a step that ran out of task budget, with its `limit` failure record (milestone 5
+ * design 5.1). Call it where a `budget_exceeded` result blocks or skips a step.
+ */
+export async function budgetLimitNote(ctx: Ctx, from: TaskState): Promise<string> {
+  const note = budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task));
+  await recordLimit(ctx, from, note);
+  return note;
 }
 
 type Denial = AgentRunResult["deniedToolCalls"][number];
@@ -354,6 +416,8 @@ export async function runStep<T>(
       data: { tool: denial.tool, ruleId: denial.ruleId },
     });
   }
+  // Milestone 5 design 5.1: recorded whether or not the step succeeded.
+  await recordDenials(ctx, call, denials);
   return { result, denials };
 }
 

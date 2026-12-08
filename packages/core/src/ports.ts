@@ -1,11 +1,14 @@
 import type { BrainLayer } from "./analysis.js";
 import type { Audience } from "./audience.js";
+import type { EntryKind, EntryLevel, EntryStatus } from "./brain-change.js";
 import type { CostFilter, CostQuery, CostRow, SpendEntry } from "./cost.js";
+import type { FailureClass, FailureRecord } from "./failure-record.js";
+import type { IntakeItem, IntakeUpdate } from "./intake.js";
 import type { ApprovalReason } from "./plan.js";
 import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
 import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
-import type { Task, TaskRecord, TaskState } from "./task.js";
+import type { Task, TaskRecord, TaskSource, TaskState } from "./task.js";
 
 /** Data needed to create a task. The store assigns the ID. */
 export type NewTask = Omit<Task, "id" | "createdAt">;
@@ -251,8 +254,27 @@ export interface ProjectHost {
   removeWorkspace(
     project: Project,
     ws: Workspace,
-    options: { deleteBranchIfEmpty: boolean; deleteBranchIfMerged?: boolean },
+    options: {
+      deleteBranchIfEmpty: boolean;
+      deleteBranchIfMerged?: boolean;
+      /**
+       * Deletes the branch even when it is not merged (milestone 5 design 4.1). Only ever passed
+       * for a `factory/brain/` branch.
+       */
+      deleteBranch?: boolean;
+    },
   ): Promise<void>;
+  /**
+   * Writes files into a factory-owned workspace and commits them with the factory identity and
+   * hooks off (milestone 5 design 4.1). `resetToBase` first resets the workspace branch to the
+   * default branch tip, discarding what a crashed run left. Only paths in `files` are staged.
+   * `changed: false` when the tree already matched. On a GitHub host: commits on the pull
+   * request branch through the API.
+   */
+  commitFiles(
+    ws: Workspace,
+    input: { files: { path: string; text: string }[]; message: string; resetToBase?: boolean },
+  ): Promise<{ sha: string; changed: boolean }>;
   /**
    * Merges the reviewed head of a task branch into the default branch with a merge commit
    * (design 4.4). Refuses when the branch moved past `expectedHeadSha`, when the tree that has
@@ -300,10 +322,36 @@ export type PushResult = {
   detail?: string;
 };
 
+/** The author and committer of a delivery: the product repo's own git identity (the Operator). */
+export type DeliveryIdentity = { name: string; email: string };
+
 /**
- * Pushes a product's refs to a remote that already exists (design 4.4 and section 10). Only
- * `factory publish`, the Operator's foreground command, uses it: never the runner, a worker, or
- * a housekeeping job. A local-phase tool.
+ * One delivery (decision 0020, amended 2026-12-07): a commit whose tree is the default branch's
+ * tree minus the factory-internal paths, parented on the remote branch tip (or a root commit), so
+ * no factory history or message leaves the machine.
+ */
+export type DeliveryPlan = {
+  /** The local default branch tip the delivery is built from. */
+  sourceSha: string;
+  /** The stripped tree. */
+  tree: string;
+  /** Number of files delivered. */
+  files: number;
+  /** Internal top-level entries left out, with their file counts. */
+  leftOut: { entry: string; files: number }[];
+  /** The remote branch tip the delivery parents on; undefined for a root commit. */
+  parent?: string;
+  /** The delivery commit; undefined when the stripped tree equals the parent's tree. */
+  commit?: string;
+};
+
+/** One ref update of a push: `source` (a commit sha, or the same ref when omitted) to `ref`. */
+export type PushUpdate = { ref: string; source?: string };
+
+/**
+ * Delivers a product to a remote that already exists (design 4.4 and section 10, decision 0020).
+ * Only `factory publish`, the Operator's foreground command, uses it: never the runner, a worker,
+ * or a housekeeping job. A local-phase tool.
  */
 export interface ProjectPublisher {
   /** `remote` is a remote name or a URL. `url` is undefined for a name with no remote. */
@@ -311,14 +359,27 @@ export interface ProjectPublisher {
     project: Project,
     remote: string,
   ): Promise<{ url?: string; defaultBranch: string; headSha: string }>;
-  /** Pushes each full ref (`refs/heads/main`) to the same name, never forced. */
+  /**
+   * Builds the delivery commit of the local default branch without touching the working tree or
+   * any branch. Writes only git objects.
+   */
+  prepareDelivery(
+    project: Project,
+    input: {
+      defaultBranch: string;
+      parent?: string;
+      message: string;
+      identity: DeliveryIdentity;
+    },
+  ): Promise<DeliveryPlan>;
+  /** Pushes each update, never forced. */
   push(
     project: Project,
-    input: { remote: string; refs: string[]; token?: string; dryRun: boolean },
+    input: { remote: string; refs: (string | PushUpdate)[]; token?: string; dryRun: boolean },
   ): Promise<PushResult[]>;
 }
 
-/** One `factory publish` push of one ref, as recorded in `publications`. */
+/** One `factory publish` push of one ref, as recorded in `publications` (`sha`: the delivery). */
 export type Publication = {
   tenantId: string;
   projectId: string;
@@ -363,12 +424,46 @@ export type BrainDecision = {
   tags: string[];
   decision: string;
 };
+/** A lesson file under `brain/lessons/` (milestone 5 design 3.5 and 4.3). */
+export type BrainLesson = {
+  layer: BrainLayer;
+  path: string;
+  title: string;
+  /** `active`, `superseded by <file name>`, or `retired`. */
+  status: string;
+  /** `YYYY-MM-DD`, or "" when the file has none. */
+  date: string;
+  /** `all`, `supervisor`, `builder`, `reviewers`, `approver`. */
+  appliesTo: string[];
+  tags: string[];
+  /** The failure signature the lesson answers. */
+  trigger?: string;
+  /** The first paragraph under `## Guidance`. */
+  guidance: string;
+};
+/** One line of the guidance block (milestone 5 design 8.1). */
+export type BrainGuidanceLine = { layer: BrainLayer; path: string; text: string };
 export type BrainSnapshot = {
   core: BrainDoc[];
   decisions: BrainDecision[];
+  /** Every entry that is neither a core file, a decision, nor a lesson. */
   others: { layer: BrainLayer; path: string }[];
+  /** Lessons of both layers (milestone 5). */
+  lessons: BrainLesson[];
+  /** Set by the brain view of the orchestrator: lines chosen for one machine and task. */
+  guidance?: BrainGuidanceLine[];
+  /** Set by the brain view: how many current decisions and other paths were left out. */
+  omitted?: { decisions: number; others: number };
 };
-export type BrainRoots = { factoryBrainDir: string; projectRoot: string };
+export type BrainRoots = {
+  factoryBrainDir: string;
+  projectRoot: string;
+  /**
+   * `<home>/learned/brain`: factory-scope entries the factory learned (milestone 5 design 4.3).
+   * Read as part of the factory layer; on the same path the tracked file wins.
+   */
+  factoryLearnedDir?: string;
+};
 /** One Markdown entry of either brain layer, for the brain tools. */
 export type BrainEntry = {
   layer: BrainLayer;
@@ -448,4 +543,113 @@ export interface ScreenshotCapturer {
 
 export interface Notifier {
   notify(n: { taskId: string; level: "info" | "warn" | "blocked"; message: string }): Promise<void>;
+}
+
+// Milestone 5 ports (design 4.2).
+
+/** A failure record as listed from the store, with what learning did with it. */
+export type StoredFailureRecord = FailureRecord & { learnedBy?: string; lessonPath?: string };
+
+/**
+ * Failure records indexed across tasks (milestone 5 design 4.2). The run folder
+ * (`failures.jsonl`) stays the truth; the index can be rebuilt from it.
+ */
+export interface FailureStore {
+  /** Idempotent by id. */
+  record(records: FailureRecord[]): Promise<void>;
+  /** Records of one product with class guidance that no learning step consumed yet, oldest first. */
+  pendingGuidance(ref: ProjectRef, limit: number): Promise<FailureRecord[]>;
+  countBySignature(
+    tenantId: string,
+    signature: string,
+    since?: string,
+  ): Promise<{ records: number; tasks: number; projects: number }>;
+  markLearned(tenantId: string, ids: string[], by: string, lessonPath?: string): Promise<void>;
+  /** Newest first. */
+  list(
+    tenantId: string,
+    filter: { class?: FailureClass; projectId?: string; since?: string; limit?: number },
+  ): Promise<StoredFailureRecord[]>;
+}
+
+/** One proposed brain entry in the index (milestone 5 design 3.1). */
+export type BrainEntryRow = {
+  tenantId: string;
+  taskId: string;
+  /** "E1", "E2", ... */
+  entryId: string;
+  projectId: string;
+  layer: BrainLayer;
+  kind: EntryKind;
+  level: EntryLevel;
+  status: EntryStatus;
+  title: string;
+  path?: string;
+  updatedAt: string;
+};
+
+/** Index of proposed brain entries; `proposal.json` in the run folder stays the truth. */
+export interface BrainEntryIndex {
+  /** Inserts or replaces by (tenant, task, entry). */
+  upsert(rows: BrainEntryRow[]): Promise<void>;
+  /** By project, task, then entry id. */
+  list(
+    tenantId: string,
+    filter: { projectId?: string; statuses?: EntryStatus[]; taskId?: string },
+  ): Promise<BrainEntryRow[]>;
+}
+
+/** One holder per product and name at a time. Phase 1: a pid lock file. Phase 2: an advisory lock. */
+export interface ProjectLocks {
+  /** Undefined when another live holder kept it for `waitMs`. */
+  acquire(
+    ref: ProjectRef,
+    name: "brain",
+    waitMs: number,
+  ): Promise<{ release(): Promise<void> } | undefined>;
+}
+
+/** Factory-scope entries the factory learned, outside the tracked brain (milestone 5 design 7.6). */
+export interface LearnedBrainStore {
+  /** The folder read as part of the factory layer (`<home>/learned/brain`). */
+  dir(): string;
+  /** `path` is `brain/lessons/<name>.md`. */
+  put(path: string, text: string): Promise<void>;
+  /** Moves the file to `learned/removed/`. */
+  remove(path: string): Promise<void>;
+}
+
+/** Where requests come from besides the Operator's terminal (milestone 5 design 10). Phase 2: GitHub issues, Sentry. */
+export interface IntakeChannel {
+  readonly source: TaskSource;
+  /** New items since the cursor. A channel fed by webhooks buffers and returns them here. */
+  poll(input: {
+    tenantId: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: IntakeItem[]; cursor?: string }>;
+  /** Tells the origin what happened (a comment on the issue). Optional. */
+  acknowledge?(
+    item: Pick<IntakeItem, "source" | "externalId" | "projectId">,
+    update: IntakeUpdate,
+  ): Promise<void>;
+}
+
+/** Where each channel's poll cursor is kept (`factory_meta`, key `intake_cursor:<source>`). */
+export interface IntakeCursors {
+  cursor(tenantId: string, source: TaskSource): Promise<string | undefined>;
+  setCursor(tenantId: string, source: TaskSource, cursor: string): Promise<void>;
+}
+
+/** Which task an external request became, so it is created once (milestone 5 design 10). */
+export interface IntakeLedger {
+  /** The task already created for this item, if any. */
+  find(tenantId: string, source: TaskSource, externalId: string): Promise<string | undefined>;
+  link(
+    tenantId: string,
+    source: TaskSource,
+    externalId: string,
+    taskId: string,
+    receivedAt: string,
+  ): Promise<void>;
 }

@@ -8,11 +8,25 @@ import {
   VerdictSchema,
 } from "@apptoria/core";
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
+import { recordFailure } from "../learning/failures.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { decisionRisk, type MergeRefusal, mergeAndClose, recordDecision } from "./merge.js";
 import { paths } from "./paths.js";
 import { readVerdict } from "./reviewing.js";
 import { classifyByRulesOnly, readGateCheck, readRisk } from "./risk.js";
+
+/** A `merge_refused` failure record (milestone 5 design 5.1); the detail goes to the summary only. */
+export async function recordMergeRefused(
+  ctx: Ctx,
+  reason: MergeRefusal,
+  detail: string,
+): Promise<void> {
+  await recordFailure(ctx, {
+    kind: "merge_refused",
+    reason: `merge refused: ${reason}`,
+    summary: `Merge refused (${reason}): ${detail}`,
+  });
+}
 
 /** States an Operator decision applies to (milestone 3 design section 7, milestone 4 7.3 and 7.4). */
 export const DECISION_STATES: ReadonlySet<TaskState> = new Set(["risk", "human_review"]);
@@ -93,6 +107,7 @@ export async function approveNow(ctx: Ctx, input: OperatorDecisionInput): Promis
 
   const refuse = async (reason: ApproveRefusal, detail: string): Promise<ApproveResult> => {
     const note = `Approve refused (${reason}): ${detail}`;
+    if (reason !== "not_approved") await recordMergeRefused(ctx, reason, detail);
     await d.store.patchTask(ctx.task.tenantId, ctx.task.id, { note });
     await event(ctx, { type: "notice", note, data: { by: input.decidedBy, reason } });
     return { status: "refused", reason, detail, record: await current(ctx) };
@@ -206,6 +221,13 @@ export async function rejectNow(ctx: Ctx, input: OperatorDecisionInput): Promise
     reasoning: `Changes requested by ${input.decidedBy} after reviewing the approved change`,
   });
   await d.runLog.writeJson(ctx.ref, paths.verdict(next), verdict, "internal");
+  for (const change of changes) {
+    await recordFailure(ctx, {
+      kind: "operator_rejected",
+      reason: change,
+      summary: `Change requested by the Operator: ${change}`,
+    });
+  }
   await writeRunState(d.runLog, ctx.ref, {
     ...without(state, "lastCiFailure", "blockedFrom"),
     reviewRound: next,

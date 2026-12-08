@@ -96,12 +96,20 @@ As built (design: [docs/design/milestone-4.md](design/milestone-4.md); day-to-da
 
 **Done when:** a copy change merges on its own into local `main` and a schema change waits for `factory approve`.
 
-### Milestone 5. Learning and templates (2 to 3 days)
+### Milestone 5. Learning and templates (delivered)
 
-- Brain writer after every merge.
-- Learning from failures across tasks: failure records (cause, refused tools, rule) that the brain writer turns into guidance later tasks and agents read, so they do not repeat the same failure in the same context. Failures that are factory defects are fixed in code instead.
-- Brain stack profiles and templates for a new project (`factory new <project> --stack <profile>`), starting with the default web stack; other stacks are added as products need them.
-- `IntakeChannel` interface ready for GitHub issues and Sentry (implemented in phase 2, when products reach production).
+As built (design: [docs/design/milestone-5.md](design/milestone-5.md); day-to-day use: [docs/operations.md](operations.md#11-learning-the-brain-writer-and-failures); draft decision `brain/decisions/0023`):
+
+- Failure records: every failed step, refused tool call, failed verification, change request, Operator rejection, limit, refused merge, leak block, and crash limit is recorded when it happens (`failures.jsonl` and the database) with a class set by code: `guidance`, `defect`, `environment`, or `none`. Defects are reported by one notice and `factory failures` (`--report` writes a file) and are fixed in code; they never become guidance.
+- The `learning` step after every merge calls the `brainWriter` machine (Sonnet 5.5, $0.50 cap, configured like every other machine) only when the task has something to learn from: an answered question, a second review round, the Operator's comments, or a guidance failure. The writer proposes decisions, lessons, glossary terms, and conventions with evidence; it writes no file. A failed writer never blocks a merged task, and `factory brain learn` retries.
+- Code validates, deduplicates, and renders the entries and commits them as a brain change: one commit that touches only `brain/`, on `factory/brain/T-NNNN` from the default branch tip, the `brain-gate` check, and a merge commit. Nothing is pushed. Project lessons and glossary terms apply on their own when automatic merge and `learning.autoApply` are on; decisions, conventions, superseding entries, and factory-wide lessons wait for `factory brain approve`. `brain/security.md` and `brain/factory.json` are never changed by the factory.
+- Reading without bloat: a capped decisions index, a capped guidance block chosen by code per machine and task, lessons with status and tags in `brain_search`, and one sentence in the analyze prompt so an accepted decision is not asked again (a warning notice when a question looks settled).
+- Factory-wide lessons in `<APPTORIA_HOME>/learned/brain/`, read as part of the factory layer, backed up, moved to `learned/removed/` on revert; `factory brain promote` prints how to move one into the tracked brain through a pull request.
+- `factory brain list|show|approve|apply|reject|revert|learn|promote`, `factory failures`, a `Brain entries waiting for you` block in `factory status`, and learning lines in `status T-NNNN`, `review`, `doctor`, and `config`.
+- The `web` stack profile (`brain/stacks/web.md`), its template brain (`brain/templates/web/`), and `factory new <project> --stack web` (one commit, registered, merge hooks; no model and no application code; `--dir` for a folder outside the data folder).
+- The `IntakeChannel` port with the intake function, the intake ledger (one task per external id), and channel cursors; the runner polls when channels exist, and the list is empty in phase 1.
+- No new dependency. Smoke: [examples/learning-smoke](../examples/learning-smoke/README.md).
+- Moved out to later work: tasks of kind `brain` ("record that ..."; the Operator edits a product's `brain/` by hand), edits by the writer to `product.md`, `architecture.md`, `security.md`, `ui.md`, and `brain/factory.json` (it proposes a decision instead), editing a proposal before approving it, stack profiles other than `web`, the client layer of the brain and a semantic index (phase 2), GitHub issue and Sentry adapters (phase 2), fixing factory defects automatically (not planned), and syncing a task branch when the default branch moved (from milestone 4). Whether `factory publish` should keep some brain entries out of a published history is an open question for the Operator ([operations.md](operations.md#6-publishing-a-product)).
 
 **Done when:** a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.
 

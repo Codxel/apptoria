@@ -149,7 +149,7 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     expect(git(h.repo, "remote")).toBe("");
     expect(git(h.repo, "status", "--porcelain")).toBe("");
     expect(h.notifier.notices.map((n) => n.message)).toContain(merged?.note ?? "");
-    expect(h.notifier.notices.at(-1)?.message).toBe("Done: merged");
+    expect(h.notifier.notices.at(-1)?.message).toBe("Done: merged. Merged; nothing to record");
   });
 
   it("O7: a dirty main tree refuses the merge, keeps everything, and approve merges after the fix", async () => {
@@ -359,7 +359,7 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     );
   });
 
-  it("O13: host.merge is called only in handlers/merge.ts", () => {
+  it("O13: host.merge and host.commitFiles are called only in handlers/merge.ts", () => {
     const root = fileURLToPath(new URL("../../", import.meta.url));
     const offenders: string[] = [];
     const walk = (dir: string) => {
@@ -368,7 +368,9 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
         if (statSync(path).isDirectory()) walk(path);
         else if (name.endsWith(".ts")) {
           const text = readFileSync(path, "utf8");
-          if (/\bhost\.merge\b|\.merge\(\s*project\b/.test(text)) offenders.push(path);
+          if (/\bhost\.merge\b|\.merge\(\s*project\b|\bcommitFiles\b/.test(text)) {
+            offenders.push(path);
+          }
         }
       }
     };

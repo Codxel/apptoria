@@ -1,4 +1,7 @@
 import {
+  BrainDecisionSchema,
+  BrainGateCheckSchema,
+  brainGateClearsHead,
   GATE_BLOCKER_TEXT,
   gateClearsHead,
   MergeDecisionSchema,
@@ -37,6 +40,11 @@ export type MergeGateQueryDeps = {
   runLog: Pick<RunLog, "readJson">;
 };
 
+/** `factory/brain/T-0007` gives `T-0007` (milestone 5 design 7.7). */
+export function taskIdOfBrainBranch(branch: string): string | undefined {
+  return /^factory\/brain\/(T-\d{4,})$/.exec(branch)?.[1];
+}
+
 /** `factory/T-0007-add-notes-table` gives `T-0007`. */
 export function taskIdOfBranch(branch: string): string | undefined {
   return /^factory\/(T-\d{4,})(?:-|$)/.exec(branch)?.[1];
@@ -63,7 +71,8 @@ export async function evaluateMergeGate(
   input: { tenantId: string; projectId: string; branch: string; headSha: string },
 ): Promise<MergeGateAnswer> {
   const { branch, headSha } = input;
-  const taskId = taskIdOfBranch(branch);
+  const brainTask = taskIdOfBrainBranch(branch);
+  const taskId = brainTask ?? taskIdOfBranch(branch);
   const unknown = {
     allowed: false as const,
     branch,
@@ -87,6 +96,26 @@ export async function evaluateMergeGate(
     };
   }
   const ref = { tenantId: input.tenantId, taskId };
+  if (brainTask !== undefined) {
+    // A brain change (milestone 5 design 7.7): cleared by the brain gate for either actor.
+    const check = await readParsed(deps.runLog, ref, paths.brainGate, BrainGateCheckSchema);
+    const decision = await readParsed(deps.runLog, ref, paths.brainDecision, BrainDecisionSchema);
+    const cleared = brainGateClearsHead({
+      headSha,
+      ...(check ? { check } : {}),
+      ...(decision ? { decision } : {}),
+    });
+    if (cleared.allowed) return { allowed: true, taskId, branch, headSha };
+    return {
+      allowed: false,
+      taskId,
+      branch,
+      headSha,
+      why: "not_cleared",
+      summary: `brain change of ${taskId}, not approved`,
+      reasons: [],
+    };
+  }
   const check = await readParsed(deps.runLog, ref, paths.riskGate, RiskGateCheckSchema);
   const decision = await readParsed(deps.runLog, ref, paths.decision, MergeDecisionSchema);
   const cleared = gateClearsHead({

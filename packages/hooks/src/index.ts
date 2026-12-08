@@ -24,6 +24,7 @@ export {
 } from "./paths.js";
 export {
   approverPolicy,
+  brainWriterPolicy,
   builderPolicy,
   noToolsPolicy,
   type PolicyKind,

@@ -1,6 +1,7 @@
 import {
   AnalysisSchema,
   InternalQuestionnaireSchema,
+  isDecisionPath,
   type RunState,
   SpecSchema,
   StepMetaSchema,
@@ -9,11 +10,12 @@ import {
 import { guardFor, supervisorPolicy } from "@apptoria/hooks";
 import { analyzeCall, planCall, validateAnalysis, validatePlan } from "@apptoria/machines";
 import { planApprovalReasons } from "../approval-rules.js";
-import { budgetNote, computeCost } from "../budget.js";
+import { computeCost } from "../budget.js";
 import {
   block,
   brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -24,6 +26,7 @@ import {
   runStep,
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
+import { taskBrainView } from "../learning/brain-view.js";
 import { writeClientArtifact } from "../publish.js";
 import { renderPlanClient } from "../render/plan-client.js";
 import { renderPlanInternal } from "../render/plan-internal.js";
@@ -68,7 +71,7 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
   if (startRound) {
     const round = state.round + 1;
     const history = await loadHistory(ctx, round);
-    const snapshot = await ctx.d.brain.snapshot(brainRoots(ctx, ws));
+    const snapshot = await taskBrainView(ctx, ws, "supervisor");
     await runLog.writeJson(
       ctx.ref,
       paths.roundInput(round),
@@ -137,7 +140,10 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
   const folder = paths.round(round);
   const roots = brainRoots(ctx, ws);
   const history = await loadHistory(ctx, round);
-  const snapshot = await ctx.d.brain.snapshot(roots);
+  const snapshot = await taskBrainView(ctx, ws, "supervisor");
+  const settledDecisions = (await ctx.d.brain.entries(roots)).filter(
+    (e) => e.layer === "project" && isDecisionPath(e.path),
+  );
   let warnings: string[] = [];
   const call = analyzeCall({
     task: ctx.task,
@@ -156,6 +162,7 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
         leakOptions: leakOptions(ctx),
         taskDescription: ctx.task.description,
         ...(state.pendingFeedback !== undefined ? { feedback: state.pendingFeedback } : {}),
+        settledDecisions,
       });
       warnings = checked.warnings;
       return checked.errors;
@@ -169,7 +176,7 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
     await finishStep(ctx, folder, call, result);
     const note =
       result.reason === "budget_exceeded"
-        ? budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task))
+        ? await budgetLimitNote(ctx, "analyzing")
         : await recordStepFailure(ctx, `Analysis round ${round} failed`, call, result, denials);
     await block(ctx, "analyzing", note);
     return false;
@@ -249,7 +256,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
         task: ctx.task,
         analysis: outputOf(analysis),
         history: history.filter((r) => r.round < round),
-        brain: await ctx.d.brain.snapshot(roots),
+        brain: await taskBrainView(ctx, ws, "supervisor"),
         cwd: ws.path,
         factoryBrainDir: ctx.d.factoryBrainDir,
         ...supervisorTools(ctx, ws),
@@ -269,7 +276,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
       await finishStep(ctx, paths.specFolder, call, result);
       const note =
         result.reason === "budget_exceeded"
-          ? budgetNote(await computeCost(runLog, ctx.ref, ctx.task))
+          ? await budgetLimitNote(ctx, "analyzing")
           : await recordStepFailure(ctx, "Planning failed", call, result, denials);
       await block(ctx, "analyzing", note);
       return undefined;

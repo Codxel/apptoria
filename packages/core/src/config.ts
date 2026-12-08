@@ -112,6 +112,33 @@ export const FactoryConfigSchema = z
         mediumFiles: z.number().int().min(1).optional(),
       })
       .optional(),
+    /**
+     * Learning after a merge (milestone 5 design 3.6); defaults in `LEARNING_DEFAULTS`. Applying
+     * on its own also needs automatic merge on at every level of milestone 4.
+     */
+    learning: z
+      .strictObject({
+        enabled: z.boolean().optional(),
+        autoApply: z.boolean().optional(),
+        maxLessonsPerTask: z.number().int().min(0).optional(),
+        maxDecisionsPerTask: z.number().int().min(0).optional(),
+        maxGlossaryPerTask: z.number().int().min(0).optional(),
+        maxConventionsPerTask: z.number().int().min(0).optional(),
+        maxActiveLessons: z.number().int().min(1).optional(),
+        maxPendingEntries: z.number().int().min(1).optional(),
+        /** Longest patch the brain writer sees, in characters. */
+        maxPatchChars: z.number().int().min(1000).optional(),
+        decisionIndexLines: z.number().int().min(1).optional(),
+        otherPathLines: z.number().int().min(1).optional(),
+        guidanceLines: z.number().int().min(0).optional(),
+        guidanceChars: z.number().int().min(100).optional(),
+        /** Records of one signature in a product before it is worth a lesson. */
+        guidanceRepeat: z.number().int().min(1).optional(),
+        /** Tasks with the same model_output failure before it counts as a defect. */
+        defectRepeatTasks: z.number().int().min(2).optional(),
+        maxFailuresInInput: z.number().int().min(1).optional(),
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

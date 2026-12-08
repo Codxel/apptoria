@@ -168,3 +168,129 @@ describe("FileBrainReader", () => {
     expect(snap.others).toContainEqual({ layer: "factory", path: "brain/README.md" });
   });
 });
+
+const LESSON = `# Run the tests with the test script
+
+- Status: active
+- Date: 2026-12-07
+- Author: factory (task T-0001)
+- Scope: project
+- Applies to: builder, reviewers
+- Tags: tests, commands
+- Trigger: tool_denied builder Bash B13 4f9c21ab4f9c21ab
+
+## Situation
+The builder ran npx vitest.
+
+## Guidance
+Run the tests with "npm test".
+Do not call the runner through npx.
+
+## Evidence
+- T-0001: Command npx vitest is not allowed
+`;
+
+describe("FileBrainReader lessons, templates, and the learned folder (milestone 5 B1)", () => {
+  let tmp: string;
+  let factoryBrainDir: string;
+  let factoryLearnedDir: string;
+  let projectRoot: string;
+  const reader = new FileBrainReader();
+
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), "apptoria-brain-m5-"));
+    factoryBrainDir = join(tmp, "factory", "brain");
+    factoryLearnedDir = join(tmp, "home", "learned", "brain");
+    projectRoot = join(tmp, "product");
+    write(factoryBrainDir, "security.md", "# Security\n");
+    write(factoryBrainDir, "stacks/web.md", "# Web stack\n");
+    write(factoryBrainDir, "templates/web/files/brain/product.md", "# {{projectName}}\n");
+    write(factoryBrainDir, "templates/web/files/README.md", "# Template\n");
+    write(
+      factoryBrainDir,
+      "lessons/2026-01-01-tracked.md",
+      "# Tracked lesson\n\n## Guidance\nTracked wins.\n",
+    );
+    write(
+      factoryLearnedDir,
+      "lessons/2026-01-01-tracked.md",
+      "# Learned copy\n\n## Guidance\nLearned loses.\n",
+    );
+    write(
+      factoryLearnedDir,
+      "lessons/2026-12-01-learned.md",
+      "# Learned lesson\n\n- Status: active\n- Applies to: all\n\n## Guidance\nUse it everywhere.\n",
+    );
+    write(projectRoot, "brain/lessons/2026-12-07-T-0001-run-tests.md", LESSON);
+    write(projectRoot, "brain/decisions/0001-x.md", "# 0001. X\n\n- Status: accepted\n");
+  });
+
+  afterEach(() => {
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it("parses lessons into lessons with status, tags, applies-to, trigger, and guidance", async () => {
+    const snapshot = await reader.snapshot({ factoryBrainDir, projectRoot, factoryLearnedDir });
+    expect(snapshot.lessons.find((l) => l.layer === "project")).toEqual({
+      layer: "project",
+      path: "brain/lessons/2026-12-07-T-0001-run-tests.md",
+      title: "Run the tests with the test script",
+      status: "active",
+      date: "2026-12-07",
+      appliesTo: ["builder", "reviewers"],
+      tags: ["tests", "commands"],
+      trigger: "4f9c21ab4f9c21ab",
+      guidance: 'Run the tests with "npm test". Do not call the runner through npx.',
+    });
+    expect(snapshot.others.map((o) => o.path)).not.toContain(
+      "brain/lessons/2026-12-07-T-0001-run-tests.md",
+    );
+    expect(snapshot.decisions.map((d) => d.path)).toEqual(["brain/decisions/0001-x.md"]);
+  });
+
+  it("skips templates/ in every call", async () => {
+    const roots = { factoryBrainDir, projectRoot, factoryLearnedDir };
+    const snapshot = await reader.snapshot(roots);
+    const all = [
+      ...snapshot.others.map((o) => o.path),
+      ...(await reader.entries(roots)).map((e) => e.path),
+    ];
+    expect(all.some((p) => p.includes("templates/"))).toBe(false);
+    expect(all).toContain("brain/stacks/web.md");
+    expect(await reader.exists(roots, "factory", "brain/templates/web/files/README.md")).toBe(
+      false,
+    );
+  });
+
+  it("merges the learned folder into the factory layer, the tracked file winning", async () => {
+    const roots = { factoryBrainDir, projectRoot, factoryLearnedDir };
+    const factory = (await reader.snapshot(roots)).lessons.filter((l) => l.layer === "factory");
+    expect(factory.map((l) => [l.path, l.title])).toEqual([
+      ["brain/lessons/2026-01-01-tracked.md", "Tracked lesson"],
+      ["brain/lessons/2026-12-01-learned.md", "Learned lesson"],
+    ]);
+    expect(await reader.exists(roots, "factory", "brain/lessons/2026-12-01-learned.md")).toBe(true);
+    expect(await reader.exists(roots, "project", "brain/lessons/2026-12-01-learned.md")).toBe(
+      false,
+    );
+    const entries = await reader.entries(roots);
+    const learned = entries.find((e) => e.path === "brain/lessons/2026-12-01-learned.md");
+    expect(learned).toMatchObject({ layer: "factory", title: "Learned lesson", status: "active" });
+    const tracked = entries.find(
+      (e) => e.layer === "factory" && e.path === "brain/lessons/2026-01-01-tracked.md",
+    );
+    expect(tracked?.text).toContain("Tracked wins.");
+    const project = entries.find((e) => e.path === "brain/lessons/2026-12-07-T-0001-run-tests.md");
+    expect(project).toMatchObject({ status: "active", tags: ["tests", "commands"] });
+    // Without the learned folder, only the tracked brain is read.
+    const plain = await reader.snapshot({ factoryBrainDir, projectRoot });
+    expect(plain.lessons.filter((l) => l.layer === "factory")).toHaveLength(1);
+    expect(
+      await reader.exists(
+        { factoryBrainDir, projectRoot },
+        "factory",
+        "brain/lessons/2026-12-01-learned.md",
+      ),
+    ).toBe(false);
+  });
+});

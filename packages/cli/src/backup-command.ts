@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import {
   BACKUP_DEFAULTS,
   BackupLockedError,
@@ -129,6 +129,7 @@ async function createCommand(
         backupsDir: env.backupsDir,
         dbPath: env.dbPath,
         runsDir: env.runsDir,
+        learnedDir: join(env.home, "learned"),
         tenantId: env.tenantId,
         build: buildId(io.factoryRoot),
         trigger: options.trigger,
@@ -276,6 +277,7 @@ async function restoreCommand(argv: string[], io: Io): Promise<number> {
   const prefix = commandPrefix(io.env);
   io.out(`Restored backup ${result.manifest.id} into ${result.into}:`);
   io.out(`  factory.db and ${result.runFiles} run file(s)`);
+  if (result.learnedFiles > 0) io.out(`  ${result.learnedFiles} learned file(s)`);
   for (const p of result.projects) {
     io.out(`  ${p.projectId}: ${p.restored ? p.location : `${p.note}; still ${p.location}`}`);
   }

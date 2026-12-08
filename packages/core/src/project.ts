@@ -48,5 +48,17 @@ export const ProjectVerifyConfigSchema = z.strictObject({
       autoMerge: z.boolean().optional(),
     })
     .optional(),
+  /**
+   * Learning settings of the product (milestone 5 design 3.6). Read at the default branch tip
+   * when the learning step runs.
+   */
+  learning: z
+    .strictObject({
+      /** `false` turns the learning step off for this product. */
+      enabled: z.boolean().optional(),
+      /** `false` makes every brain change of this product wait for the Operator. */
+      autoApply: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type ProjectVerifyConfig = z.infer<typeof ProjectVerifyConfigSchema>;

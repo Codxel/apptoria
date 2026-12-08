@@ -74,6 +74,14 @@ The Supervisor only asks if all three conditions hold:
 
 It does not ask what has an obvious standard answer (for example, "do you want passwords stored encrypted?"). Nor cosmetic details better settled in a preview (exact colors, button copy), unless the requester mentioned them.
 
+### Not asked again (milestone 5)
+
+An answer that settles something beyond one task should not be asked again in the next task. From milestone 5:
+
+1. After the task merges, the brain writer may propose a decision whose evidence is the answer (`answer R1/Q1`). The decision file quotes the question and the answer verbatim, and it waits for `factory brain approve`: until the Operator approves it, the next task does not see it, and `factory task` says so when the product has entries waiting.
+2. Once approved, the decision is a file on the product's default branch, so the next task's worktree has it, the decisions index in the prompt lists it (the product's own decisions first), and the analysis resolves the point with a `brain` source instead of asking. Condition 1 above gains one sentence in the analyze prompt: before writing a question, search the brain for its subject; when an accepted decision of the product answers it, resolve the point with a brain source and do not ask.
+3. A check in code warns, without failing the step, when a question matches an accepted decision of the product (`Q2 may already be settled by brain/decisions/0002-...md`). These notices are the measure of questions the requester would consider unnecessary. It is a warning and not an error because word matching across languages is unreliable.
+
 ## Question format
 
 Every question offers **one or more predefined options** and **always a free-text field** so whoever answers (the Client through the Operator, the Operator, or the User) can specify anything they want: qualify an option, combine options, or propose something different.

@@ -37,7 +37,7 @@ const RULES: { rule: string; patterns: RegExp[] }[] = [
   {
     rule: "machine_name",
     patterns: [
-      /\b(product supervisor|supervisor de producto|supervisor agent|orchestrator|orquestador|normalizer|normalizador|risk classifier|clasificador de riesgo|brain writer|approver agent|security reviewer|code reviewer|ux reviewer|ui reviewer)\b/i,
+      /\b(product supervisor|supervisor de producto|supervisor agent|orchestrator|orquestador|normalizer|normalizador|risk classifier|clasificador de riesgo|brain writer|brain gate|approver agent|security reviewer|code reviewer|ux reviewer|ui reviewer)\b/i,
       /\b(securityReviewer|uxReviewer|uiReviewer|codeReviewer|riskClassifier|brainWriter|previewNote)\b/i,
     ],
   },

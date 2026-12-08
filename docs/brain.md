@@ -29,8 +29,10 @@ brain/
     0001-title.md      One decision per file (ADR format)
     0002-title.md
   lessons/
-    2026-12-10-T-0042.md   What was learned from a failure or an approver rejection
+    2026-12-10-T-0042-run-the-tests-with-npm-test.md   What was learned from a failure or a correction
 ```
+
+A new product gets this folder from a stack profile's template (`factory new <project> --stack web`, [operations.md](operations.md#9-starting-a-new-product)). The templates live in `brain/templates/<profile>/` of the factory brain, which agents never read; the profile itself is a normal entry, `brain/stacks/<profile>.md`.
 
 ### Decision format
 
@@ -53,15 +55,46 @@ What was decided, in one or two sentences.
 What it implies for future code. What is now off-limits.
 ```
 
-Decisions are never deleted. If they change, a new one is written that marks the previous one as `superseded by`.
+Decisions are never deleted. If they change, a new one is written that marks the previous one as `superseded by`. A decision the factory recorded and the Operator later reverts gets `Status: withdrawn (T-NNNN reverted)`.
+
+A decision the brain writer recorded from an answer quotes the question and the answer verbatim under `## Context` (`- Question: "Where should notes be stored?" Answer (operator): "In one JSON file"`), so the Operator's approval compares the model's wording with what was actually said.
+
+### Lesson format
+
+```markdown
+# Run the tests with npm test   (example)
+
+- Status: active              (active | retired | superseded by <file name>)
+- Date: 2026-12-10
+- Author: factory (task T-0042)
+- Scope: project              (factory | project)
+- Applies to: builder         (supervisor | builder | reviewers | approver | all)
+- Tags: tests, npm
+- Trigger: 3f9a0c1d2b4e5f60   (the failure signature it answers, when it came from failures)
+
+## Situation
+What happened.
+
+## Guidance
+What to do instead, starting with one sentence agents can follow.
+
+## Evidence
+- T-0042: Bash refused by G4 (2x): ...
+```
+
+Glossary terms are appended as one line under `## Terms` of `glossary.md`, and conventions as one line under `## Learned conventions` of `conventions.md` (at most 20).
 
 ## How agents query it
 
-1. **Always-loaded core.** `product.md`, `architecture.md`, and `conventions.md` are loaded in full into every agent's system prompt. They are short by design (target: under 4,000 tokens combined) and benefit from prompt caching, so their cost is minimal.
+1. **Always-loaded core, and a bounded part of the rest.** `product.md`, `architecture.md`, and `conventions.md` are loaded in full into every agent's system prompt. They are short by design (target: under 4,000 tokens combined) and benefit from prompt caching, so their cost is minimal. From milestone 5 the rest of the brain block has fixed limits, so it does not grow with the age of a product:
+   - a decisions index of the current decisions only (`accepted` and `proposed`), the product's own first, then ranked by words of the task: at most 40 lines (`learning.decisionIndexLines`), then `N more decisions: find them with brain_search`;
+   - at most 30 paths of other entries; lessons are not listed one by one, only `N lessons: find them with brain_search (tag or words)`;
+   - a guidance block chosen by code for the machine and the task, at most 6 lines and 1,500 characters: active lessons whose `Applies to` names the machine's group, the project's first, then those whose trigger failed in the last 30 days, then by words. The Supervisor, the builder, the reviewers, and the approver get it; the normalizer, the risk classifier, and the brain writer do not.
 2. **On-demand search.** Everything else (decisions, lessons, glossary) is exposed through MCP tools `brain_search(query, tags)` and `brain_read(path)`. The agent looks up what it needs.
 3. **Phase 1:** search is by text and tags, in memory over the Markdown files of both layers. Enough for hundreds of entries. The tool contract (`packages/brain-mcp`, an in-process tool server named `brain`, read-only by construction):
    - `brain_search({ query, tags?, layer?, limit? })`: `query` is 1 to 200 characters, `tags` (up to 8) must all be present, `layer` is `factory` or `project`, `limit` is 1 to 20 (default 8). Scoring: 3 points per query word found in the title or tags, 1 per hit in the body (at most 5 per word). Ties put the project layer first, then sort by path. Returns JSON `{ results: [{ layer, path, title, status, tags, snippet, score }], total }` with snippets of at most 240 characters.
    - `brain_read({ path, layer? })`: `path` must look like `brain/<name>.md` (forward slashes, no `..`). Without `layer` it returns the project entry if one exists, else the factory one, and says when the other layer has the same path. `brain/security.md` returns the factory rules followed by the project rules, with a note that the factory rules cannot be relaxed. Text over 60,000 characters is cut with a notice. An unknown path is an error that suggests the three closest paths.
+   - Lessons carry their status and tags in the results, and an entry whose status starts with `superseded`, `retired`, or `withdrawn` scores a quarter of its points, so current entries come first and old ones stay findable.
    - Entries are read at call time, so the project layer reflects the task's worktree. The Supervisor, the builder, the four reviewers, and the approver get the tools; the normalizer reads no brain. The hook policy allows only these two tools of the `brain` server, and the tool names are pre-approved for the engine, so the engine never refuses them.
 4. **Phase 2+:** a semantic index (pgvector in Postgres) is added and rebuilt on every merge to `main`. Markdown stays the source of truth; the index can be deleted and regenerated.
 5. **Rule in every agent's prompt:** "Before proposing a technology, pattern, or structure, search the brain. If your proposal contradicts an accepted decision, stop and explain it in your output instead of continuing."
@@ -70,13 +103,19 @@ Decisions are never deleted. If they change, a new one is written that marks the
 
 ## How it's written
 
-- **Product Supervisor:** proposes entries for its product (`product.md`, glossary terms, product decisions) when a task or an answer settles something durable.
-- **Humans:** the Operator edits the brain directly or asks the factory to "record that..." (a task of kind `brain`).
-- **Questionnaire answers:** answers that apply beyond one task (for example, "drivers only see their own orders") are proposed as brain entries so they aren't asked again.
-- **Factory:** after each merge, the brain writer (Sonnet 5.5) compares the spec, the diff, and the review history, and proposes only what's new: a decision, a convention, or a lesson. It proposes it as a small change to `brain/` on its own branch, through the same merge gate.
-  - Lessons and glossary: low risk, merged automatically.
-  - Decisions and changes to `architecture.md` or `security.md`: high risk by rule, always approved by the Operator.
-- **Protection hook:** no agent except the brain writer can modify `brain/`. A builder that tries to edit it is blocked by the hook.
+Code is the only writer of brain files; no agent writes the brain (decision 0023, amending the first version of this section).
+
+- **Humans:** the Operator edits a product's `brain/` by hand and commits; no hook stops that. Tasks of kind `brain` ("record that ...") are later work. The tracked brain of the factory folder changes only through the Operator's own commits.
+- **The brain writer** (machine `brainWriter`, Sonnet 5.5 by default) runs in the `learning` step after a merge, only when the task has something to learn from: an answered question, a review round beyond the first, the Operator's comments, or a guidance failure record. It reads the brain through the two read-only tools and proposes decisions, lessons, glossary terms, and conventions, each with evidence from the task (an answer, the request, a review finding, an Operator comment, a failure record). It writes no file. Per task at most 3 lessons, 2 decisions, 3 glossary terms, and 1 convention.
+- **Code** validates and deduplicates the proposals, sets each entry's level, renders the files, and commits them as a brain change: one commit that touches only `brain/` on the short-lived branch `factory/brain/T-NNNN` from the default branch tip, the `brain-gate` check, and a merge commit. Nothing is pushed. The level is set by code from the kind, never by the model:
+  - project lessons and glossary terms apply on their own when automatic merge and `learning.autoApply` are on;
+  - decisions, conventions, anything that supersedes an entry, and every factory-wide lesson wait for `factory brain approve`;
+  - `brain/security.md`, `brain/factory.json`, and any path outside `brain/` are never changed by the factory, for either actor. `product.md`, `architecture.md`, and `ui.md` are not written either: the writer proposes a decision instead.
+- **Questionnaire answers** that apply beyond one task become decisions after the Operator approves them, so the next task is not asked again ([intake-questionnaire.md](intake-questionnaire.md)).
+- **Failures:** failure records of class `guidance` (an agent or its work was corrected) can become lessons. Failures that are factory defects are never turned into guidance, because guidance that works around a factory bug would hide it; they are listed by `factory failures` and fixed in code.
+- **Factory-wide lessons** never go into the tracked brain. After approval they are written to `<APPTORIA_HOME>/learned/brain/lessons/`, read as part of the factory layer by every product of that data folder (the tracked file wins on the same path), included in `factory backup`, and moved to `learned/removed/` when reverted. `factory brain promote` prints how to copy one into the tracked brain through a normal pull request.
+- **Undo:** `factory brain revert T-NNNN` retires a lesson, withdraws a decision, restores a status line, or removes an appended line, with a new commit. Files are never deleted.
+- **Protection hook:** the guard denies every agent a write under `brain/` (rule B3); the brain writer has no write tool at all.
 
 ## Layers (phases 2 and 3)
 

@@ -7,7 +7,9 @@ import {
   type AnalysisPoint,
   defineFactoryConfig,
   type FactoryConfig,
+  type FailureStore,
   type Finding,
+  type IntakeChannel,
   type InternalQuestion,
   type InternalQuestionnaire,
   loadRuntimeEnv,
@@ -29,11 +31,16 @@ import {
   type FakeHandler,
   type FakeHandlers,
   FileBrainReader,
+  FsLearnedBrain,
+  FsProjectLocks,
   FsRunLog,
   LocalCommandRunner,
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
+  SqliteBrainEntryIndex,
   SqliteCostLedger,
+  SqliteFailureStore,
+  SqliteIntakeLedger,
   SqliteProjectRegistry,
   SqliteTaskStore,
 } from "../../adapters/src/index.js";
@@ -74,6 +81,9 @@ export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): Fa
     // Milestone 4 design 13: automatic merge is off in the harness, so milestone 1 to 3 tests keep
     // their shape (they end at human_review); tests of milestone 4 turn it on.
     risk: { autoMerge: false },
+    // Milestone 5 design 15: brain changes wait in the harness, so earlier tests keep their end
+    // state; tests of milestone 5 turn applying on.
+    learning: { autoApply: false },
   });
 }
 
@@ -89,9 +99,28 @@ export function riskReply(level: "low" | "medium" | "high" = "low", reasons?: st
   };
 }
 
-/** The harness default: a classifier that answers low, unless a test scripts its own. */
+/** A brain writer reply (milestone 5 design 6.3). */
+export function writerReply(
+  entries: unknown[] = [],
+  extra: { covered?: unknown[]; summary?: string; costUsd?: number } = {},
+) {
+  return {
+    structuredOutput: {
+      entries,
+      covered: extra.covered ?? [],
+      summary:
+        extra.summary ?? (entries.length === 0 ? "Nothing new." : "Recorded what was settled."),
+    },
+    costUsd: extra.costUsd ?? 0,
+  };
+}
+
+/**
+ * The harness defaults: a classifier that answers low and a brain writer that proposes nothing
+ * and costs nothing, unless a test scripts its own.
+ */
 export function withDefaultClassifier(handlers: FakeHandlers): FakeHandlers {
-  return { riskClassifier: () => riskReply("low"), ...handlers };
+  return { riskClassifier: () => riskReply("low"), brainWriter: () => writerReply(), ...handlers };
 }
 
 export function git(cwd: string, ...args: string[]): string {
@@ -214,6 +243,10 @@ export type Harness = {
   project: Project;
   /** The spend ledger, when the harness was made with `ledger: true`. */
   ledger?: SqliteCostLedger;
+  /** The failure store, when the harness was made with `failures` (milestone 5). */
+  failures?: FailureStore;
+  /** The brain entry index, when the harness was made with `brainIndex` (milestone 5). */
+  brainIndex?: SqliteBrainEntryIndex;
   /** A fresh orchestrator over the same database, run folder, and repo (a new process). */
   reopen(options?: {
     handlers?: FakeHandlers;
@@ -238,8 +271,20 @@ export async function makeHarness(options: {
   brainTools?: boolean;
   /** Wire the spend ledger and the queue (milestone 3 design 8). */
   ledger?: boolean;
+  /** Wire a failure store: `true` for the SQLite one, or a given store (milestone 5). */
+  failures?: boolean | FailureStore;
+  /** Secret values masked in failure summaries. */
+  secrets?: string[];
+  /** Wire the SQLite brain entry index (milestone 5). */
+  brainIndex?: boolean;
+  /** How long a brain change waits for the product's brain lock. */
+  brainLockWaitMs?: number;
   /** The orchestrator's clock. */
   now?: () => Date;
+  /** Wire the learned brain folder `<home>/learned` (milestone 5 design 7.6; default true). */
+  learned?: boolean;
+  /** Wire the SQLite intake ledger and these channels (milestone 5 design 10). */
+  intake?: { channels: IntakeChannel[] };
   /** Merge hook settings for the host (milestone 4 design 4.2). Default: none (disabled). */
   gateHook?: LocalGitProjectHostOptions["gateHook"];
 }): Promise<Harness> {
@@ -274,6 +319,14 @@ export async function makeHarness(options: {
     });
     const notifier = new RecordingNotifier();
     const ledger = options.ledger ? new SqliteCostLedger({ path: env.dbPath }) : undefined;
+    const sqliteFailures =
+      options.failures === true ? new SqliteFailureStore({ path: env.dbPath }) : undefined;
+    const failures =
+      sqliteFailures ?? (typeof options.failures === "object" ? options.failures : undefined);
+    const brainIndex = options.brainIndex
+      ? new SqliteBrainEntryIndex({ path: env.dbPath })
+      : undefined;
+    const intake = options.intake ? new SqliteIntakeLedger({ path: env.dbPath }) : undefined;
     const orchestrator = createOrchestrator({
       store,
       projects,
@@ -286,9 +339,26 @@ export async function makeHarness(options: {
       notifier,
       config,
       env,
+      locks: new FsProjectLocks({ dir: join(env.home, "locks") }),
+      ...(intake
+        ? {
+            intakeLedger: intake,
+            intakeCursors: intake,
+            intakeChannels: options.intake?.channels ?? [],
+          }
+        : {}),
+      ...(options.learned !== false
+        ? { learned: new FsLearnedBrain(join(env.home, "learned")) }
+        : {}),
       ...(options.brainTools !== false ? { brainTools: createBrainToolServer } : {}),
       ...(screenshots ? { screenshots } : {}),
       ...(ledger ? { ledger, queue: store } : {}),
+      ...(failures ? { failures } : {}),
+      ...(brainIndex ? { brainIndex } : {}),
+      ...(options.brainLockWaitMs !== undefined
+        ? { brainLockWaitMs: options.brainLockWaitMs }
+        : {}),
+      ...(options.secrets ? { secrets: options.secrets } : {}),
       ...(options.now ? { now: options.now } : {}),
     });
     const project: Project = {
@@ -313,6 +383,8 @@ export async function makeHarness(options: {
       orchestrator,
       project,
       ...(ledger ? { ledger } : {}),
+      ...(failures ? { failures } : {}),
+      ...(brainIndex ? { brainIndex } : {}),
       reopen: (o = {}) =>
         build(
           o.handlers ?? handlers,
@@ -324,6 +396,9 @@ export async function makeHarness(options: {
         await store.close();
         await projects.close();
         await ledger?.close();
+        await sqliteFailures?.close();
+        await brainIndex?.close();
+        await intake?.close();
       },
       dispose: async () => {
         await harness.close();

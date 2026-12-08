@@ -399,6 +399,30 @@ describe("withLease and continueRun", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it("continueRun reports a hand-off when the live runner already claimed the task", async () => {
+    const { task } = await store.create(newTask());
+    const ref = { tenantId: "local", taskId: task.id };
+    const run = vi.fn(
+      async (tenantId: string, taskId: string) => (await store.get(tenantId, taskId)) as TaskRecord,
+    );
+    await store.claimTask({
+      ...ref,
+      owner: { kind: "runner", runnerId: "r1", host: "pc", pid: process.pid },
+      leaseMs: 90_000,
+    });
+    const runners = { live: vi.fn(async () => runnerRow) };
+    const t = lines();
+    const result = await continueRun({ store, orchestrator: { run }, runners }, t.io, ref, {
+      liveness: live,
+    });
+    expect(result).toMatchObject({ status: "queued" });
+    expect(run).not.toHaveBeenCalled();
+    expect(t.out).toEqual([
+      `${task.id} is already running in the runner`,
+      `Follow it: factory runner logs --task ${task.id}, or factory status`,
+    ]);
+  });
+
   it("continueRun with --queue and no runner queues and says how to start it", async () => {
     const { task } = await store.create(newTask());
     const run = vi.fn();

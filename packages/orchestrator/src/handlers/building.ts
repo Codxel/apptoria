@@ -12,11 +12,10 @@ import {
   type FixItem,
   type MachineResult,
 } from "@apptoria/machines";
-import { budgetNote, computeCost } from "../budget.js";
 import {
   block,
-  brainRoots,
   brainTools,
+  budgetLimitNote,
   type Ctx,
   ensureWorkspace,
   event,
@@ -27,6 +26,7 @@ import {
   summarize,
 } from "../context.js";
 import { recordStepFailure, stepFailureNote } from "../failure-note.js";
+import { taskBrainView } from "../learning/brain-view.js";
 import { requireRunState } from "../run-state.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
@@ -270,7 +270,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       ...(plan.types ? { types: plan.types } : {}),
       test: plan.test ?? NO_TEST_COMMAND,
     },
-    brain: await ctx.d.brain.snapshot(brainRoots(ctx, ws)),
+    brain: await taskBrainView(ctx, ws, "builder"),
     cwd: ws.path,
     guard: guardFor(policy),
     tools: [...policy.tools],
@@ -321,7 +321,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     return "park";
   }
   if (!result.ok && result.reason === "budget_exceeded") {
-    await block(ctx, "building", budgetNote(await computeCost(runLog, ctx.ref, ctx.task)));
+    await block(ctx, "building", await budgetLimitNote(ctx, "building"));
     return "park";
   }
   if (!result.ok && NON_RETRYABLE.has(result.cause)) {

@@ -1,7 +1,25 @@
 export { approverCall, PROMPT_VERSION as APPROVER_PROMPT_VERSION } from "./approver/prompt.js";
 export { type ApproverOutput, ApproverOutputSchema } from "./approver/schema.js";
 export { inScopeFindings, validateVerdict } from "./approver/validate.js";
-export { type BrainContextOptions, renderBrainContext } from "./brain-context.js";
+export {
+  type BrainContextOptions,
+  GUIDANCE_HEADER,
+  renderBrainContext,
+} from "./brain-context.js";
+export {
+  brainWriterCall,
+  PROMPT_VERSION as BRAIN_WRITER_PROMPT_VERSION,
+} from "./brain-writer/prompt.js";
+export {
+  type BrainWriterEntry,
+  type BrainWriterOutput,
+  BrainWriterOutputSchema,
+} from "./brain-writer/schema.js";
+export {
+  type BrainWriterLimits,
+  type BrainWriterValidation,
+  validateBrainWriterOutput,
+} from "./brain-writer/validate.js";
 export {
   type BuilderUnit,
   builderCall,
@@ -80,5 +98,11 @@ export {
   scopeCall,
 } from "./supervisor/scope-prompt.js";
 export { type ScopeRulingOutput, ScopeRulingOutputSchema } from "./supervisor/scope-schema.js";
-export { validateAnalysis, validatePlan, validateScopeRuling } from "./supervisor/validate.js";
+export {
+  SETTLED_MIN_SCORE,
+  settledWarnings,
+  validateAnalysis,
+  validatePlan,
+  validateScopeRuling,
+} from "./supervisor/validate.js";
 export { WIRE_SCHEMAS, type WireSchemaKey } from "./wire-schemas.js";

@@ -1,4 +1,6 @@
 import {
+  type BrainChangeDecision,
+  type BrainGateCheck,
   combineRisk,
   type MergeDecision,
   type Risk,
@@ -6,7 +8,7 @@ import {
   type TaskRecord,
 } from "@apptoria/core";
 import { describe, expect, it } from "vitest";
-import { evaluateMergeGate, RUN_PATHS, taskIdOfBranch } from "../src/index.js";
+import { evaluateMergeGate, RUN_PATHS, taskIdOfBrainBranch, taskIdOfBranch } from "../src/index.js";
 
 /** `evaluateMergeGate`, what `factory gate` answers (milestone 4 design 8.4, O14). */
 
@@ -200,5 +202,88 @@ describe("evaluateMergeGate (O14)", () => {
     );
     expect(answer).toMatchObject({ allowed: false, why: "wrong_project" });
     expect(answer.allowed === false && answer.summary).toContain("other");
+  });
+});
+
+describe("evaluateMergeGate for brain branches (milestone 5 O17)", () => {
+  const brainInput = { ...input, branch: "factory/brain/T-0001" };
+  function brainCheck(headSha: string, blockers: BrainGateCheck["blockers"] = []): BrainGateCheck {
+    return {
+      schemaVersion: 1,
+      name: "brain-gate",
+      taskId: "T-0001",
+      tenantId: "local",
+      projectId: "demo",
+      headSha,
+      baseBranch: "main",
+      entryIds: ["E1"],
+      files: ["brain/lessons/2026-12-07-T-0001-x.md"],
+      status: "completed",
+      conclusion: blockers.length === 0 ? "success" : "action_required",
+      blockers,
+      title: "t",
+      summary: "s",
+      completedAt: AT,
+    };
+  }
+  const approvedBrain = (headSha: string): BrainChangeDecision => ({
+    schemaVersion: 1,
+    taskId: "T-0001",
+    decision: "approved",
+    decidedBy: "operator",
+    role: "operator",
+    decidedAt: AT,
+    entryIds: ["E1"],
+    headSha,
+  });
+
+  it("reads the task id of a brain branch", () => {
+    expect(taskIdOfBrainBranch("factory/brain/T-0001")).toBe("T-0001");
+    expect(taskIdOfBrainBranch("factory/T-0001-brain")).toBeUndefined();
+    expect(taskIdOfBrainBranch("factory/brain/T-0001-x")).toBeUndefined();
+  });
+
+  it("clears an applied head for either actor", async () => {
+    const factory = await evaluateMergeGate(
+      deps([record("T-0001")], { [RUN_PATHS.brainGate]: brainCheck(HEAD) }),
+      brainInput,
+    );
+    expect(factory).toEqual({
+      allowed: true,
+      taskId: "T-0001",
+      branch: brainInput.branch,
+      headSha: HEAD,
+    });
+    const operator = await evaluateMergeGate(
+      deps([record("T-0001")], {
+        [RUN_PATHS.brainGate]: brainCheck(HEAD, ["needs_approval"]),
+        [RUN_PATHS.brainDecision]: approvedBrain(HEAD),
+      }),
+      brainInput,
+    );
+    expect(operator.allowed).toBe(true);
+  });
+
+  it("refuses a leftover head, a change that needs approval, and an unknown task", async () => {
+    const leftover = await evaluateMergeGate(
+      deps([record("T-0001")], {
+        [RUN_PATHS.brainGate]: brainCheck(OTHER),
+        [RUN_PATHS.brainDecision]: approvedBrain(OTHER),
+      }),
+      brainInput,
+    );
+    expect(leftover).toMatchObject({
+      allowed: false,
+      taskId: "T-0001",
+      why: "not_cleared",
+      summary: "brain change of T-0001, not approved",
+    });
+    const waiting = await evaluateMergeGate(
+      deps([record("T-0001")], { [RUN_PATHS.brainGate]: brainCheck(HEAD, ["needs_approval"]) }),
+      brainInput,
+    );
+    expect(waiting.allowed).toBe(false);
+    const unknown = await evaluateMergeGate(deps([], {}), brainInput);
+    expect(unknown).toMatchObject({ allowed: false, why: "unknown_task", taskId: "T-0001" });
   });
 });

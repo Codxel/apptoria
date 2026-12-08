@@ -147,7 +147,9 @@ export async function handleAbandon(
       detail?.trim() || (await deps.lastLogLine?.(id).catch(() => undefined)) || "no log output";
     const note = `The run stopped unexpectedly ${abandonCount} times in a row while ${record.state}: ${last}. See runner/tasks/${id}.log, then resume.`;
     try {
-      await deps.orchestrator.blockByFactory(deps.tenantId, id, note);
+      await deps.orchestrator.blockByFactory(deps.tenantId, id, note, {
+        crashLimit: { abandons: abandonCount },
+      });
       deps.log?.(`Blocked ${id}: ${note}`);
       return;
     } catch (error) {

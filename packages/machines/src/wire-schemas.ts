@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { ApproverOutputSchema } from "./approver/schema.js";
+import { BrainWriterOutputSchema } from "./brain-writer/schema.js";
 import { BuilderOutputSchema } from "./builder/schema.js";
 import { NormalizerOutputSchema } from "./normalizer/schema.js";
 import { ReviewerOutputSchema } from "./reviewers/schema.js";
@@ -23,6 +24,8 @@ export const WIRE_SCHEMAS = {
   approver: ApproverOutputSchema,
   /** Strict `{ level, reasons }`. */
   riskClassifier: RiskClassifierOutputSchema,
+  /** Proposed entries, covered subjects, and a summary (milestone 5 design 6.3). */
+  brainWriter: BrainWriterOutputSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type WireSchemaKey = keyof typeof WIRE_SCHEMAS;

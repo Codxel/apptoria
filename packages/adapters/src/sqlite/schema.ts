@@ -3,7 +3,8 @@
  * mirror the future Postgres schema: every row carries `tenant_id`. Migrations are additive, so an
  * older build keeps working against a newer schema it knows; see docs/design/milestone-3.md 3.1
  * for the meaning of the milestone 3 columns (leases, runners, spend, publications) and
- * docs/design/milestone-4.md 3.1 for migration 4 (a data statement only).
+ * docs/design/milestone-4.md 3.1 for migration 4 (a data statement only), and
+ * docs/design/milestone-5.md 3.1 for migration 5 (three new tables, nothing else changes).
  */
 export const MIGRATIONS: readonly string[] = [
   `
@@ -134,5 +135,59 @@ export const MIGRATIONS: readonly string[] = [
   // Those tasks stay with the Operator: approve, reject, or resume them by hand.
   `
   UPDATE tasks SET dispatch = 'manual' WHERE state = 'risk';
+  `,
+  // Migration 5 (docs/design/milestone-5.md 3.1): failure records, proposed brain entries, and
+  // intake items. Additive. `failure_records.payload` holds the whole record as JSON (the grouped
+  // denials and the step result have no column of their own). The run folder stays the truth for the first two, which can be
+  // rebuilt from it; no task is touched (merged and learning were pass-through states).
+  `
+  CREATE TABLE failure_records (
+    tenant_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    step TEXT,
+    machine TEXT,
+    cause TEXT,
+    tool TEXT,
+    rule_id TEXT,
+    signature TEXT NOT NULL,
+    class TEXT NOT NULL,
+    class_rule TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    learned_by TEXT,
+    lesson_path TEXT,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, id)
+  );
+  CREATE INDEX failure_records_by_signature ON failure_records (tenant_id, signature, at);
+  CREATE INDEX failure_records_by_project ON failure_records (tenant_id, project_id, class, at);
+
+  CREATE TABLE brain_entries (
+    tenant_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    layer TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level TEXT NOT NULL,
+    status TEXT NOT NULL,
+    title TEXT NOT NULL,
+    path TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, task_id, entry_id)
+  );
+  CREATE INDEX brain_entries_pending ON brain_entries (tenant_id, status, project_id);
+
+  CREATE TABLE intake_items (
+    tenant_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, source, external_id)
+  );
   `,
 ];
