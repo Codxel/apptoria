@@ -83,6 +83,18 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     reasoning: "A critical finding is open.",
   },
   riskClassifier: { level: "medium", reasons: ["Touches a database query."] },
+  previewNote: {
+    summary: "The health page now answers.",
+    steps: [
+      {
+        title: "Open the health page",
+        action: "Open the health page from the menu.",
+        expected: "It says the app is running.",
+        criteria: ["AC1"],
+      },
+    ],
+    limitations: [],
+  },
   brainWriter: {
     entries: [
       {

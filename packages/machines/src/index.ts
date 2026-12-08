@@ -26,6 +26,7 @@ export {
   type FindingFixItem,
   type FixItem,
   type OperatorFixItem,
+  PREVIEW_CONVENTION,
   PROMPT_VERSION as BUILDER_PROMPT_VERSION,
 } from "./builder/prompt.js";
 export { type BuilderOutput, BuilderOutputSchema } from "./builder/schema.js";
@@ -34,6 +35,19 @@ export {
   PROMPT_VERSION as NORMALIZER_PROMPT_VERSION,
 } from "./normalizer/prompt.js";
 export { type NormalizerOutput, NormalizerOutputSchema } from "./normalizer/schema.js";
+export {
+  PROMPT_VERSION as PREVIEW_NOTE_PROMPT_VERSION,
+  previewNoteCall,
+} from "./preview-note/prompt.js";
+export { type PreviewNoteOutput, PreviewNoteOutputSchema } from "./preview-note/schema.js";
+export {
+  MAX_NOTE_LIMITATION_CHARS,
+  MAX_NOTE_LIMITATIONS,
+  MAX_NOTE_STEP_TEXT_CHARS,
+  MAX_NOTE_SUMMARY_CHARS,
+  MAX_NOTE_TITLE_CHARS,
+  validatePreviewNote,
+} from "./preview-note/validate.js";
 export { promptVersion } from "./prompt-version.js";
 export {
   PROMPT_VERSION as REVIEWER_PROMPT_VERSION,

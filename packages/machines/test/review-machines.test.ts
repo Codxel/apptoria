@@ -599,6 +599,7 @@ describe("WIRE_SCHEMAS", () => {
         "brainWriter",
         "builder",
         "normalizer",
+        "previewNote",
         "reviewer",
         "riskClassifier",
         "supervisorAnalyze",

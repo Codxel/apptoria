@@ -664,6 +664,8 @@ export function previewNoteCall(input: {
 - User prompt: the goal, the increment (title, description, criteria texts), the titles of the increments already built and of those not built, the sample data kind, the `PREVIEW.md` excerpt, and the step limit, as `jsonBlock`s.
 - `PROMPT_VERSION` from the static text, like the other machines.
 
+As built (WP4): the system prompt uses `RULES_BLOCK_NO_BRAIN`, the rules block of machines without a brain (as the normalizer), because the brain line of `RULES_BLOCK` does not apply to a machine that gets no brain. The call sets `incrementId` to the increment, so the step meta names it.
+
 ### 8.2 Validation (`validatePreviewNote`)
 Errors (one retry by the existing `runMachine` rule):
 - No step, or more than `noteMaxSteps`; `summary` over 400 characters; a title over 80; an `action` or `expected` over 300; more than 6 limitations or one over 200 characters.
@@ -731,6 +733,7 @@ From here the existing path runs unchanged: `handleAnalyzing` starts a new round
 
 ### 9.3 The updated plan
 - `planCall` gains `built?: Increment[]`. When set, the plan prompt adds one static block: the listed increments are built; return them first and unchanged (same id, title, and criteria); do not remove or reword an acceptance criterion they list; add or change only later increments. `PLAN_PROMPT_VERSION` changes.
+  As built (WP4): `built` has the shape of `validatePlan`'s `frozen`, `{ increments, criteria }`, because the Supervisor cannot keep a criterion text unchanged without seeing it. The block and the previews sentence of 10.2 are in the user prompt.
 - `validatePlan` gains `frozen?: { increments: Increment[]; criteria: AcceptanceCriterion[] }` and reports `frozenIncrementProblems(previous, next, builtCount)` (pure, `core/src/spec.ts`) as errors: a built increment missing, moved, or with another title or criteria list; a criterion of a built increment removed or reworded.
 - Approval: `currentPlan` (`handlers/plan.ts`) and the plan step compute the reasons through one helper. Without `feedbackResume` it is `planApprovalReasons` as today. With it:
   ```ts

@@ -248,6 +248,13 @@ describe("FakeAgentRunner.fromScriptFile", () => {
     expect(() => FakeAgentRunner.fromScriptFile(join(base, "missing.json"))).toThrow(/Cannot read/);
   });
 
+  it("replays a previewNote list as the wire output (milestone 6 design 8.4)", async () => {
+    const answer = { summary: "s", steps: [], limitations: [] };
+    const runner = FakeAgentRunner.fromScript({ previewNote: [answer] });
+    const result = await runner.run(request({ machine: "previewNote" }));
+    expect(result.structuredOutput).toEqual(answer);
+  });
+
   it("replays a riskClassifier list as the wire output (milestone 4 design 4.4)", async () => {
     const answer = { level: "low", reasons: ["src/a.tsx changes copy only."] };
     const runner = FakeAgentRunner.fromScript({ riskClassifier: [answer] });
