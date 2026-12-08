@@ -113,12 +113,16 @@ As built (design: [docs/design/milestone-5.md](design/milestone-5.md); day-to-da
 
 **Done when:** a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.
 
-### Milestone 6. Previews (2 to 3 days)
+### Milestone 6. Previews (3 to 4 days)
 
-- `PreviewConfig` in the project brain and per task (`off`, `per_milestone`, `every_n_tasks`, `daily`, `on_demand`).
-- `preview-publisher`: local preview on `localhost` from the task's worktree, with sample data and a visible banner.
-- "What to test" note, and feedback that returns to the task as "keep refining".
-- Hosted previews for Clients come in phase 2, behind the same `PreviewHost` interface.
+Design: [docs/design/milestone-6.md](design/milestone-6.md); draft decision `brain/decisions/0025`.
+
+- `PreviewConfig` per task (`apptoria task --previews <mode> [--every <n>]`) with the product default in `brain/factory.json` (`off`, `per_milestone`, `every_n_tasks`, `daily`, `on_demand`).
+- `preview-publisher` in code: a local preview on `localhost`, served by the background runner from its own worktree pinned at the increment's verified commit (not the task worktree, where the builder keeps writing), on a free port of a configured range. At most 3 run at once; a stopped one restarts with `apptoria preview T-NNNN --open Pn`. Removed on merge, on cancel, or after 14 days.
+- Code checks instead of a model security review in phase 1: no secret files or secret values, a scrubbed environment, loopback only.
+- Sample data and the visible banner come from the product: a seed script, `PREVIEW.md`, and a banner the app renders from variables the factory passes. The web template brain carries the convention.
+- "What to test" note by the `previewNote` machine with a fallback written by code, and feedback (`apptoria preview T-NNNN --feedback`) that returns to the task as "keep refining" when the next increment is verified; a changed scope waits for the Operator's plan approval.
+- Hosted previews for Clients, with the model security review, come in phase 2, behind the same `PreviewHost` interface.
 
 **Done when:** a three-increment task with `per_milestone` publishes three usable URLs and a comment on the second one reaches the analysis.
 
