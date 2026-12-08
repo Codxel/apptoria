@@ -1,6 +1,7 @@
 import type {
   AgentToolServer,
   BrainSnapshot,
+  Spec,
   SupervisorAnalyzeOutput,
   SupervisorPlanOutput,
   Task,
@@ -239,6 +240,12 @@ const PLAN_USER = {
   intro: "Write the spec for this task from its final analysis, which has no open questions.",
   earlier: "Earlier analysis rounds, for context only:",
   language: "Write the client-facing fields in {language}.",
+  /** Milestone 6 design 10.2: used when the task has previews on. */
+  previews:
+    "This task has previews: the requester tries the app after verified increments. The first increment includes a preview script, a banner that says the app is a preview, fictional sample data with a test user per role, and a PREVIEW.md that lists the test users.",
+  /** Milestone 6 design 9.3: used when preview feedback updates a plan whose first increments are built. */
+  built:
+    "These increments are already built and verified. Return them first and unchanged: same id, title, and criteria list. Do not remove or reword an acceptance criterion they list. Add or change only the increments after them.",
 };
 
 export const PLAN_PROMPT_VERSION = promptVersion(
@@ -263,8 +270,14 @@ export function planCall(input: {
   /** The brain tool server. With it, the brain block points at the brain tools. */
   toolServers?: AgentToolServer[];
   validate: (output: SupervisorPlanOutput) => Promise<string[]>;
+  /**
+   * The increments already built when preview feedback updates the plan (milestone 6 design 9.3),
+   * with the acceptance criteria they list.
+   */
+  built?: { increments: Spec["increments"]; criteria: Spec["acceptanceCriteria"] };
 }): MachineCall<SupervisorPlanOutput> {
   const language = LANGUAGE_NAMES[input.task.language];
+  const built = input.built && input.built.increments.length > 0 ? input.built : undefined;
   const system = [
     SUPERVISOR_ROLE,
     brainBlock(input.brain, input.toolServers),
@@ -277,6 +290,15 @@ export function planCall(input: {
     jsonBlock("analysis", input.analysis),
     ...(input.history.length > 0
       ? [`${PLAN_USER.earlier}\n${jsonBlock("earlier_rounds", historyJson(input.history))}`]
+      : []),
+    ...(input.task.previews.mode !== "off" ? [PLAN_USER.previews] : []),
+    ...(built
+      ? [
+          `${PLAN_USER.built}\n${jsonBlock("built_increments", {
+            increments: built.increments,
+            acceptanceCriteria: built.criteria,
+          })}`,
+        ]
       : []),
     fill(PLAN_USER.language, { language }),
   ].join("\n\n");

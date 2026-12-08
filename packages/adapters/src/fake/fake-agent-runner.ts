@@ -242,6 +242,8 @@ const SCRIPT_KEYS = [
   "riskClassifier",
   // Milestone 5 design 4.4: an entry is the wire output of the brain writer.
   "brainWriter",
+  // Milestone 6 design 8.4: an entry is the wire output of the "what to test" note.
+  "previewNote",
 ];
 
 type BuilderStep = {

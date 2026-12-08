@@ -2,8 +2,10 @@ import {
   type BrainEntry,
   type BrainLayer,
   findLeaks,
+  frozenIncrementProblems,
   type LeakOptions,
   type ScopeRulingOutput,
+  type Spec,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   searchEntries,
@@ -305,9 +307,26 @@ export function settledWarnings(
  */
 export async function validatePlan(
   output: SupervisorPlanOutput,
-  input: { brainExists: BrainExists; leakOptions?: LeakOptions },
+  input: {
+    brainExists: BrainExists;
+    leakOptions?: LeakOptions;
+    /**
+     * The increments already built (milestone 6 design 9.3): they must come first and unchanged,
+     * and no criterion they list may be removed or reworded.
+     */
+    frozen?: { increments: Spec["increments"]; criteria: Spec["acceptanceCriteria"] };
+  },
 ): Promise<string[]> {
   const errors = validateSpec(output);
+  if (input.frozen && input.frozen.increments.length > 0) {
+    errors.push(
+      ...frozenIncrementProblems(
+        { increments: input.frozen.increments, acceptanceCriteria: input.frozen.criteria },
+        output,
+        input.frozen.increments.length,
+      ),
+    );
+  }
   errors.push(
     ...(await missingBrainPaths(
       output.contradictsBrain.map((c, i) => ({

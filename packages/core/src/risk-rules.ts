@@ -351,7 +351,7 @@ export function assessRiskByRules(input: RiskRulesInput): RiskRulesResult {
       add(
         "M6",
         "medium",
-        "A UI or copy file gains code that reaches data, the network, or the server.",
+        "A UI, copy, or test file gains code that reaches data, the network, or the server.",
         file.path,
       );
     }

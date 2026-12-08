@@ -65,10 +65,10 @@ describe("migration 5 and the learning tables", () => {
     old.close();
 
     open(new SqliteFailureStore({ path }));
-    expect(MIGRATIONS).toHaveLength(5);
+    expect(MIGRATIONS.length).toBeGreaterThanOrEqual(5);
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(schemaVersionOf(db)).toBe(5);
+      expect(schemaVersionOf(db)).toBe(MIGRATIONS.length);
       const tables = (
         db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
           name: string;

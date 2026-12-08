@@ -22,6 +22,7 @@ import {
   SqliteCostLedger,
   SqliteFailureStore,
   SqliteIntakeLedger,
+  SqlitePreviewStore,
   SqliteProjectRegistry,
   SqliteRunnerRegistry,
   SqliteTaskStore,
@@ -50,7 +51,7 @@ import {
 } from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import { type Io, lineWriter } from "./io.js";
-import { cliEntry } from "./runner-process.js";
+import { cliEntry, isRunnerDead } from "./runner-process.js";
 
 /** The repo's `brain/` folder, relative to this file once built (same scheme as the config). */
 const DEFAULT_FACTORY_BRAIN_URL = new URL("../../../brain/", import.meta.url);
@@ -69,6 +70,8 @@ export type Composed = {
   runners: SqliteRunnerRegistry;
   /** The spend ledger (design section 8). */
   ledger: SqliteCostLedger;
+  /** Live state of local previews (milestone 6 design 6.2). */
+  previews: SqlitePreviewStore;
   env: RuntimeEnv;
   config: FactoryConfig;
   close(): Promise<void>;
@@ -270,6 +273,7 @@ export function compose(
   const failures = new SqliteFailureStore({ path: env.dbPath });
   const brainIndex = new SqliteBrainEntryIndex({ path: env.dbPath });
   const intake = new SqliteIntakeLedger({ path: env.dbPath });
+  const previews = new SqlitePreviewStore({ path: env.dbPath });
   const host = new LocalGitProjectHost({
     worktreesDir: env.worktreesDir,
     noHooksDir: join(env.tempDir, "no-hooks"),
@@ -304,6 +308,9 @@ export function compose(
     intakeLedger: intake,
     intakeCursors: intake,
     secrets: secretNeedles(io.env),
+    previews,
+    // Previews are served only by a live background runner (milestone 6 design 6.6).
+    runnerLive: async () => (await runners.live(env.tenantId, isRunnerDead)) !== undefined,
   });
   return {
     orchestrator,
@@ -313,6 +320,7 @@ export function compose(
     runLog,
     runners,
     ledger,
+    previews,
     env,
     config,
     close: async () => {
@@ -323,6 +331,7 @@ export function compose(
       await failures.close();
       await brainIndex.close();
       await intake.close();
+      await previews.close();
     },
   };
 }

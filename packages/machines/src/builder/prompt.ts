@@ -84,10 +84,28 @@ const USER = {
   fixes: "The review findings to fix, highest priority first:",
 };
 
+/**
+ * The preview convention (milestone 6 design 10.2), added to the user prompt of an increment unit
+ * when the task has previews on, so a product follows it without a brain that predates it.
+ */
+export const PREVIEW_CONVENTION = [
+  "This task has previews: the requester tries the app after verified increments. Make the app follow this convention:",
+  "- A `preview` script starts the app for a preview. It listens on the port in `PORT` and only on `127.0.0.1`.",
+  "- When `APP_PREVIEW` is `1`, every page shows a banner at the top with the text of `APP_PREVIEW_LABEL`, read on the server. Without the variable there is no banner.",
+  "- A `seed:preview` script loads fictional sample data and one test user per role. With in-memory data, the app loads the same sample data at start when `APP_PREVIEW` is `1`. Never real data.",
+  "- `PREVIEW.md` at the repository root lists the test users and what the sample data contains.",
+  "- A preview does not read `.env` files. Settings come from the environment and from defaults in the code.",
+  "If these already exist, keep them working.",
+].join("\n");
+
 export const PROMPT_VERSION = promptVersion(
-  [RULES_BLOCK, JSON.stringify(APPEND), JSON.stringify(FIX_APPEND), JSON.stringify(USER)].join(
-    "\n",
-  ),
+  [
+    RULES_BLOCK,
+    JSON.stringify(APPEND),
+    JSON.stringify(FIX_APPEND),
+    JSON.stringify(USER),
+    PREVIEW_CONVENTION,
+  ].join("\n"),
 );
 
 export function builderCall(input: {
@@ -176,6 +194,7 @@ export function builderCall(input: {
       `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
       `${USER.increment}\n${jsonBlock("increment", current)}`,
       done.length > 0 ? `${USER.done}\n${jsonBlock("done_increments", done)}` : USER.noneDone,
+      ...(input.task.previews.mode !== "off" ? [PREVIEW_CONVENTION] : []),
     );
   } else if (unit.kind === "fix") {
     unitBlocks.push(

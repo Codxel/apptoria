@@ -40,9 +40,14 @@ stateDiagram-v2
     building --> verifying: builder finishes an increment
     verifying --> building: CI fails (max 3)
     verifying --> previewing: increment green and preview due
-    previewing --> building: preview published, increments left
+    previewing --> building: preview recorded, increments left
+    previewing --> reviewing: preview recorded, last increment
+    previewing --> analyzing: preview recorded, feedback waiting
     verifying --> building: increment green, increments left
+    verifying --> analyzing: increment green, feedback waiting
     verifying --> reviewing: last increment green
+    plan_ready --> reviewing: plan updated by feedback, every increment built
+    plan_review --> reviewing: the same, after the Operator approved
     reviewing --> approving: 4 reviews ready
     approving --> building: changes requested (max 3 rounds)
     approving --> risk: approved
@@ -60,6 +65,7 @@ stateDiagram-v2
     blocked --> reviewing: retry a failed review or approval step
     blocked --> analyzing: Operator gives instructions (no approved plan yet)
     blocked --> risk: resume a task blocked at risk or automerge
+    blocked --> verifying: resume a task blocked at previewing
     blocked --> cancelled
     done --> [*]
     cancelled --> [*]
@@ -70,7 +76,7 @@ In phase 1 each state is a row in the local SQLite database, and `apptoria statu
 Notes:
 
 - `awaiting_answers` takes no capacity and spends no budget. Cycle details in [intake-questionnaire.md](intake-questionnaire.md).
-- `previewing` doesn't block the build: preview feedback goes to `analyzing` as "keep refining" without stopping the next increment, unless it changes scope. Details in [previews.md](previews.md).
+- `previewing` doesn't block the build and never waits for a server (milestone 6, decision 0025, proposed). See [Previews](#previews) below and [previews.md](previews.md).
 - Any active state may go to `blocked` (budget, duration limit, a step that fails, the leak filter, a security tripwire), and any state that is not terminal may go to `cancelled`. A failed step gets a cause; a cause a retry cannot fix (for example a tool the engine refused or an invalid schema) is not retried, and after the same one twice `apptoria resume` needs `--force` (decision 0018).
 - Leaving `blocked` (`apptoria resume`, instructions optional), in this order:
   - Blocked while building or verifying, with an approved plan: back to `building` (also for a fix round).
@@ -103,6 +109,18 @@ From milestone 5 the `learning` state has a real handler (decision 0023). It run
 Waiting entries are records in the run folder, not branches, so nothing in the product repo goes stale while they wait. `apptoria brain list`, `show`, `approve`, `apply`, `reject`, `revert`, and `learn` are in [operations.md](operations.md#11-learning-the-brain-writer-and-failures). A reverted entry is never deleted: a lesson gets `Status: retired`, a decision `Status: withdrawn (T-NNNN reverted)`, an appended line is removed, all in one commit `Withdraw project notes from T-NNNN` merged as `Merge withdrawn project notes from T-NNNN`.
 
 **Failure records.** Every failure is recorded when it happens, in `failures.jsonl` of the task and in the database: a failed step, refused tool calls (whether or not the step succeeded), a failed verification, a change requested by a reviewer, an Operator rejection, a budget or daily cap limit, a refused merge, a leak block, and the runner's crash limit. Code sets the class: `defect` (the factory's own wiring, for example a tool the engine refused; fixed in code, never turned into guidance), `environment` (the Operator's account, limits, or repo), `guidance` (an agent or its work was corrected), or `none`. Only `guidance` records reach the brain writer, and only when they repeat or belong to a failed step or a correction. The first record of a new defect sends one warning notice; `apptoria failures` lists them.
+
+## Previews
+
+From milestone 6 the `previewing` state has a handler. When an increment is verified, code checks whether a preview is due (the task's mode: `per_milestone` for a usable increment, `daily` at most once a local day, `every_n_tasks` at the last increment of every nth task of the product, `on_demand` and `off` only on request, and in every mode after `apptoria preview T-NNNN --now`).
+
+1. **Due:** `verifying -> previewing` (`increment I2 green; preview due (per_milestone)`). The handler records the preview pinned at the verified commit (`ci-report.json` `headSha`), writes the "what to test" note (the `previewNote` machine, or code when the machine fails or no budget is left), and moves on in the same run. Any error becomes a notice; the handler never blocks and never waits for the preview to start.
+2. **Then, as after any green increment** (`advance`): with feedback waiting, the task goes to `analyzing` with the note `Feedback P2/F1 on a preview: keep refining`; with increments left, to `building`; after the last increment, to `reviewing`. A verified fix round goes to `reviewing` and never takes feedback.
+3. **Feedback at an increment boundary.** At most 10 waiting entries are taken, oldest first. The spec is copied to `01-spec/spec.v<N>.json`, `run.json` records `pendingFeedback` (the comments, for the analysis), `feedbackResume` (how many increments are built), and `consumedFeedback` (the references, so an entry is used once). The analysis and plan steps run as for a refinement; the plan must keep the built increments unchanged. With no new approval reason and no scope change the plan is approved automatically; otherwise the task waits at `plan_review` with the reason `feedback_changes_scope`. After the plan, the build resumes at the first increment that is not built, or goes to `reviewing` when every increment is built.
+4. **Late feedback** (after the last increment was verified) is not analyzed: the risk gate adds the blocker `feedback_pending`, so the task does not merge on its own and waits at `human_review`.
+5. **Serving** is not part of the task: the background runner starts, stops, and removes previews from the `previews` table (decision 0025). A merge or a cancel marks the task's previews for removal; failed previews become failure records (kind `preview_failed`, class `environment` or `guidance`) before the learning step reads them.
+
+A task blocked while `previewing` (only the runner's crash limit can do that) resumes at `verifying`, which reuses the passed report and records no second preview.
 
 ## Who runs a task: the runner and leases
 
@@ -214,7 +232,7 @@ runs/T-0042/
   04-review/      round-N/{security,ux,ui,code}/review.json  screenshots/
   05-approve/     verdict-N.json (one per round: verdict-1.json, verdict-2.json)
   06-risk/        risk.json
-  previews/       P1/{preview.json, what-to-test.md, feedback.json}
+  previews/       P1/{preview.json, what-to-test.md, feedback.json} (milestone 6, below)
   events.jsonl    one event per state transition
 ```
 
@@ -316,5 +334,24 @@ runs/T-0042/
 - Entry statuses: `pending_approval`, `pending_apply`, `applied`, `rejected`, `duplicate`, `reverted`.
 - The database gains three tables: failure records, an index of proposed entries, and the intake ledger (`--rebuild` on `apptoria brain list` and `apptoria failures` rescans the run folders into the first two).
 - Written outside the run folders: brain commits in the product repo, factory-wide lessons under `<APPTORIA_HOME>/learned/brain/` (moved to `learned/removed/` on revert), brain locks under `<APPTORIA_HOME>/locks/`, and defect reports under `<APPTORIA_HOME>/reports/` on demand.
+
+Additions in milestone 6:
+
+```
+runs/T-0042/
+  previews/
+    request.json  request.used.json      a --now request, and the one already taken (internal)
+    P1/preview.json                      the preview record: commit, increment, status, URL, checks, note source (internal)
+    P1/what-to-test.md                   the note (client: written through the leak filter)
+    P1/note/input.json meta.json [meta.attempt-K.json] transcript.jsonl   the previewNote step; absent when code wrote the note
+    P1/feedback.json                     feedback entries, written only by the CLI (internal)
+    P1/history.jsonl  P1/server.log      status changes and the app's output, written by the runner (internal)
+    feedback-pending.txt                 late feedback, written by apptoria review for reject --comments-file (internal)
+  01-spec/spec.v<N>.json                 the spec of plan version N, copied before feedback replaces it
+```
+
+- `run.json` gains `feedbackResume`, `consumedFeedback`, and `previewCounted` (the task was counted for `every_n_tasks`).
+- The database gains the `previews` table: one row per preview with its live status, desired status, port, process id, and runner. The worker, the runner, and the CLI share it; `preview.json` is the audit copy.
+- Written outside the run folders: preview worktrees under `<APPTORIA_HOME>/worktrees/<tenant>/<project>/T-NNNN-Pn` and their entries in the product's `.git/worktrees`.
 
 In phase 1 the folder stays on the Operator's machine and is included in `apptoria backup`; `apptoria cost T-NNNN` prints the cost summary. In phase 2 the events go to Postgres for the dashboard.

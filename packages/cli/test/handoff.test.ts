@@ -279,7 +279,9 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     const s = io();
     expect(await run(["status"], s.io)).toBe(0);
     const text = s.text();
-    expect(text).toMatch(/Runner: running \(pid 1, 1 of 3 slots, since \d\d:\d\d\)/);
+    expect(text).toMatch(
+      /Runner: running \(pid 1, 1 of 3 slots, since \d\d:\d\d, previews: 0 of 3\)/,
+    );
     expect(text).toMatch(new RegExp(`${runningId} .*\\[running\\]`));
     expect(text).toMatch(
       new RegExp(`${deferredId} .*\\[waits until 2999-01-01 \\d\\d:\\d\\d: daily spend cap\\]`),

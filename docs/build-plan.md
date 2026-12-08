@@ -113,12 +113,22 @@ As built (design: [docs/design/milestone-5.md](design/milestone-5.md); day-to-da
 
 **Done when:** a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.
 
-### Milestone 6. Previews (2 to 3 days)
+### Milestone 6. Previews (delivered)
 
-- `PreviewConfig` in the project brain and per task (`off`, `per_milestone`, `every_n_tasks`, `daily`, `on_demand`).
-- `preview-publisher`: local preview on `localhost` from the task's worktree, with sample data and a visible banner.
-- "What to test" note, and feedback that returns to the task as "keep refining".
-- Hosted previews for Clients come in phase 2, behind the same `PreviewHost` interface.
+As built (design: [docs/design/milestone-6.md](design/milestone-6.md); details: [docs/previews.md](previews.md); day-to-day use: [docs/operations.md](operations.md#12-local-previews); draft decision `brain/decisions/0025`, proposed until the Operator accepts it):
+
+- `PreviewConfig` per task: `apptoria task --previews <mode> [--every <n>]`, else the product default in `brain/factory.json` (`preview.mode`), else `per_milestone` for `new_project` and `off` otherwise. The five modes have due rules in code, checked when an increment is verified; `apptoria preview T-NNNN --now` asks for one in any mode.
+- The `previewing` state has a handler: it records the preview pinned at the verified commit, writes the "what to test" note, and moves on in the same run. It never blocks and never waits for a server. Six new transitions let the last increment get a preview and let feedback return to the analysis.
+- The `previewNote` machine (Sonnet 5.5, effort low, $0.25 cap, no tools, no brain) writes the note from the increment and its acceptance criteria; it is validated and passes the leak filter, and code writes the note when the machine fails or no budget is left.
+- Previews are served only by the background runner, as its child processes: their own detached worktree pinned at the commit (never the task worktree), the product's install (none for a package without dependencies) and seed commands, a free port of 4300 to 4399, and the app on `127.0.0.1` with a scrubbed environment and the `APP_PREVIEW` variables. One start at a time, at most 3 running (the oldest is evicted), at most 6 worktrees on disk. Stopping the runner stops them all, a stop waits for an install in progress, and nothing restarts on its own: `apptoria preview T-NNNN --open Pn` starts one again.
+- Code checks instead of a model security review in phase 1: tracked secret files are deleted from the preview worktree, secret values and key patterns in the task's changes fail the preview, and an app that answers beyond loopback is stopped. A failed start is recorded with its reason (failure records of class `environment` or `guidance`), announced once, and never stops the task.
+- Feedback (`apptoria preview T-NNNN --feedback`) is taken when the next increment is verified: a new analysis round as "keep refining", an updated plan that keeps the built increments (validation rejects a change to them), and the Operator's approval only for a changed scope or a new approval reason. Late feedback, after the last increment was verified, blocks automatic merge with `feedback_pending`; `apptoria review` lists it with a `reject --comments-file` command and `apptoria approve` says it was not used.
+- Cleanup on merge, on cancel, and after 14 days, by the runner; a merge or cancel with no runner removes what it can.
+- The `previews` table (migration 6), the `PreviewStore`, `PreviewHost`, and `UrlOpener` ports, `LocalPreviewHost`, and `LocalUrlOpener` (the browser opens only with `apptoria preview --open`).
+- `apptoria preview` (list, `--open`, `--no-browser`, `--stop`, `--now`, `--feedback`, `--feedback-file`, `--on`, `--json`), and preview lines in `status`, `status T-NNNN`, `review`, `approve`, `runner status`, `runner stop`, `doctor`, `config`, and the help. `APPTORIA_PREVIEWS=off` and `previews.enabled: false` turn previews off.
+- The web template brain and `brain/stacks/web.md` carry the preview convention (the `preview` script on `127.0.0.1` and `PORT`, the banner from `APP_PREVIEW_LABEL`, `seed:preview`, `PREVIEW.md`); the plan and builder prompts ask for it when a task has previews on.
+- No new dependency. Smoke: [examples/preview-smoke](../examples/preview-smoke/README.md).
+- Moved out to later work: hosted previews for Clients with a password or private link and the model security review (phase 2, a second `PreviewHost`), a new analysis for feedback given after the last increment, a task created from feedback on a merged task, a catch-up preview for `daily` with no verified increment that day, screenshots of the preview in the notice, a preview schedule for fix rounds, and restarting previews on their own after a runner restart (not planned).
 
 **Done when:** a three-increment task with `per_milestone` publishes three usable URLs and a comment on the second one reaches the analysis.
 

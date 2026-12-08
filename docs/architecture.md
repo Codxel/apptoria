@@ -60,7 +60,7 @@ flowchart TD
     CI -- fails --> BU
 
     CI -- "passes, usable increment" --> PVQ{Preview due?}
-    PVQ -- yes --> PV["Preview<br/>local URL from the task worktree + what to test"]
+    PVQ -- yes --> PV["Preview (code checks, no model review)<br/>local URL from its own worktree pinned at the commit,<br/>served by the runner + what to test"]
     PV -.feedback.-> S
     PVQ & PV --> BU2[Next increment or done]
     BU2 -- increments left --> BU
@@ -99,7 +99,7 @@ There are three kinds of step, as in the video: **code** (deterministic), **agen
 | 2b | Requester answers | Human | None | None | Questionnaire | `answers.json` | May leave questions unanswered and accept the suggestion |
 | 3 | Builder | Agent | anthropic | Opus 5.5 | `spec.md` + brain + worktree | Commits on `factory/<id>`, new tests, `build-report.json` | All tests pass; every acceptance criterion has at least one test |
 | 4 | Verification | Code | None | None | Branch | `ci-report.json` | Lint, types, tests, build, minimum coverage, no secrets, no known vulnerable dependencies |
-| 4b | Preview publisher (optional) | Code + agent | anthropic | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Local URL (phase 1) or protected URL (phase 2+), `what-to-test.md` | Sample data, no real data, served from the task worktree and never from `main`. See [previews.md](previews.md) |
+| 4b | Preview publisher (optional) | Code + agent (`previewNote`) | anthropic | Sonnet 5.5 for the note | Verified increment + `PreviewConfig` | Local URL served by the background runner (phase 1) or protected URL (phase 2+), `what-to-test.md` | Its own git worktree pinned at the verified commit, never the task worktree or `main`; code checks (secret files and values, scrubbed environment, loopback only) instead of a model review in phase 1; the product's sample data, never real data. See [previews.md](previews.md) |
 | 5a | Security reviewer | Agent | anthropic | Opus 5.5 (optionally another family) | Diff + spec + brain (security section) | `review.json` with findings (severity, file, line, suggested fix) | No open critical or high findings |
 | 5b | UX reviewer | Agent | anthropic | Sonnet 5.5 | Spec + described flow + screenshots + client persona from the brain | `review.json` | Flow is understandable for the persona, minimal steps, copy in the right language |
 | 5c | UI reviewer | Agent | anthropic | Opus 5.5 (vision) | Playwright screenshots on mobile and desktop + visual guide from the brain | `review.json` | Visual consistency, basic accessibility, nothing broken on screen |

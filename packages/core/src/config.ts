@@ -139,6 +139,41 @@ export const FactoryConfigSchema = z
         maxFailuresInInput: z.number().int().min(1).optional(),
       })
       .optional(),
+    /**
+     * Local previews (milestone 6 design 3.6); defaults in `PREVIEW_DEFAULTS`.
+     * `APPTORIA_PREVIEWS=off` turns them off for one session.
+     */
+    previews: z
+      .strictObject({
+        enabled: z.boolean().optional(),
+        /** Previews running at once (default 3). */
+        maxRunning: z.number().int().min(1).optional(),
+        /** Ports the previews listen on, `[from, to]` (default 4300 to 4399). */
+        portRange: z
+          .tuple([z.number().int().min(1024).max(65535), z.number().int().min(1024).max(65535)])
+          .refine(([from, to]) => from <= to, {
+            message: "portRange must be [from, to] with from <= to",
+          })
+          .optional(),
+        /** Days a preview is kept (default 14). */
+        maxAgeDays: z.number().int().min(1).optional(),
+        /** Preview worktrees kept on disk (default 6); at least maxRunning. */
+        maxWorktrees: z.number().int().min(1).optional(),
+        readyTimeoutMs: z.number().int().min(1000).optional(),
+        installTimeoutMs: z.number().int().min(1000).optional(),
+        seedTimeoutMs: z.number().int().min(1000).optional(),
+        /** How long `apptoria preview --open` waits for a start. */
+        openWaitMs: z.number().int().min(0).optional(),
+        /** Stop a preview that answers on an address other than loopback (default true). */
+        requireLoopback: z.boolean().optional(),
+        /** Most steps in a "what to test" note (default 8). */
+        noteMaxSteps: z.number().int().min(1).optional(),
+      })
+      .refine((p) => (p.maxWorktrees ?? 6) >= (p.maxRunning ?? 3), {
+        message: "previews.maxWorktrees must be at least previews.maxRunning",
+        path: ["maxWorktrees"],
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

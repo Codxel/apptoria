@@ -141,8 +141,8 @@ describe("SqliteTaskStore as a TaskQueue", () => {
       old.close();
 
       store = new SqliteTaskStore({ path, now });
-      expect(store.schemaVersion).toBe(5);
-      expect(MIGRATIONS).toHaveLength(5);
+      expect(store.schemaVersion).toBe(6);
+      expect(MIGRATIONS).toHaveLength(6);
       const dispatchOf = async (id: string) => (await store.get("local", id))?.dispatch;
       expect(await dispatchOf("T-0001")).toBe("manual");
       expect(await dispatchOf("T-0002")).toBe("manual");
@@ -161,7 +161,7 @@ describe("SqliteTaskStore as a TaskQueue", () => {
       raw.prepare("UPDATE tasks SET state = 'risk' WHERE id = ?").run(id);
       raw.close();
       store = new SqliteTaskStore({ path, now });
-      expect(store.schemaVersion).toBe(5);
+      expect(store.schemaVersion).toBe(6);
       expect(await store.get("local", id)).toMatchObject({ state: "risk", dispatch: "runner" });
     });
   });

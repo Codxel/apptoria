@@ -19,9 +19,11 @@ import {
   brainWriterCall,
   type MachineCall,
   NormalizerOutputSchema,
+  previewNoteCall,
   riskClassifierCall,
   runMachine,
   validateBrainWriterOutput,
+  validatePreviewNote,
   WIRE_SCHEMAS,
   type WireSchemaKey,
   wireJsonSchema,
@@ -259,6 +261,7 @@ describe.skipIf(bin === undefined)(
         policy: brainWriterPolicy({ mcpTools }),
         brain: true,
       },
+      previewNote: { machine: "previewNote", tools: [], policy: noToolsPolicy(), brain: false },
     };
 
     const request = (key: WireSchemaKey, extra: Partial<AgentRunRequest> = {}): AgentRunRequest => {
@@ -489,6 +492,55 @@ describe.skipIf(bin === undefined)(
       expect(result.output).toEqual(answer);
       expect(result.metas).toHaveLength(1);
       expect(result.metas[0]).toMatchObject({ machine: "brainWriter", step: "learn" });
+      expect(result.metas[0]?.denied ?? []).toEqual([]);
+    });
+
+    // E9 (milestone 6): the real "what to test" note call, built from a fixture, through the engine.
+    it("runs the preview note call with no tool but the structured answer", async () => {
+      const answer = ENGINE_SAMPLES.previewNote;
+      api.script([{ toolUse: { name: "StructuredOutput", input: answer } }]);
+      const increment = { id: "I1", title: "Health page", criteria: ["AC1"], usable: true };
+      const spec = {
+        schemaVersion: 1 as const,
+        taskId: "T-0001",
+        goal: "A health page.",
+        stack: { name: "Next.js", reason: "The existing codebase uses it." },
+        scope: ["Health page"],
+        outOfScope: [],
+        acceptanceCriteria: [
+          {
+            id: "AC1",
+            text: "The page says the app runs.",
+            checkedBy: "manual" as const,
+            pointIds: [],
+          },
+        ],
+        increments: [increment],
+        affectedFiles: ["src/app/health/page.tsx"],
+        sensitiveAreas: [],
+        contradictsBrain: [],
+      };
+      const call = previewNoteCall({
+        task: { ...TASK, previews: { mode: "per_milestone" } },
+        spec,
+        increment,
+        builtBefore: [],
+        notBuilt: [],
+        sampleData: "none",
+        limits: { maxSteps: 8 },
+        cwd: worktree,
+        guard: guardFor(noToolsPolicy()),
+        validate: (output) =>
+          validatePreviewNote(output, { increment, builtBefore: [], maxSteps: 8 }),
+      });
+      const result = await runMachine(machineContext(runner()), call);
+      const offered = (api.requests[0]?.tools ?? []).filter((t) => t !== "DeferredToolPlaceholder");
+      expect(offered).toEqual(["StructuredOutput"]);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.output).toEqual(answer);
+      expect(result.metas).toHaveLength(1);
+      expect(result.metas[0]).toMatchObject({ machine: "previewNote", step: "preview_note" });
       expect(result.metas[0]?.denied ?? []).toEqual([]);
     });
 

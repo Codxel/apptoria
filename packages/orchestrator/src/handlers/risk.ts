@@ -31,6 +31,7 @@ import {
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
+import { pendingFeedback } from "../preview/feedback.js";
 import {
   assessRisk,
   type ProductRisk,
@@ -294,6 +295,7 @@ export async function classifyByRulesOnly(
     headMatches: head.sha === verdict.headSha && head.clean,
     upToDate: readiness.upToDate,
     autoMerge: false,
+    feedbackPending: (await pendingFeedback(ctx)).length > 0,
   });
   const check = buildCheck(ctx, {
     round,
@@ -435,6 +437,8 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
     headMatches,
     upToDate: readiness.upToDate,
     autoMerge: autoMergeOn(ctx, product, state),
+    // Milestone 6 design 9.5: feedback given after the last increment stops an automatic merge.
+    feedbackPending: (await pendingFeedback(ctx)).length > 0,
   });
   const check = buildCheck(ctx, {
     round,

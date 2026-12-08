@@ -8,6 +8,7 @@ export const ApprovalReasonSchema = z.enum([
   "contradicts_brain",
   "non_operator_requester",
   "unanswered_assumptions",
+  "feedback_changes_scope",
 ]);
 export type ApprovalReason = z.infer<typeof ApprovalReasonSchema>;
 
@@ -38,3 +39,21 @@ export const PlanApprovalSchema = z
     message: "keep refining needs comments",
   });
 export type PlanApproval = z.infer<typeof PlanApprovalSchema>;
+
+/**
+ * Pure (milestone 6 design 9.3). The approval reasons of a plan updated by preview feedback: every
+ * reason of `base` that the last approval did not already cover, plus `feedback_changes_scope`
+ * when the scope changed.
+ */
+export function feedbackPlanReasons(input: {
+  /** `planApprovalReasons` of the new plan. */
+  base: readonly ApprovalReason[];
+  /** Reasons of the latest approval record whose decision is approved or auto. */
+  approvedBefore: readonly ApprovalReason[];
+  scopeChanged: boolean;
+}): ApprovalReason[] {
+  const before = new Set(input.approvedBefore);
+  const out = input.base.filter((r) => !before.has(r) && r !== "feedback_changes_scope");
+  if (input.scopeChanged) out.push("feedback_changes_scope");
+  return out;
+}

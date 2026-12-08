@@ -15,6 +15,7 @@ export const FAILURE_KINDS = [
   "merge_refused",
   "leak_blocked",
   "crash_limit",
+  "preview_failed",
 ] as const;
 export const FailureKindSchema = z.enum(FAILURE_KINDS);
 export type FailureKind = z.infer<typeof FailureKindSchema>;
@@ -53,6 +54,8 @@ export const FailureRecordSchema = z.strictObject({
       }),
     )
     .max(20),
+  /** preview_failed only: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). */
+  code: z.string().optional(),
   /** One sentence, at most 300 characters, scrubbed (design 5.4). */
   summary: z.string().max(MAX_FAILURE_SUMMARY),
   /** What groups repeats of the same failure in the same context (design 5.2). */
@@ -166,7 +169,8 @@ export const NO_FAILURE_HISTORY: FailureHistory = {
 };
 
 type Classified = { class: FailureClass; rule: string };
-type ClassifyInput = Pick<FailureRecord, "kind" | "cause" | "result" | "denied">;
+type ClassifyInput = Pick<FailureRecord, "kind" | "cause" | "result" | "denied"> &
+  Partial<Pick<FailureRecord, "code">>;
 type ClassRule = {
   rule: string;
   class: FailureClass;
@@ -175,6 +179,8 @@ type ClassRule = {
 
 const GUARD_RULE = /^(G|B|MCP)\d+[a-z]?$/;
 const hasDenial = (r: ClassifyInput, rule: string) => r.denied.some((d) => d.ruleId === rule);
+const previewCode = (r: ClassifyInput, codes: readonly string[]) =>
+  r.kind === "preview_failed" && r.code !== undefined && codes.includes(r.code);
 
 /** Design 5.2, in order. The first matching row wins. */
 const CLASS_RULES: readonly ClassRule[] = [
@@ -218,6 +224,33 @@ const CLASS_RULES: readonly ClassRule[] = [
     rule: "G5",
     class: "guidance",
     when: (r, h) => r.cause === "model_output" && h.recordsInProduct >= 2,
+  },
+  // Milestone 6 design 3.5: a preview that did not start.
+  { rule: "D10", class: "defect", when: (r) => previewCode(r, ["internal_error"]) },
+  {
+    rule: "E4",
+    class: "environment",
+    when: (r) =>
+      previewCode(r, [
+        "commit_missing",
+        "worktree_failed",
+        "install_failed",
+        "no_free_port",
+        "port_busy",
+      ]),
+  },
+  {
+    rule: "G6",
+    class: "guidance",
+    when: (r) =>
+      previewCode(r, [
+        "no_start_command",
+        "seed_failed",
+        "start_failed",
+        "not_ready",
+        "not_loopback",
+        "secret_in_source",
+      ]),
   },
 ];
 

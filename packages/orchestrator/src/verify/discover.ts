@@ -5,6 +5,7 @@ import {
   type ProjectHost,
   type ProjectVerifyConfig,
   ProjectVerifyConfigSchema,
+  packageInstallCommand,
   type Workspace,
 } from "@apptoria/core";
 
@@ -76,20 +77,6 @@ function dependsOn(pkg: PackageJson | undefined, name: string): boolean {
     (pkg?.dependencies && name in pkg.dependencies) ||
       (pkg?.devDependencies && name in pkg.devDependencies),
   );
-}
-
-function installCommand(pm: PackageManager, hasLockfile: boolean): string {
-  if (!hasLockfile) return `${pm} install`;
-  switch (pm) {
-    case "npm":
-      return "npm ci";
-    case "pnpm":
-      return "pnpm install --frozen-lockfile";
-    case "yarn":
-      return "yarn install --frozen-lockfile";
-    case "bun":
-      return "bun install --frozen-lockfile";
-  }
 }
 
 function tscCommand(pm: PackageManager): string {
@@ -198,7 +185,7 @@ export async function discoverVerification(input: {
     hasDependencies(pkg) &&
     !input.pathExists(join(workspace.path, "node_modules"))
   ) {
-    set("install", { command: installCommand(pm, hasLockfile), source: "default" });
+    set("install", { command: packageInstallCommand(pm, hasLockfile), source: "default" });
   }
 
   const sources = Object.values(plan.sources);

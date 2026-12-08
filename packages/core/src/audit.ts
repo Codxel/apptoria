@@ -14,6 +14,7 @@ export const StepSchema = z.enum([
   "scope",
   "risk",
   "learn",
+  "preview_note",
 ]);
 export type Step = z.infer<typeof StepSchema>;
 
@@ -135,6 +136,15 @@ export const RunStateSchema = z.strictObject({
   cycleBase: z.number().int().min(0).optional(),
   /** Verdict round the current fix unit answers (`R<fixRound>`). */
   fixRound: z.number().int().min(1).optional(),
+  /**
+   * Set when preview feedback went to the analysis (milestone 6 design 9.2): how many increments
+   * were built then. The plan step keeps them and the build resumes after them.
+   */
+  feedbackResume: z.strictObject({ builtCount: z.number().int().min(1) }).optional(),
+  /** Preview feedback already sent to the analysis, as references like "P2/F1". */
+  consumedFeedback: z.array(z.string()).optional(),
+  /** The task was counted for the product's `every_n_tasks` counter. */
+  previewCounted: z.boolean().optional(),
   /** `false` when the task was created with `--no-auto-merge`. Undefined means on. */
   autoMerge: z.boolean().optional(),
   /** The step failure that last blocked the task; cleared by a successful run of that step. */

@@ -61,6 +61,35 @@ export function defaultPreviewConfig(kind: TaskKind): PreviewConfig {
   return kind === "new_project" ? { mode: "per_milestone" } : { mode: "off" };
 }
 
+/** The product default of `brain/factory.json` (`preview.mode` and `preview.n`). */
+export type ProductPreviewDefault = {
+  mode?: PreviewConfig["mode"];
+  n?: number;
+};
+
+/**
+ * Pure (milestone 6 design 3.6). The `--previews` flag, else the product's `preview.mode`, else
+ * `defaultPreviewConfig(kind)`. Throws when `every_n_tasks` has no `n`.
+ */
+export function resolvePreviewConfig(
+  flag: PreviewConfig | undefined,
+  product: ProductPreviewDefault | undefined,
+  kind: TaskKind,
+): PreviewConfig {
+  if (flag) return PreviewConfigSchema.parse(flag);
+  if (product?.mode) {
+    const parsed = PreviewConfigSchema.safeParse(
+      product.mode === "every_n_tasks"
+        ? { mode: product.mode, n: product.n }
+        : { mode: product.mode },
+    );
+    if (!parsed.success)
+      throw new Error("previews mode every_n_tasks needs n (a whole number, 1 or more)");
+    return parsed.data;
+  }
+  return defaultPreviewConfig(kind);
+}
+
 export const TaskSchema = z.object({
   id: z.string().regex(TASK_ID_PATTERN),
   tenantId: z.string().min(1),

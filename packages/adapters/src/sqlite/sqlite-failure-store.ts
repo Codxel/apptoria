@@ -53,7 +53,7 @@ export class SqliteFailureStore implements FailureStore {
           r.machine ?? null,
           r.cause ?? null,
           first?.tool ?? null,
-          first?.ruleId ?? null,
+          first?.ruleId ?? r.code ?? null,
           r.signature,
           r.class,
           r.classRule,

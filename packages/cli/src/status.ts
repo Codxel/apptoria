@@ -33,6 +33,8 @@ export type RunnerBoard = {
   runner?: RunnerInfo;
   leases: Lease[];
   now: Date;
+  /** Previews the live runner serves, and the most it serves at once (milestone 6 design 11.2). */
+  previews?: { running: number; max: number };
 };
 
 /** States in the closing "Waiting for you" block; `risk` only for a manual task (`waitsForOperator`). */
@@ -67,7 +69,10 @@ export function shortTime(iso: string, now: Date): string {
 export function renderRunnerLine(board: RunnerBoard, prefix = "apptoria"): string {
   const { runner } = board;
   if (!runner) return `Runner: not running. Start it with: ${prefix} runner start`;
-  return `Runner: running (pid ${runner.pid}, ${board.leases.length} of ${runner.slots} slots, since ${shortTime(runner.startedAt, board.now)})`;
+  const previews = board.previews
+    ? `, previews: ${board.previews.running} of ${board.previews.max}`
+    : "";
+  return `Runner: running (pid ${runner.pid}, ${board.leases.length} of ${runner.slots} slots, since ${shortTime(runner.startedAt, board.now)}${previews})`;
 }
 
 /** `[running]`, `[queued for the runner]`, or `[waits until 00:00: <reason>]`; empty if none. */
@@ -165,6 +170,8 @@ export type TaskDetail = {
   entries?: ProposedEntry[];
   /** The task's failure records (`failures.jsonl`) by class, as recorded. */
   failureClasses?: Partial<Record<FailureClass, number>>;
+  /** The preview mode, one line per preview, and the feedback line (milestone 6 design 11.2). */
+  previews?: { mode: string; lines: string[]; feedback: string };
 };
 
 /** The text without its closing period. */
@@ -219,6 +226,12 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   }
   if (run?.reviewRound !== undefined) {
     lines.push(`Review round: ${run.reviewRound}`);
+  }
+  if (detail.previews) {
+    const p = detail.previews;
+    lines.push(`Previews: ${p.mode}${p.lines.length === 0 ? ", none yet" : ""}`);
+    lines.push(...p.lines);
+    if (p.lines.length > 0) lines.push(p.feedback);
   }
   if (detail.reviews && detail.reviews.length > 0) {
     lines.push("Reviews:");

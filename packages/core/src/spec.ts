@@ -69,3 +69,88 @@ export function validateSpec(spec: Pick<Spec, "acceptanceCriteria" | "increments
   }
   return problems;
 }
+
+type FrozenSpec = Pick<Spec, "increments" | "acceptanceCriteria">;
+
+/**
+ * Pure (milestone 6 design 9.3). What an updated plan changed in the increments already built:
+ * the first `builtCount` increments must come first, unchanged (id, title, criteria list), and no
+ * criterion they list may be removed or reworded. Empty when the plan keeps them.
+ */
+export function frozenIncrementProblems(
+  previous: FrozenSpec,
+  next: FrozenSpec,
+  builtCount: number,
+): string[] {
+  const problems: string[] = [];
+  const built = previous.increments.slice(0, Math.max(0, builtCount));
+  built.forEach((inc, i) => {
+    const same = next.increments[i];
+    if (same?.id !== inc.id) {
+      const at = next.increments.findIndex((n) => n.id === inc.id);
+      problems.push(
+        at < 0
+          ? `built increment ${inc.id} "${inc.title}" is missing; return it first and unchanged`
+          : `built increment ${inc.id} moved to position ${at + 1}; keep it at position ${i + 1}`,
+      );
+      return;
+    }
+    if (same.title.trim() !== inc.title.trim()) {
+      problems.push(`built increment ${inc.id} has another title; keep "${inc.title}"`);
+    }
+    if (same.criteria.join(",") !== inc.criteria.join(",")) {
+      problems.push(
+        `built increment ${inc.id} has another criteria list; keep ${inc.criteria.join(", ")}`,
+      );
+    }
+  });
+  const ids = new Set(built.flatMap((inc) => inc.criteria));
+  for (const id of ids) {
+    const before = previous.acceptanceCriteria.find((c) => c.id === id);
+    if (!before) continue;
+    const after = next.acceptanceCriteria.find((c) => c.id === id);
+    if (!after) problems.push(`criterion ${id} of a built increment was removed; keep it`);
+    else if (after.text.trim() !== before.text.trim()) {
+      problems.push(`criterion ${id} of a built increment was reworded; keep its text`);
+    }
+  }
+  return problems;
+}
+
+const lineSet = (lines: readonly string[]) =>
+  [...new Set(lines.map((l) => l.trim()).filter((l) => l.length > 0))].sort().join("\n");
+
+/**
+ * Pure (milestone 6 design 9.3). Whether an updated plan changed the scope: `scope` or
+ * `outOfScope` as sets of trimmed lines, the acceptance criteria (ids or texts), the number of
+ * increments, the criteria list of an increment not built yet, `sensitiveAreas`, or `stack.name`.
+ * A new description of an increment not built is not a scope change.
+ */
+export function specScopeChanged(
+  previous: Pick<
+    Spec,
+    "scope" | "outOfScope" | "acceptanceCriteria" | "increments" | "sensitiveAreas" | "stack"
+  >,
+  next: Pick<
+    Spec,
+    "scope" | "outOfScope" | "acceptanceCriteria" | "increments" | "sensitiveAreas" | "stack"
+  >,
+  builtCount: number,
+): boolean {
+  if (lineSet(previous.scope) !== lineSet(next.scope)) return true;
+  if (lineSet(previous.outOfScope) !== lineSet(next.outOfScope)) return true;
+  const criteria = (s: Pick<Spec, "acceptanceCriteria">) =>
+    s.acceptanceCriteria
+      .map((c) => `${c.id}=${c.text.trim()}`)
+      .sort()
+      .join("\n");
+  if (criteria(previous) !== criteria(next)) return true;
+  if (previous.increments.length !== next.increments.length) return true;
+  for (let i = Math.max(0, builtCount); i < previous.increments.length; i++) {
+    if (previous.increments[i]?.criteria.join(",") !== next.increments[i]?.criteria.join(",")) {
+      return true;
+    }
+  }
+  if (lineSet(previous.sensitiveAreas) !== lineSet(next.sensitiveAreas)) return true;
+  return previous.stack.name.trim() !== next.stack.name.trim();
+}

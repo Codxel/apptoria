@@ -4,6 +4,7 @@ import {
   isCurrentDecision,
   type LearningInput,
   learningEvidenceRefs,
+  SECRET_PATTERNS,
 } from "@apptoria/core";
 import type { BrainWriterEntry, BrainWriterOutput } from "./schema.js";
 
@@ -51,17 +52,6 @@ const DECISION_EVIDENCE: ReadonlySet<Evidence["kind"]> = new Set([
   "operator_comment",
 ]);
 const LESSON_EVIDENCE: ReadonlySet<Evidence["kind"]> = new Set(["failure", "review"]);
-
-/** Well-known shapes of secret values (API keys, tokens, private keys). */
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /\bsk-[A-Za-z0-9_-]{16,}/,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
-  /\bAIza[0-9A-Za-z_-]{30,}/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-];
 
 /**
  * A file system path outside the repository: a drive letter, a UNC share, a home folder, or a

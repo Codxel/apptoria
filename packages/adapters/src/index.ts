@@ -127,6 +127,16 @@ export {
 } from "./git/local-git-project-host.js";
 export { makeScrubber, scrub, secretNeedles } from "./git/scrub.js";
 export {
+  accepts,
+  answersOnOtherAddress,
+  externalIpv4,
+  isPortFree,
+} from "./preview/free-port.js";
+export {
+  LocalPreviewHost,
+  type LocalPreviewHostOptions,
+} from "./preview/local-preview-host.js";
+export {
   ChildProcessTaskRunner,
   type ChildProcessTaskRunnerOptions,
 } from "./process/child-task-runner.js";
@@ -145,6 +155,7 @@ export {
 } from "./process/local-command-runner.js";
 export { beforeBoot, bootTime, isAlive, localLiveness } from "./process/pid.js";
 export {
+  appendCapped,
   type DevServer,
   type DevServerStart,
   startDevServer,
@@ -173,9 +184,16 @@ export { SqliteBrainEntryIndex } from "./sqlite/sqlite-brain-entry-index.js";
 export { type SpendRow, SqliteCostLedger } from "./sqlite/sqlite-cost-ledger.js";
 export { SqliteFailureStore } from "./sqlite/sqlite-failure-store.js";
 export { SqliteIntakeLedger } from "./sqlite/sqlite-intake-ledger.js";
+export { SqlitePreviewStore } from "./sqlite/sqlite-preview-store.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
+export {
+  type BrowserCommand,
+  browserCommand,
+  LocalUrlOpener,
+  type SpawnDetached,
+} from "./system/open-url.js";
 export { SystemClock } from "./system/system-clock.js";
 export { TerminalNotifier } from "./terminal/terminal-notifier.js";
 export {

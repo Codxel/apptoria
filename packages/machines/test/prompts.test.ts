@@ -10,6 +10,7 @@ import {
   NORMALIZER_PROMPT_VERSION,
   normalizerCall,
   PLAN_PROMPT_VERSION,
+  PREVIEW_NOTE_PROMPT_VERSION,
   planCall,
   promptVersion,
   REVIEWER_PROMPT_VERSION,
@@ -62,9 +63,10 @@ describe("promptVersion", () => {
       SCOPE_PROMPT_VERSION,
       RISK_CLASSIFIER_PROMPT_VERSION,
       BRAIN_WRITER_PROMPT_VERSION,
+      PREVIEW_NOTE_PROMPT_VERSION,
     ];
     for (const v of versions) expect(v).toMatch(/^[0-9a-f]{12}$/);
-    expect(new Set(versions).size).toBe(9);
+    expect(new Set(versions).size).toBe(10);
   });
 });
 

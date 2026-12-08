@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { appendFileSync, mkdirSync, statSync } from "node:fs";
 import { request } from "node:http";
+import { dirname } from "node:path";
 import { killTree, scrubbedEnv } from "../process/local-command-runner.js";
 
 /** How often the base URL is polled while the server starts. */
@@ -11,7 +13,28 @@ export const OUTPUT_TAIL_BYTES = 2048;
 export type DevServer = {
   /** Stops the server and every process it started, and waits until the shell exits. */
   stop(): Promise<void>;
+  /** The shell's pid: the root of the process tree (milestone 6 design 7.3). */
+  pid?: number;
+  /** Resolves when the shell exits. Never rejects. */
+  exited: Promise<{ code: number | null }>;
 };
+
+/** Appends to a log file while it is under `maxBytes`; a failed write is ignored. */
+export function appendCapped(file: string, text: string | Buffer, maxBytes: number): void {
+  try {
+    let size = 0;
+    try {
+      size = statSync(file).size;
+    } catch {
+      // A new file.
+    }
+    if (size >= maxBytes) return;
+    const bytes = typeof text === "string" ? Buffer.from(text, "utf8") : text;
+    appendFileSync(file, bytes.subarray(0, maxBytes - size));
+  } catch {
+    // The log is a diagnostic aid; it never fails a start.
+  }
+}
 
 export type DevServerStart =
   | { ok: true; server: DevServer }
@@ -61,6 +84,11 @@ function sleep(ms: number): Promise<void> {
  * Starts the product's UI command (`ui.start`) in the worktree and waits until `baseUrl` answers
  * (design 6.4, step 3). The server gets the scrubbed environment (no `ANTHROPIC_*`), `CI=1`,
  * `BROWSER=none`, `PORT` from the URL, and the factory temp folder. Never throws.
+ *
+ * Milestone 6 (design 7.3) adds options for previews: `env` (extra variables, over the ones
+ * above), `probeUrl` (polled instead of `baseUrl`), and `logFile` (the output is appended, up to
+ * `logMaxBytes`). The result carries the shell's pid and an `exited` promise. Without them the
+ * behavior for screenshots is unchanged.
  */
 export async function startDevServer(input: {
   cwd: string;
@@ -70,8 +98,13 @@ export async function startDevServer(input: {
   tempDir: string;
   signal?: AbortSignal;
   pollMs?: number;
+  env?: Record<string, string>;
+  probeUrl?: string;
+  logFile?: string;
+  logMaxBytes?: number;
 }): Promise<DevServerStart> {
   const port = portOf(input.baseUrl);
+  const probeUrl = input.probeUrl ?? input.baseUrl;
   const env = scrubbedEnv(process.env, {
     CI: "1",
     BROWSER: "none",
@@ -79,10 +112,21 @@ export async function startDevServer(input: {
     TMPDIR: input.tempDir,
     TEMP: input.tempDir,
     TMP: input.tempDir,
+    ...(input.env ?? {}),
   });
+  const logFile = input.logFile;
+  const logMaxBytes = input.logMaxBytes ?? 262_144;
+  if (logFile !== undefined) {
+    try {
+      mkdirSync(dirname(logFile), { recursive: true });
+    } catch {
+      // The log is a diagnostic aid; the start goes on without it.
+    }
+  }
 
   let tail = Buffer.alloc(0);
   const collect = (chunk: Buffer) => {
+    if (logFile !== undefined) appendCapped(logFile, chunk, logMaxBytes);
     tail = Buffer.concat([tail, chunk]);
     if (tail.byteLength > OUTPUT_TAIL_BYTES)
       tail = tail.subarray(tail.byteLength - OUTPUT_TAIL_BYTES);
@@ -136,20 +180,28 @@ export async function startDevServer(input: {
       return {
         ok: false,
         code: "start_failed",
-        reason: `"${input.command}" ${how} before ${input.baseUrl} answered. Output:${output()}`,
+        reason: `"${input.command}" ${how} before ${probeUrl} answered. Output:${output()}`,
       };
     }
     if (input.signal?.aborted) {
       await stop();
       return { ok: false, code: "error", reason: "cancelled while the UI server was starting" };
     }
-    if (await answers(input.baseUrl)) return { ok: true, server: { stop } };
+    if (await answers(probeUrl)) {
+      const pid = child.pid;
+      const server: DevServer = {
+        stop,
+        exited: exitedPromise.then(() => ({ code: exited?.code ?? null })),
+        ...(pid !== undefined ? { pid } : {}),
+      };
+      return { ok: true, server };
+    }
     if (Date.now() - started >= input.readyTimeoutMs) {
       await stop();
       return {
         ok: false,
         code: "not_ready",
-        reason: `${input.baseUrl} did not answer within ${input.readyTimeoutMs} ms after "${input.command}". Output:${output()}`,
+        reason: `${probeUrl} did not answer within ${input.readyTimeoutMs} ms after "${input.command}". Output:${output()}`,
       };
     }
     await Promise.race([sleep(pollMs), exitedPromise]);

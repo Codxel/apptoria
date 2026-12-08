@@ -1,0 +1,10 @@
+{
+  "name": "preview-smoke-app",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "preview": "node server.js",
+    "seed:preview": "node seed.js",
+    "test": "node --test"
+  }
+}

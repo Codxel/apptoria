@@ -45,6 +45,7 @@ import {
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
 import { evidenceNotes } from "../learning/proposal.js";
+import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { requireRunState } from "../run-state.js";
 import { paths } from "./paths.js";
 import { readGateCheck } from "./risk.js";
@@ -127,6 +128,8 @@ export async function mergeAndClose(
     deleteBranchIfEmpty: false,
     deleteBranchIfMerged: true,
   });
+  // Milestone 6 design 6.6: the previews of a merged task go.
+  await markTaskPreviewsRemoved(ctx, "merged");
   const short = merged.mergeSha.slice(0, 12);
   const note =
     input.mergedNote?.(defaultBranch, short) ?? `Merged into ${defaultBranch} as ${short}`;

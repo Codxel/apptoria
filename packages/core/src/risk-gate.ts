@@ -10,6 +10,7 @@ export const GATE_BLOCKERS = [
   "base_moved",
   "head_changed",
   "auto_merge_off",
+  "feedback_pending",
 ] as const;
 export const GateBlockerSchema = z.enum(GATE_BLOCKERS);
 export type GateBlocker = z.infer<typeof GateBlockerSchema>;
@@ -52,13 +53,15 @@ export type GateDecision = { conclusion: GateConclusion; blockers: GateBlocker[]
 
 /**
  * Pure. `success` only for low risk, an up-to-date branch, and automatic merge on. Blockers in
- * this order: `head_changed`, the risk blocker, `base_moved`, `auto_merge_off`.
+ * this order: `head_changed`, the risk blocker, `base_moved`, `auto_merge_off`,
+ * `feedback_pending` (preview feedback that was not used, milestone 6 design 9.5).
  */
 export function decideGate(input: {
   risk: Risk;
   headMatches: boolean;
   upToDate: boolean;
   autoMerge: boolean;
+  feedbackPending?: boolean;
 }): GateDecision {
   const { risk } = input;
   const blockers: GateBlocker[] = [];
@@ -75,6 +78,7 @@ export function decideGate(input: {
   }
   if (!input.upToDate) blockers.push("base_moved");
   if (!input.autoMerge) blockers.push("auto_merge_off");
+  if (input.feedbackPending) blockers.push("feedback_pending");
   return { conclusion: blockers.length === 0 ? "success" : "action_required", blockers };
 }
 
@@ -138,6 +142,7 @@ export const GATE_BLOCKER_TEXT: Readonly<Record<GateBlocker, string>> = {
   classifier_unavailable: "the automatic risk check could not run",
   base_moved: "the default branch moved since this change started",
   auto_merge_off: "automatic merge is off",
+  feedback_pending: "feedback on a preview has not been used",
 };
 
 const RISK_BLOCKERS: readonly GateBlocker[] = ["risk_high", "risk_medium"];

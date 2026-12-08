@@ -45,6 +45,15 @@ const EDGES: [TaskState, TaskState][] = [
   // task blocked from risk or automerge resumes at risk.
   ["automerge", "human_review"],
   ["blocked", "risk"],
+  // Milestone 6 additions (design 4.1): the last increment and a fix round get a preview too,
+  // feedback on a preview goes to the analysis, a plan updated by feedback can find every
+  // increment built, and a task blocked while previewing resumes at its verified report.
+  ["previewing", "reviewing"],
+  ["verifying", "analyzing"],
+  ["previewing", "analyzing"],
+  ["plan_ready", "reviewing"],
+  ["plan_review", "reviewing"],
+  ["blocked", "verifying"],
 ];
 
 function buildTable(): Record<TaskState, readonly TaskState[]> {
