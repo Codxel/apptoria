@@ -174,6 +174,40 @@ export const FactoryConfigSchema = z
         path: ["maxWorktrees"],
       })
       .optional(),
+    /**
+     * File turns (milestone 7 design 3.6); defaults in `TURN_DEFAULTS`. `APPTORIA_TURNS=off`
+     * turns them off for one session.
+     */
+    turns: z
+      .strictObject({
+        enabled: z.boolean().optional(),
+        /** Most entries one claim holds (default 200). */
+        maxEntries: z.number().int().min(1).max(400).optional(),
+        /** Longest note of what changed since the plan, in characters (default 12,000). */
+        noteMaxChars: z.number().int().min(500).optional(),
+        /** Longest part of that note for one file (default 3,000). */
+        noteMaxFileChars: z.number().int().min(200).optional(),
+        /** New plans after a wait found the plan invalid (default 1). */
+        maxReplans: z.number().int().min(0).optional(),
+        /** Hours a task waits behind one that waits for the Operator before a notice (default 24). */
+        staleNoticeHours: z.number().positive().optional(),
+      })
+      .optional(),
+    /**
+     * Merge-time sync (milestone 7 design 3.6); defaults in `SYNC_DEFAULTS`. `APPTORIA_SYNC=off`
+     * turns it off for one session.
+     */
+    sync: z
+      .strictObject({
+        enabled: z.boolean().optional(),
+        /** Syncs per task before it waits for the Operator (default 3). */
+        maxPerTask: z.number().int().min(0).optional(),
+        /** How long a merge waits for the product merge lock (default 60 s). */
+        lockWaitMs: z.number().int().min(0).optional(),
+        /** Timeout of the install after a sync (default 10 minutes). */
+        installTimeoutMs: z.number().int().min(1000).optional(),
+      })
+      .optional(),
   })
   .refine((c) => c.limits.answerBlockDays > c.limits.answerReminderDays, {
     message: "answerBlockDays must be greater than answerReminderDays",

@@ -31,6 +31,7 @@ import {
   type MergeDecision,
   MergeDecisionSchema,
   materializeEntries,
+  type Project,
   type ProposedEntry,
   parseDecision,
   parseLesson,
@@ -47,6 +48,7 @@ import { recordFailure } from "../learning/failures.js";
 import { evidenceNotes } from "../learning/proposal.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { requireRunState } from "../run-state.js";
+import { mergeUnderLock } from "../sync/carry.js";
 import { paths } from "./paths.js";
 import { readGateCheck } from "./risk.js";
 
@@ -138,6 +140,29 @@ export async function mergeAndClose(
 }
 
 // Brain changes (milestone 5 design 7.4 and 7.5).
+
+/**
+ * The merge of a brain branch under the product merge lock (milestone 7 design 6.11), taken
+ * inside the brain lock the caller holds: lock order is always `brain` then `merge`.
+ */
+async function brainMerge(
+  ctx: Ctx,
+  project: Project,
+  input: { branch: string; expectedHeadSha: string; message: string },
+): Promise<
+  | { status: "merged" | "already_merged"; mergeSha: string }
+  | { status: "refused"; reason: "dirty" | "branch_moved" | "conflict" | "busy"; detail: string }
+> {
+  const locked = await mergeUnderLock(ctx, () => ctx.d.host.merge(project, input));
+  if (!locked.acquired) {
+    return {
+      status: "refused",
+      reason: "busy",
+      detail: `another merge of ${ctx.task.projectId} is in progress`,
+    };
+  }
+  return locked.value;
+}
 
 /** `07-learning/proposal.json` when it parses. */
 export async function readProposal(ctx: Ctx): Promise<BrainProposal | undefined> {
@@ -444,7 +469,7 @@ async function applyProjectEntries(
 
     // The decision goes first, so a crash before the merge leaves the record of who decided.
     await recordBrainDecision(ctx, decision);
-    const merged = await d.host.merge(project, {
+    const merged = await brainMerge(ctx, project, {
       branch: brainBranchName(ctx.task.id),
       expectedHeadSha: commit.sha,
       message: brainMergeMessage(ctx.task.id),
@@ -1026,7 +1051,7 @@ async function revertProjectEntries(
       return { status: "refused", reason: "gate", detail: allowed.reason, refused };
     }
     await recordBrainDecision(ctx, decision);
-    const merged = await d.host.merge(project, {
+    const merged = await brainMerge(ctx, project, {
       branch: brainBranchName(id),
       expectedHeadSha: commit.sha,
       message: brainRevertMergeMessage(id),

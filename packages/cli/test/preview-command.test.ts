@@ -103,6 +103,8 @@ describe("apptoria preview (in process, fake engine)", { timeout: 180_000 }, () 
       APPTORIA_HOME: join(base, "home"),
       APPTORIA_CONFIG: configPath,
       APPTORIA_AGENT_RUNNER: "fake",
+      // Several tasks of one product with the same script: the milestone 1 to 6 scenarios, no turns.
+      APPTORIA_TURNS: "off",
       APPTORIA_FAKE_SCRIPT: join(EXAMPLE, "script-1.json"),
       npm_lifecycle_event: "apptoria",
       COREPACK_ROOT: "/corepack",

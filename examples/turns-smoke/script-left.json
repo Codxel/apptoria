@@ -1,0 +1,132 @@
+{
+  "normalizer": [
+    {
+      "title": "Add the left package",
+      "kind": "feature",
+      "description": "Add the left package and use it in src/a.txt.",
+      "language": "en"
+    }
+  ],
+  "supervisor:analyze": [
+    {
+      "summary": "Add the local left package as a dependency and use it in src/a.txt.",
+      "points": [
+        {
+          "id": "P1",
+          "topic": "dependencies",
+          "statement": "The product depends on the left package.",
+          "resolution": "Add left from vendor/left to dependencies, regenerate the lockfile, and name it in src/a.txt.",
+          "source": {
+            "kind": "user",
+            "quote": "left package"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        },
+        {
+          "id": "P2",
+          "topic": "quality",
+          "statement": "Code and tests follow the project conventions.",
+          "resolution": "The change is written in English and the existing tests keep passing.",
+          "source": {
+            "kind": "brain",
+            "layer": "factory",
+            "path": "brain/conventions.md"
+          },
+          "impact": "low",
+          "areas": ["other"]
+        }
+      ],
+      "questions": [],
+      "proposeClosing": false
+    }
+  ],
+  "supervisor:plan": [
+    {
+      "goal": "Use the left package.",
+      "stack": {
+        "name": "Node.js",
+        "reason": "The product already runs on Node.js."
+      },
+      "scope": ["The left dependency in package.json and the lockfile", "src/a.txt names it"],
+      "outOfScope": ["Anything else in the product"],
+      "acceptanceCriteria": [
+        {
+          "id": "AC1",
+          "text": "The left package can be imported and src/a.txt names it",
+          "checkedBy": "test",
+          "pointIds": ["P1", "P2"]
+        }
+      ],
+      "increments": [
+        {
+          "id": "I1",
+          "title": "The left package",
+          "criteria": ["AC1"],
+          "usable": true,
+          "description": "Add the dependency and use it in src/a.txt."
+        }
+      ],
+      "affectedFiles": ["package.json", "package-lock.json", "src/a.txt"],
+      "sensitiveAreas": [],
+      "contradictsBrain": [],
+      "language": "en"
+    }
+  ],
+  "builder": [
+    {
+      "delayMs": 10000,
+      "files": {
+        "package.json": "{\n  \"name\": \"turns-app\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  },\n  \"dependencies\": {\n    \"left\": \"file:./vendor/left\"\n  }\n}\n",
+        "package-lock.json": "{\n  \"name\": \"turns-app\",\n  \"lockfileVersion\": 3,\n  \"requires\": true,\n  \"packages\": {\n    \"\": {\n      \"name\": \"turns-app\",\n      \"dependencies\": {\n        \"left\": \"file:./vendor/left\"\n      }\n    },\n    \"node_modules/left\": {\n      \"resolved\": \"vendor/left\",\n      \"link\": true\n    }\n  }\n}\n",
+        "src/a.txt": "uses left\n"
+      },
+      "commit": "feat: add the left package",
+      "output": {
+        "status": "completed",
+        "summary": "Added the left package and used it in src/a.txt; the lockfile names it.",
+        "testsAdded": [],
+        "criteriaCovered": [
+          {
+            "criterionId": "AC1",
+            "tests": ["test/deps.test.mjs"]
+          }
+        ],
+        "scopeQuestions": []
+      }
+    }
+  ],
+  "securityReviewer": [
+    {
+      "summary": "No security issue in this change.",
+      "findings": []
+    }
+  ],
+  "codeReviewer": [
+    {
+      "summary": "The change is small and follows the conventions.",
+      "findings": []
+    }
+  ],
+  "riskClassifier": [
+    {
+      "level": "low",
+      "reasons": ["package.json gains the local package left from vendor/left; src/a.txt names it."]
+    },
+    {
+      "level": "low",
+      "reasons": ["package.json gains the local package left from vendor/left; src/a.txt names it."]
+    },
+    {
+      "level": "low",
+      "reasons": ["package.json gains the local package left from vendor/left; src/a.txt names it."]
+    }
+  ],
+  "brainWriter": [
+    {
+      "entries": [],
+      "covered": [],
+      "summary": "Nothing new."
+    }
+  ]
+}

@@ -55,6 +55,31 @@ describe("FsProjectLocks", () => {
     await lock?.release();
   });
 
+  it("has a merge lock with its own file, independent of the brain lock (TG8)", async () => {
+    const locks = new FsProjectLocks({ dir, pollMs: 10 });
+    expect(locks.path(ref, "merge")).toBe(join(dir, "local--shop--merge.lock"));
+    const brain = await locks.acquire(ref, "brain", 0);
+    const merge = await locks.acquire(ref, "merge", 0);
+    expect(brain).toBeDefined();
+    expect(merge).toBeDefined();
+    expect(await locks.acquire(ref, "merge", 30)).toBeUndefined();
+    // Waits for the holder.
+    setTimeout(() => void merge?.release(), 60);
+    const next = await locks.acquire(ref, "merge", 5_000);
+    expect(next).toBeDefined();
+    await next?.release();
+    await brain?.release();
+    // A stale merge lock of a dead pid is taken over.
+    writeFileSync(
+      locks.path(ref, "merge"),
+      JSON.stringify({ pid: 2147483646, createdAt: new Date().toISOString() }),
+    );
+    const taken = await locks.acquire(ref, "merge", 0);
+    expect(taken).toBeDefined();
+    expect(JSON.parse(readFileSync(locks.path(ref, "merge"), "utf8")).pid).toBe(process.pid);
+    await taken?.release();
+  });
+
   it("refuses ids that are not safe file name parts", () => {
     const locks = new FsProjectLocks({ dir });
     expect(() => locks.path({ tenantId: "local", projectId: "../x" }, "brain")).toThrow();

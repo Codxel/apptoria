@@ -13,10 +13,12 @@ import {
   type ReviewerKind,
   ReviewerKindSchema,
   ReviewSchema,
+  reviewDelta,
   type ScreenshotCapture,
   type ScreenshotRecord,
   ScreenshotRecordSchema,
   type Spec,
+  type SyncRecord,
   type Verdict,
   VerdictSchema,
   type Workspace,
@@ -45,10 +47,11 @@ import {
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { splitAllowance } from "../review/allowance.js";
-import { buildReviewBundle, type HostDiff, shapeDiff } from "../review/bundle.js";
+import { buildReviewBundle, filterDiff, type HostDiff, shapeDiff } from "../review/bundle.js";
 import { planReviewers } from "../review/rerun.js";
 import { detectUi } from "../review/ui-detect.js";
 import { requireRunState } from "../run-state.js";
+import { syncRoundOf } from "../sync/carry.js";
 import { discoverVerification } from "../verify/discover.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
@@ -234,6 +237,36 @@ async function screenshotsFor(
 }
 
 /**
+ * The diff of the round (design 8.4 step 2). For the round after a sync that needed the builder
+ * (milestone 7 design 6.7), only the files of the change whose content differs from the reviewed
+ * head, with the scope of the bundle.
+ */
+export async function scopedDiff(
+  ctx: Ctx,
+  ws: Workspace,
+  round: number,
+): Promise<{ diff: HostDiff; scope?: NonNullable<ReviewBundle["scope"]>; sync?: SyncRecord }> {
+  const diff = await ctx.d.host.diff(ws, ws.baseSha);
+  const sync = await syncRoundOf(ctx, round - 1);
+  if (!sync) return { diff };
+  const kept = reviewDelta({
+    files: diff.files.map((f) => f.path),
+    changedSinceReviewed: await ctx.d.host.changedFiles(ws, sync.reviewedHeadSha),
+  });
+  return {
+    diff: filterDiff(diff, new Set(kept)),
+    scope: {
+      kind: "since_reviewed",
+      reviewedHeadSha: sync.reviewedHeadSha,
+      reviewedRound: sync.reviewedRound,
+      defaultSha: sync.defaultSha,
+      unchangedFiles: diff.files.length - kept.length,
+    },
+    sync,
+  };
+}
+
+/**
  * The round's bundle (design 8.4 steps 2 to 4): `input.json` is reused when it parses and has
  * this head; otherwise it is built from the host diff, written after `diff.patch`. The diff for
  * the prompt is always shaped again from the host, which gives the same text for the same head.
@@ -244,7 +277,8 @@ async function prepareBundle(
 ): Promise<{ bundle: ReviewBundle; promptDiff: string; screenshots?: ReviewerScreenshots }> {
   const { runLog } = ctx.d;
   const { round, ws } = input;
-  const diff = await ctx.d.host.diff(ws, ws.baseSha);
+  const scoped = await scopedDiff(ctx, ws, round);
+  const diff = scoped.diff;
   let bundle = await readBundle(ctx, round);
   let promptDiff: string;
   if (bundle && bundle.headSha === input.headSha) {
@@ -270,8 +304,11 @@ async function prepareBundle(
       branch: ws.branch,
       diff,
       ci: await finalCiReports(ctx),
-      changedSinceLastReview: await changedSinceLastReview(ctx, ws, round, diff),
+      changedSinceLastReview: scoped.scope
+        ? diff.files.map((f) => f.path)
+        : await changedSinceLastReview(ctx, ws, round, diff),
       ui: uiState(ui.hasUi, ui.reason, record),
+      ...(scoped.scope ? { scope: scoped.scope } : {}),
     });
     await runLog.writeText(ctx.ref, paths.reviewDiff(round), built.patch, "internal");
     await runLog.writeJson(ctx.ref, paths.reviewBundle(round), built.bundle, "internal");
@@ -459,8 +496,12 @@ export async function handleReviewing(ctx: Ctx): Promise<Outcome> {
   const head = await ctx.d.host.head(ws);
   const prepared = await prepareBundle(ctx, { round, spec, project, ws, headSha: head.sha });
 
-  const previous = round > 1 ? await readReviews(ctx, round - 1) : {};
-  const previousVerdict = round > 1 ? await readVerdict(ctx, round - 1) : undefined;
+  // Milestone 7 design 6.7 step 5: after a sync, the previous reviews are those of the reviewed
+  // round; the sync round has none.
+  const sync = round > 1 ? await syncRoundOf(ctx, round - 1) : undefined;
+  const previousRound = sync ? sync.reviewedRound : round - 1;
+  const previous = round > 1 ? await readReviews(ctx, previousRound) : {};
+  const previousVerdict = round > 1 ? await readVerdict(ctx, previousRound) : undefined;
   const plans = planReviewers({
     taskId: ctx.task.id,
     round,

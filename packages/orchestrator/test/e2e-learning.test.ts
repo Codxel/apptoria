@@ -586,6 +586,9 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
   it("O10: two tasks of one product apply decisions together with distinct numbers", async () => {
     const h = await harness({
       config: learningConfig({}, testConfig()),
+      // Two tasks of one product on the same files: without the merge-time sync of milestone 7
+      // the second approval merges the reviewed head as before.
+      envVars: { APPTORIA_SYNC: "off" },
       handlers: {
         ...simpleHandlers(buildStep(COPY_CHANGE_FILES)),
         brainWriter: (req) =>

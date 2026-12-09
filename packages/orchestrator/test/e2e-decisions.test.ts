@@ -74,7 +74,7 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
       comments: "Looks good.",
     });
     expect(result.status).toBe("merged");
-    if (result.status === "refused") throw new Error("refused");
+    if (result.status === "refused" || result.status === "syncing") throw new Error("refused");
     expect(result.record.state).toBe("merged");
     expect(result.baseBranch).toBe("main");
 

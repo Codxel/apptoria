@@ -1,7 +1,10 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
+  CompareFile,
+  MergeDefaultInput,
+  MergeDefaultResult,
   MergeGateStatus,
   MergeReadiness,
   Project,
@@ -22,6 +25,11 @@ export type LocalGitProjectHostOptions = {
    * section 12). Default `<APPTORIA_HOME>/tmp/no-hooks`, next to `worktreesDir`.
    */
   noHooksDir?: string;
+  /**
+   * Where `unionMerge` writes its three temporary files (milestone 7 design 12). Default: the
+   * folder that holds `noHooksDir` (`<APPTORIA_HOME>/tmp`).
+   */
+  tempDir?: string;
   /**
    * The merge hooks of milestone 4 design 4.2 and section 8, filled by `compose()`. Without it,
    * or with `enabled: false` (`risk.installHook: false`), `ensureMergeGate` returns `disabled`.
@@ -93,6 +101,53 @@ export function parseNameStatusZ(text: string): { path: string; status: DiffStat
   }
   return out;
 }
+
+/** `parseNameStatusZ` that keeps the old path of a rename (milestone 7 `compare`). */
+export function parseNameStatusWithOldZ(
+  text: string,
+): { path: string; oldPath?: string; status: DiffStatus }[] {
+  const parts = text.split("\0");
+  const out: { path: string; oldPath?: string; status: DiffStatus }[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i] as string;
+    if (code.length === 0) continue;
+    const letter = code[0];
+    if (letter === "R" || letter === "C") {
+      const source = parts[i + 1];
+      const target = parts[i + 2];
+      i += 2;
+      if (!target) continue;
+      if (letter === "R") out.push({ path: target, oldPath: source ?? "", status: "renamed" });
+      else out.push({ path: target, status: "added" });
+      continue;
+    }
+    const path = parts[i + 1];
+    i += 1;
+    if (!path) continue;
+    const status: DiffStatus = letter === "A" ? "added" : letter === "D" ? "deleted" : "modified";
+    out.push({ path, status });
+  }
+  return out;
+}
+
+/** A repository-relative path for a write, or a thrown error (no absolute path, `..`, or `.git`). */
+function safeRelative(path: string): string {
+  const rel = path.replaceAll("\\", "/");
+  const parts = rel.split("/");
+  if (
+    rel.length === 0 ||
+    rel.startsWith("/") ||
+    /^[A-Za-z]:/.test(rel) ||
+    parts.some((p) => p === "" || p === "." || p === "..") ||
+    parts[0]?.toLowerCase() === ".git"
+  ) {
+    throw new Error(`Path must be relative to the repository root: ${JSON.stringify(path)}`);
+  }
+  return rel;
+}
+
+/** A conflict marker at the start of a line (milestone 7 design 6.4). */
+const CONFLICT_MARKER = /^(<<<<<<< |>>>>>>> )/m;
 
 /**
  * Parses `git diff --numstat -z`: `add\tdel\tpath\0`, or `add\tdel\t\0old\0new\0` for a
@@ -197,6 +252,7 @@ export class LocalGitProjectHost implements ProjectHost {
   private readonly worktreesDir: string;
   readonly noHooksDir: string;
   private readonly gateHook: LocalGitProjectHostOptions["gateHook"];
+  private readonly tempDir: string;
 
   constructor(options: LocalGitProjectHostOptions) {
     this.worktreesDir = resolve(options.worktreesDir);
@@ -204,6 +260,7 @@ export class LocalGitProjectHost implements ProjectHost {
     this.noHooksDir = resolve(
       options.noHooksDir ?? join(dirname(this.worktreesDir), "tmp", "no-hooks"),
     );
+    this.tempDir = resolve(options.tempDir ?? dirname(this.noHooksDir));
   }
 
   /**
@@ -856,6 +913,240 @@ export class LocalGitProjectHost implements ProjectHost {
   async listFiles(ws: Workspace): Promise<string[]> {
     const out = await this.git(["-c", "core.quotePath=false", "ls-files", "-z"], { cwd: ws.path });
     return splitZ(out.stdout).map((f) => f.replaceAll("\\", "/"));
+  }
+
+  // Milestone 7 (design 8.2).
+
+  /**
+   * Files changed between two commits with rename detection, limited to `paths` taken literally
+   * and without regard to letter case (`:(literal,icase)`), with the patch when asked. Runs in the
+   * product repo; no worktree needed.
+   */
+  async compare(
+    project: Project,
+    input: { from: string; to: string; paths?: string[]; patch?: boolean },
+  ): Promise<{ files: CompareFile[]; patch?: string }> {
+    checkRef(input.from);
+    checkRef(input.to);
+    const cwd = project.location;
+    if (input.paths !== undefined && input.paths.length === 0) {
+      return input.patch ? { files: [], patch: "" } : { files: [] };
+    }
+    const specs = (input.paths ?? []).map((p) => `:(literal,icase)${safeRelative(p)}`);
+    const base = ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-M"];
+    const range = [input.from, input.to, "--", ...specs];
+    const [numstat, nameStatus, patch] = await Promise.all([
+      this.git([...base, "--numstat", "-z", ...range], { cwd }),
+      this.git([...base, "--name-status", "-z", ...range], { cwd }),
+      input.patch ? this.git([...base, ...range], { cwd }) : Promise.resolve(undefined),
+    ]);
+    const counts = parseNumstatZ(numstat.stdout);
+    const files = parseNameStatusWithOldZ(nameStatus.stdout).map((f) => {
+      const c = counts.get(f.path);
+      return {
+        path: f.path,
+        ...(f.oldPath !== undefined ? { oldPath: f.oldPath } : {}),
+        status: f.status,
+        additions: c?.additions ?? 0,
+        deletions: c?.deletions ?? 0,
+        binary: c?.binary ?? false,
+      };
+    });
+    return patch ? { files, patch: patch.stdout } : { files };
+  }
+
+  /** Unmerged paths of the index of a worktree. */
+  private async unmerged(cwd: string): Promise<string[]> {
+    const out = await this.git(
+      ["-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U", "-z"],
+      { cwd },
+    );
+    return [...new Set(splitZ(out.stdout))].sort();
+  }
+
+  /**
+   * Whether a merge is in progress in a worktree. The file is found with `rev-parse --git-path`,
+   * so a linked worktree's own git folder is used (design 12), never a path built by hand.
+   */
+  private async mergeInProgress(cwd: string): Promise<boolean> {
+    const rel = await this.gitOut(["rev-parse", "--git-path", "MERGE_HEAD"], { cwd });
+    return existsSync(isAbsolute(rel) ? rel : resolve(cwd, rel));
+  }
+
+  /**
+   * Merges the default branch at `targetSha` into the workspace branch (milestone 7 design 6.3):
+   * a fast-forward when the branch has no commit of its own, else `git merge --no-ff`, staged and
+   * not committed with `commit: false`. With a merge already in progress it answers from the index.
+   * Factory identity, hooks off.
+   */
+  async mergeDefaultInto(ws: Workspace, input: MergeDefaultInput): Promise<MergeDefaultResult> {
+    checkRef(input.targetSha);
+    const cwd = ws.path;
+    if (await this.mergeInProgress(cwd)) {
+      const files = await this.unmerged(cwd);
+      return files.length > 0 ? { status: "conflicts", files } : { status: "ready" };
+    }
+    const head = await this.gitOut(["rev-parse", "HEAD"], { cwd });
+    if (await this.isAncestor(cwd, input.targetSha, head)) {
+      return { status: "up_to_date", headSha: head };
+    }
+    if (await this.isAncestor(cwd, head, input.targetSha)) {
+      await this.git(["merge", "--quiet", "--ff-only", input.targetSha], { cwd });
+      return {
+        status: "fast_forwarded",
+        headSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }),
+      };
+    }
+    const message = input.message ?? `Merge ${ws.baseRef} into ${ws.branch}`;
+    const commit = input.commit ?? true;
+    const merged = await this.git(
+      [
+        "merge",
+        "--quiet",
+        "--no-ff",
+        commit ? "--no-edit" : "--no-commit",
+        "-m",
+        message,
+        input.targetSha,
+      ],
+      { cwd, allowFailure: true },
+    );
+    if (merged.exitCode === 0) {
+      if (commit) {
+        return { status: "merged", headSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }) };
+      }
+      return { status: "ready" };
+    }
+    const files = await this.unmerged(cwd);
+    if (files.length > 0 && (await this.mergeInProgress(cwd)))
+      return { status: "conflicts", files };
+    const why = `${merged.stderr}\n${merged.stdout}`.trim();
+    throw new Error(
+      `Could not merge ${input.targetSha} into ${ws.branch}: ${why || "git merge failed"}`,
+    );
+  }
+
+  /** Writes these files in a merge in progress and stages them. */
+  async resolveMergePaths(ws: Workspace, files: { path: string; text: string }[]): Promise<void> {
+    if (files.length === 0) return;
+    const cwd = ws.path;
+    const paths = files.map((f) => safeRelative(f.path));
+    for (const [i, f] of files.entries()) {
+      const target = join(cwd, ...(paths[i] as string).split("/"));
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, f.text, "utf8");
+    }
+    await this.git(["add", "--", ...paths], { cwd });
+  }
+
+  /** Commits a merge in progress whose paths are all resolved, with the factory identity, hooks off. */
+  async concludeMerge(ws: Workspace, input: { message: string }): Promise<{ headSha: string }> {
+    const cwd = ws.path;
+    if (!(await this.mergeInProgress(cwd))) {
+      throw new Error(`No merge is in progress in ${ws.path}`);
+    }
+    const unmerged = await this.unmerged(cwd);
+    if (unmerged.length > 0) {
+      throw new Error(`The merge still has unmerged paths: ${unmerged.join(", ")}`);
+    }
+    await this.git(["commit", "--quiet", "--no-verify", "-m", input.message], { cwd });
+    return { headSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }) };
+  }
+
+  /** Whether a merge is in progress, its unmerged paths, and files of `check` with a conflict marker. */
+  async mergeState(
+    ws: Workspace,
+    check: string[] = [],
+  ): Promise<{ inProgress: boolean; unmerged: string[]; markers: string[] }> {
+    const cwd = ws.path;
+    const inProgress = await this.mergeInProgress(cwd);
+    const unmerged = await this.unmerged(cwd);
+    const markers: string[] = [];
+    for (const path of check) {
+      const target = join(cwd, ...safeRelative(path).split("/"));
+      if (!existsSync(target)) continue;
+      const text = await readFile(target, "utf8").catch(() => "");
+      if (CONFLICT_MARKER.test(text)) markers.push(path);
+    }
+    return { inProgress, unmerged, markers };
+  }
+
+  /**
+   * `git merge-file -p --union` over three texts in a temporary folder under the factory's temp
+   * folder (design 7.4 and 12). The three texts are compared with LF line endings, so a CRLF
+   * checkout or a side with other line endings cannot turn the merge into a whole-file change; the
+   * result gets the line endings of `theirs`.
+   */
+  async unionMerge(input: { base: string; ours: string; theirs: string }): Promise<string> {
+    await mkdir(this.tempDir, { recursive: true });
+    const dir = await mkdtemp(join(this.tempDir, "u-"));
+    try {
+      const lf = (t: string) => t.replace(/\r\n/g, "\n");
+      await writeFile(join(dir, "o"), lf(input.ours), "utf8");
+      await writeFile(join(dir, "b"), lf(input.base), "utf8");
+      await writeFile(join(dir, "t"), lf(input.theirs), "utf8");
+      const out = await this.git(["merge-file", "-p", "--union", "o", "b", "t"], {
+        cwd: dir,
+        allowFailure: true,
+      });
+      if (out.exitCode < 0 || out.exitCode > 127) {
+        throw new Error(`git merge-file failed (exit ${out.exitCode}): ${out.stderr.trim()}`);
+      }
+      return input.theirs.includes("\r\n") ? out.stdout.replace(/\n/g, "\r\n") : out.stdout;
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /** The best common ancestor of two commits (`git merge-base`), or undefined when there is none. */
+  async mergeBase(project: Project, input: { a: string; b: string }): Promise<string | undefined> {
+    checkRef(input.a);
+    checkRef(input.b);
+    const out = await this.git(["merge-base", input.a, input.b], {
+      cwd: project.location,
+      allowFailure: true,
+    });
+    if (out.exitCode === 1) return undefined;
+    if (out.exitCode !== 0) {
+      throw new Error(`git merge-base ${input.a} ${input.b} failed: ${out.stderr.trim()}`);
+    }
+    return out.stdout.trim() || undefined;
+  }
+
+  /**
+   * The first-parent commits of the default branch from `from` to `to`, oldest first, with their
+   * committer emails, and whether `to` descends from `from` (design 5.9). Read-only.
+   */
+  async defaultBranchMoves(
+    project: Project,
+    input: { from: string; to: string },
+  ): Promise<{
+    forward: boolean;
+    commits: { sha: string; committerEmail: string; subject: string }[];
+  }> {
+    checkRef(input.from);
+    checkRef(input.to);
+    const cwd = project.location;
+    const forward = await this.isAncestor(cwd, input.from, input.to);
+    const out = await this.git(
+      [
+        "log",
+        "--first-parent",
+        "--reverse",
+        "--format=%H%x1f%ce%x1f%s%x1e",
+        `${input.from}..${input.to}`,
+      ],
+      { cwd },
+    );
+    const commits = out.stdout
+      .split("\x1e")
+      .map((r) => r.trim())
+      .filter((r) => r.length > 0)
+      .map((r) => {
+        const [sha, email, subject] = r.split("\x1f");
+        return { sha: sha as string, committerEmail: email ?? "", subject: subject ?? "" };
+      });
+    return { forward, commits };
   }
 
   /** Removes the temporary merge worktree, also one left by a crash. */

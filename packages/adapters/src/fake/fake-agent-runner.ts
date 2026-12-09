@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import {
   type AgentEngine,
@@ -248,6 +248,13 @@ const SCRIPT_KEYS = [
 
 type BuilderStep = {
   files: Record<string, string>;
+  /**
+   * Text added at the end of each file (created when missing), after `files` are written. A
+   * `{{taskId}}` in the text is replaced by the task id, so one script gives each task its own
+   * line (milestone 7 turns smoke).
+   */
+  append?: Record<string, string>;
+  /** The commit message; `{{taskId}}` is replaced by the task id. */
   commit?: string;
   output?: unknown;
   /** Waits this long before writing, to simulate a long step (runner crash tests). */
@@ -263,7 +270,7 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
   }
   const record = step as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!["files", "commit", "output", "delayMs", "toolCalls"].includes(key)) {
+    if (!["files", "append", "commit", "output", "delayMs", "toolCalls"].includes(key)) {
       throw new Error(`${where} has unknown key ${JSON.stringify(key)}`);
     }
   }
@@ -275,6 +282,20 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
     for (const [rel, content] of Object.entries(record.files)) {
       if (typeof content !== "string") throw new Error(`${where}.files[${rel}] must be a string`);
       files[rel] = content;
+    }
+  }
+  const append: Record<string, string> = {};
+  if (record.append !== undefined) {
+    if (
+      typeof record.append !== "object" ||
+      record.append === null ||
+      Array.isArray(record.append)
+    ) {
+      throw new Error(`${where}.append must be an object of path to text`);
+    }
+    for (const [rel, text] of Object.entries(record.append)) {
+      if (typeof text !== "string") throw new Error(`${where}.append[${rel}] must be a string`);
+      append[rel] = text;
     }
   }
   if (record.commit !== undefined && typeof record.commit !== "string") {
@@ -300,6 +321,7 @@ function parseBuilderStep(step: unknown, index: number): BuilderStep {
   }
   return {
     files,
+    ...(record.append !== undefined ? { append } : {}),
     ...(Array.isArray(calls) ? { toolCalls: calls as FakeToolCall[] } : {}),
     ...(typeof delay === "number" ? { delayMs: delay } : {}),
     ...(typeof record.commit === "string" ? { commit: record.commit } : {}),
@@ -331,10 +353,16 @@ function builderHandler(step: BuilderStep): FakeHandler {
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, content, "utf8");
     }
+    const withId = (text: string) => text.replaceAll("{{taskId}}", request.taskId);
+    for (const [rel, text] of Object.entries(step.append ?? {})) {
+      const abs = insideCwd(request.cwd, rel);
+      await mkdir(dirname(abs), { recursive: true });
+      await appendFile(abs, withId(text), "utf8");
+    }
     if (step.commit !== undefined) {
       const env = request.env ?? {};
       await git(["add", "-A"], { cwd: request.cwd, env });
-      await git(["commit", "-m", step.commit], { cwd: request.cwd, env });
+      await git(["commit", "-m", withId(step.commit)], { cwd: request.cwd, env });
     }
     return "output" in step ? { structuredOutput: step.output } : {};
   };

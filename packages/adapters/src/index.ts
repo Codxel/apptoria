@@ -183,6 +183,7 @@ export { integrityCheck, NewerSchemaError, snapshotTo } from "./sqlite/open.js";
 export { SqliteBrainEntryIndex } from "./sqlite/sqlite-brain-entry-index.js";
 export { type SpendRow, SqliteCostLedger } from "./sqlite/sqlite-cost-ledger.js";
 export { SqliteFailureStore } from "./sqlite/sqlite-failure-store.js";
+export { SqliteFileClaimStore } from "./sqlite/sqlite-file-claim-store.js";
 export { SqliteIntakeLedger } from "./sqlite/sqlite-intake-ledger.js";
 export { SqlitePreviewStore } from "./sqlite/sqlite-preview-store.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";

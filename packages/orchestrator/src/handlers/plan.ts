@@ -5,6 +5,8 @@ import { reviewingNote } from "../preview/advance.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { planReasons } from "../preview/feedback.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
+import { enterBuild } from "../turns/enter.js";
+import { releaseAndPromote } from "../turns/promote.js";
 import { readApproval, readSpec, requireAnalysis } from "./load.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
@@ -41,6 +43,9 @@ function resetBuildCursor(state: RunState): RunState {
  * first increment, as before. With it, the built increments are kept: the build goes on at the
  * first increment not built, or to review round 1 when every increment is built. `feedbackResume`
  * is removed only after the move, so a crash in between repeats the same move.
+ *
+ * Every move into `building` passes the turn check (milestone 7 design 5.4): the task may wait in
+ * `awaiting_turn` instead. The branch to `reviewing` only updates the claim.
  */
 async function resumeAfterPlan(
   ctx: Ctx,
@@ -49,22 +54,26 @@ async function resumeAfterPlan(
   note: string,
 ): Promise<void> {
   if (!state.feedbackResume) {
-    await writeRunState(ctx.d.runLog, ctx.ref, resetBuildCursor(state));
-    await moveTask(ctx, from, "building", note);
+    await enterBuild(ctx, { kind: "build", from, note }, resetBuildCursor);
     return;
   }
   const spec = await readSpec(ctx);
   const builtCount = state.feedbackResume.builtCount;
-  const next: RunState = {
-    ...without(state, "lastCiFailure", "blockedFrom"),
+  const cursor = (s: RunState): RunState => ({
+    ...without(s, "lastCiFailure", "blockedFrom"),
     incrementIndex: builtCount,
     attempt: 1,
-  };
+  });
   if (builtCount < spec.increments.length) {
-    await writeRunState(ctx.d.runLog, ctx.ref, next);
-    await moveTask(ctx, from, "building", `${note}; ${builtCount} increment(s) already built`);
+    await enterBuild(
+      ctx,
+      { kind: "build", from, note: `${note}; ${builtCount} increment(s) already built` },
+      cursor,
+    );
   } else {
-    await writeRunState(ctx.d.runLog, ctx.ref, { ...next, reviewRound: 1 });
+    await enterBuild(ctx, { kind: "claim_only" }, cursor);
+    const now = await requireRunState(ctx.d.runLog, ctx.ref);
+    await writeRunState(ctx.d.runLog, ctx.ref, { ...cursor(now), reviewRound: 1 });
     await moveTask(ctx, from, "reviewing", reviewingNote(state.workspace?.branch ?? ""));
   }
   const after = await requireRunState(ctx.d.runLog, ctx.ref);
@@ -184,6 +193,8 @@ async function applyDecision(
     case "cancelled":
       await moveTask(ctx, "plan_review", "cancelled", `Cancelled by ${decidedBy}`);
       await markTaskPreviewsRemoved(ctx, "cancelled");
+      // A plan under review after its build started holds files (milestone 7 design 5.3).
+      await releaseAndPromote(ctx, "cancelled");
       if (state.workspace) {
         const project = await ctx.d.projects.get({
           tenantId: ctx.task.tenantId,

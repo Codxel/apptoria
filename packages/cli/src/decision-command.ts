@@ -91,6 +91,11 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
             `The default branch moved and conflicts with the task. Send it back: ${prefix} reject ${id} --comments "Resolve the conflict with the default branch"`,
           );
           break;
+        case "busy":
+          io.err(
+            `Another merge of this product is in progress. Approve again in a minute: ${prefix} approve ${id}`,
+          );
+          break;
         case "branch_moved":
           io.err(
             `The branch changed after the review. Send it back for a fresh review: ${prefix} reject ${id} --comments "<what to change>"`,
@@ -100,6 +105,18 @@ export async function approveCommand(argv: string[], io: Io): Promise<number> {
           io.err(`See: ${prefix} review ${id}`);
       }
       return EXIT.blocked;
+    }
+    if (result.status === "syncing") {
+      // Milestone 7 design 9.2: the default branch moved; the change is synced first.
+      const by = result.mergedTasks.length > 0 ? ` by ${result.mergedTasks.join(", ")}` : "";
+      io.out(
+        `The default branch moved since this change was reviewed (${result.behindBy} commit${result.behindBy === 1 ? "" : "s"}${by}).`,
+      );
+      io.out(
+        "Syncing first. It merges under your approval when the tests pass and the risk is not higher; otherwise it comes back to you.",
+      );
+      io.out(`Follow: ${prefix} status ${id}`);
+      return await continueAndReport(app, io, env.tenantId, id);
     }
     const how = result.status === "already_merged" ? "was already merged" : "is merged";
     io.out(

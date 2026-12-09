@@ -54,6 +54,17 @@ const EDGES: [TaskState, TaskState][] = [
   ["plan_ready", "reviewing"],
   ["plan_review", "reviewing"],
   ["blocked", "verifying"],
+  // Milestone 7 additions (design 4.2): a plan waits for its turn, the turn comes, an invalid
+  // plan at build start goes back to the analysis, and the merge-time sync runs from risk.
+  ["plan_ready", "awaiting_turn"],
+  ["plan_review", "awaiting_turn"],
+  ["awaiting_turn", "building"],
+  ["building", "analyzing"],
+  ["risk", "verifying"],
+  ["risk", "building"],
+  ["verifying", "risk"],
+  ["automerge", "risk"],
+  ["human_review", "risk"],
 ];
 
 function buildTable(): Record<TaskState, readonly TaskState[]> {

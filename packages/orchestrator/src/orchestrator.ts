@@ -40,6 +40,13 @@ import { markTaskPreviewsRemoved } from "./preview/cleanup.js";
 import { type AddFeedbackInput, type AddFeedbackResult, addFeedback } from "./preview/feedback.js";
 import { type PreviewRequestResult, requestPreviewImpl } from "./preview/request.js";
 import { requireRunState, without, writeRunState } from "./run-state.js";
+import {
+  finishTurnMove,
+  releaseAndPromote,
+  type SkipTurnResult,
+  skipTurnNow,
+} from "./turns/promote.js";
+import { TurnKeeper } from "./turns/tick.js";
 
 /** `crashLimit`: the runner's crash limit; a `crash_limit` failure record is written (milestone 5 design 5.1). */
 export type BlockByFactoryOptions = { crashLimit?: { abandons: number } };
@@ -65,7 +72,25 @@ export type Orchestrator = {
    * `blocked -> risk` (blocked from risk or automerge), or `blocked -> analyzing`.
    */
   unblock(tenantId: string, taskId: string, instructions?: string): Promise<void>;
-  cancel(tenantId: string, taskId: string, by: string): Promise<void>;
+  /**
+   * Cancels the task under its lock. Its claim is released and tasks behind it are promoted
+   * (milestone 7 design 5.5); `started` lists the tasks whose turn came.
+   */
+  cancel(tenantId: string, taskId: string, by: string): Promise<CancelResult>;
+  /**
+   * The Operator skips a waiting task's turn (milestone 7 design 5.7), called only by
+   * `apptoria turn T-NNNN --skip`. Throws `TurnRefusedError` when the task does not wait. Does
+   * not continue the run; hand it to the runner or call `run`.
+   */
+  skipTurn(tenantId: string, taskId: string, by: string): Promise<SkipTurnResult>;
+  /** One repair pass over file turns (milestone 7 design 5.5), for the runner tick. */
+  tickTurns(tenantId: string): Promise<void>;
+  /**
+   * Finishes the move `awaiting_turn -> building` of a task whose claim already holds its files
+   * (milestone 7 design 11: a crash before the move), for `apptoria resume`. False when the claim
+   * does not hold, the task does not wait, or its lock is busy.
+   */
+  finishTurn(tenantId: string, taskId: string): Promise<boolean>;
   /**
    * Blocks the task from its current state with a note, for the runner (a run that crashed too
    * often) and housekeeping. Under the task lock; a task already blocked or finished is left as
@@ -158,6 +183,9 @@ export type Orchestrator = {
     input: AddFeedbackInput,
   ): Promise<AddFeedbackResult>;
 };
+
+/** What `cancel` did besides the move (milestone 7 design 9.2). */
+export type CancelResult = { started: string[] };
 
 /** `apptoria brain approve|apply` (milestone 5 design 7.2 and section 11). */
 export type BrainApplyInput = {
@@ -270,6 +298,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         }
         await moveTask(ctx, record.state, "cancelled", `Cancelled by ${by}`);
         await markTaskPreviewsRemoved(ctx, "cancelled");
+        // Milestone 7 design 5.5: the files are free; tasks behind it may start.
+        const started = await releaseAndPromote(ctx, "cancelled");
         const state = await requireRunState(d.runLog, ctx.ref);
         if (state.workspace) {
           const project = await d.projects.get({
@@ -280,7 +310,19 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             await d.host.removeWorkspace(project, state.workspace, { deleteBranchIfEmpty: true });
           }
         }
+        return { started };
       }),
+
+    skipTurn: (tenantId, taskId, by) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx) => skipTurnNow(ctx, by)),
+
+    tickTurns: (tenantId) => new TurnKeeper(d, tenantId).tick(),
+
+    finishTurn: async (tenantId, taskId) => {
+      const row = await d.claims?.get(ref(tenantId, taskId));
+      if (row?.status !== "holding") return false;
+      return finishTurnMove(d, row);
+    },
 
     blockByFactory: (tenantId, taskId, note, options = {}) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {

@@ -230,4 +230,27 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX previews_by_status ON previews (tenant_id, status, desired);
   CREATE INDEX previews_by_project ON previews (tenant_id, project_id, requested_at);
   `,
+  // Migration 7 (docs/design/milestone-7.md 3.1): one table, who holds which files of a product
+  // and the line of tasks that wait. Additive; no task is touched. `seq` is the place in line,
+  // set once and never reused.
+  `
+  CREATE TABLE file_claims (
+    tenant_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    entries TEXT NOT NULL,
+    plan_version INTEGER NOT NULL,
+    queued_at TEXT NOT NULL,
+    turn_at TEXT,
+    released_at TEXT,
+    release_reason TEXT,
+    skipped_by TEXT,
+    skipped_at TEXT,
+    stale_notified_at TEXT,
+    PRIMARY KEY (tenant_id, task_id)
+  );
+  CREATE INDEX file_claims_open ON file_claims (tenant_id, project_id, status, seq);
+  `,
 ];

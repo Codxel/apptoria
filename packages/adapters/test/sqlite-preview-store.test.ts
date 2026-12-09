@@ -62,10 +62,10 @@ describe("migration 6 and SqlitePreviewStore (Q10)", () => {
     old.close();
 
     open();
-    expect(MIGRATIONS).toHaveLength(6);
+    expect(MIGRATIONS.length).toBeGreaterThanOrEqual(6);
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(schemaVersionOf(db)).toBe(6);
+      expect(schemaVersionOf(db)).toBe(MIGRATIONS.length);
       const tables = (
         db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
           name: string;

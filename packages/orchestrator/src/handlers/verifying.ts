@@ -3,20 +3,22 @@ import {
   type CiCheck,
   type CiReport,
   CiReportSchema,
+  type SyncRecord,
   type Workspace,
 } from "@apptoria/core";
 import { writeCost } from "../budget.js";
-import { block, type Ctx, ensureWorkspace, event, moveTask } from "../context.js";
+import { block, type Ctx, ensureWorkspace, event, loadProject, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
 import { afterGreen } from "../preview/advance.js";
 import { requireRunState, writeRunState } from "../run-state.js";
+import { syncRoundOf } from "../sync/carry.js";
 import { discoverVerification } from "../verify/discover.js";
 import { runChecks } from "../verify/run-checks.js";
 import { isLastAttemptOfCycle } from "./cursor.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
-import { currentUnit } from "./unit.js";
+import { type BuildUnit, currentUnit } from "./unit.js";
 
 export { reviewingNote } from "../preview/advance.js";
 
@@ -40,15 +42,19 @@ async function unitStartSha(ctx: Ctx, unitId: string): Promise<string | undefine
 async function commitCheck(
   ctx: Ctx,
   ws: Workspace,
-  unitId: string,
+  unit: BuildUnit,
   attempt: number,
 ): Promise<{ check: CiCheck; headSha: string }> {
+  const unitId = unit.id;
   const started = Date.now();
   const head = await ctx.d.host.head(ws);
   const report = BuildReportSchema.safeParse(
     await ctx.d.runLog.readJson(ctx.ref, `${paths.build(unitId, attempt)}/build-report.json`),
   );
-  const startSha = (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
+  // Milestone 7 design 6.4: a sync round starts at the reviewed head, so the merge counts.
+  const sync = unit.kind === "fix" ? await syncRoundOf(ctx, unit.round) : undefined;
+  const startSha =
+    sync?.reviewedHeadSha ?? (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
   const commits = startSha ? await ctx.d.host.commitsSince(ws, startSha) : [];
   const problems: string[] = [];
   if (commits.length === 0) {
@@ -64,6 +70,8 @@ async function commitCheck(
   if (report.success && report.data.status === "failed") {
     problems.push(`The builder did not finish: ${report.data.summary}`);
   }
+  // Milestone 7 design 6.4: a sync round also needs the merge concluded and no markers left.
+  if (sync) problems.push(...(await syncCommitProblems(ctx, ws, sync, head.sha)));
   const output = [
     `HEAD ${head.sha}`,
     `${commits.length} commit(s) since ${startSha ?? "the increment start"}`,
@@ -79,6 +87,37 @@ async function commitCheck(
       ...(problems.length > 0 ? { reason: problems.join(" ") } : {}),
     },
   };
+}
+
+/** The three commit-check rules of a sync round (milestone 7 design 6.4), as sentences. */
+async function syncCommitProblems(
+  ctx: Ctx,
+  ws: Workspace,
+  sync: SyncRecord,
+  headSha: string,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const merge = await ctx.d.host.mergeState(ws, sync.conflicts);
+  if (merge.inProgress) {
+    problems.push(
+      "A merge is still in progress. Resolve every conflict, stage the files with git add, and conclude the merge with git commit.",
+    );
+  }
+  const project = await loadProject(ctx);
+  const base = await ctx.d.host
+    .mergeBase(project, { a: sync.defaultSha, b: headSha })
+    .catch(() => undefined);
+  if (base !== sync.defaultSha) {
+    problems.push(
+      `The default branch at ${sync.defaultSha.slice(0, 12)} is no longer part of this branch: the merge was lost. Do not use git reset, git stash, or git restore --staged while a merge is in progress; the factory starts the merge again on the next attempt.`,
+    );
+  }
+  if (merge.markers.length > 0) {
+    problems.push(
+      `Conflict markers remain at the start of a line in: ${merge.markers.join(", ")}. Resolve them, then commit.`,
+    );
+  }
+  return problems;
 }
 
 function lastLines(check: CiCheck, count = 5): string {
@@ -124,7 +163,7 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   if (existing.success) {
     report = existing.data;
   } else {
-    const commit = await commitCheck(ctx, ws, unit.id, state.attempt);
+    const commit = await commitCheck(ctx, ws, unit, state.attempt);
     const plan = await discoverVerification({
       host: ctx.d.host,
       project,

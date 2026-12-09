@@ -118,6 +118,10 @@ describe.skipIf(!built)("merge hooks with the real CLI (X1)", { timeout: 180_000
     Object.assign(env, {
       APPTORIA_HOME: home,
       APPTORIA_AGENT_RUNNER: "fake",
+      // Several tasks of one product with the same script: the milestone 1 to 6 scenarios, no turns,
+      // and no merge-time sync (the approval merges the reviewed head as before).
+      APPTORIA_TURNS: "off",
+      APPTORIA_SYNC: "off",
       APPTORIA_FAKE_SCRIPT: join(base, "script.json"),
       APPTORIA_CONFIG: join(base, "config.mjs"),
     });

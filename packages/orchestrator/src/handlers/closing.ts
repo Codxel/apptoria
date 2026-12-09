@@ -30,6 +30,7 @@ import { collectLearningInput, learningSignals, relatedEntries } from "../learni
 import { buildProposal } from "../learning/proposal.js";
 import { type LearningSwitches, learningSwitches } from "../learning/switches.js";
 import { recordPreviewFailures } from "../preview/cleanup.js";
+import { releaseAndPromote } from "../turns/promote.js";
 import { applyBrainChange, readProposal, writeProposal } from "./merge.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
@@ -48,6 +49,8 @@ const PREFIX = "apptoria";
  * `automerge`. Moves on to the learning step.
  */
 export async function handleMerged(ctx: Ctx): Promise<Outcome> {
+  // Milestone 7 design 5.5: the files are free; the next task in line starts. Never fails here.
+  await releaseAndPromote(ctx, "merged");
   await moveTask(ctx, "merged", "learning", MERGED_NOTE);
   return "continue";
 }

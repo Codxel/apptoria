@@ -225,7 +225,7 @@ function planInstructions(language: string): string {
     "Choose the stack with a client-safe reason: the existing codebase first, then the product brain, then the default web stack.",
     "Write verifiable acceptance criteria (ids AC1, AC2, ...), each with checkedBy and the pointIds it covers.",
     "Split the work into usable increments in build order (ids I1, I2, ...), each listing its criteria and a short description of what to build. Every criterion belongs to at least one increment. Small tasks get exactly one increment.",
-    "List affectedFiles from the repository: the files you expect to create or change.",
+    "List affectedFiles: every file you expect to create or change, as a path from the repository root with forward slashes. Name a folder (ending in /) only when this task creates several new files in it that you cannot name yet. Other tasks of this product wait for the files you list, so do not list files you only read, and do not list a parent folder to be safe.",
     "Declare sensitiveAreas (data_model, auth, payments) honestly, and contradictsBrain with the exact path and an explanation for every conflict with an accepted decision.",
     `goal, stack, scope, outOfScope, criterion texts, and increment titles and descriptions ${fill(CLIENT_SAFE_RULE, { language })} your own reasoning, which is not part of the output.`,
     "Set language to the task language.",

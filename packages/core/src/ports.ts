@@ -17,6 +17,7 @@ import type { Answer, InternalQuestionnaire } from "./questionnaire.js";
 import type { ScreenshotSkipCode } from "./review-bundle.js";
 import type { Lease, LeaseOutcome, RunnerInfo, WorkerExit } from "./runner.js";
 import type { Task, TaskRecord, TaskSource, TaskState } from "./task.js";
+import type { ClaimBlocker, ClaimEntry, ClaimStatus, FileClaim } from "./turns.js";
 
 /** Data needed to create a task. The store assigns the ID. */
 export type NewTask = Omit<Task, "id" | "createdAt">;
@@ -334,7 +335,67 @@ export interface ProjectHost {
   removeSnapshot(project: Project, name: string): Promise<boolean>;
   /** Tracked files of a workspace, with forward slashes (`git ls-files`). */
   listFiles(ws: Workspace): Promise<string[]>;
+
+  // Milestone 7 (design 8.2).
+
+  /**
+   * Files changed between two commits, limited to `paths` (files, or folders as prefixes) when
+   * given, taken literally. No worktree needed. `patch` adds the unified patch of those files.
+   */
+  compare(
+    project: Project,
+    input: { from: string; to: string; paths?: string[]; patch?: boolean },
+  ): Promise<{ files: CompareFile[]; patch?: string }>;
+  /**
+   * Merges the default branch at `targetSha` into the workspace branch. `commit: false` leaves a
+   * clean merge staged and uncommitted. A fast-forward is taken when the branch has no commit of
+   * its own. Factory identity, hooks off. Called with a merge in progress it answers from the
+   * index. On GitHub: "update branch".
+   */
+  mergeDefaultInto(ws: Workspace, input: MergeDefaultInput): Promise<MergeDefaultResult>;
+  /** Writes these files in a merge in progress and stages them. */
+  resolveMergePaths(ws: Workspace, files: { path: string; text: string }[]): Promise<void>;
+  /** Commits a merge in progress whose paths are all resolved. Throws when unmerged paths remain. */
+  concludeMerge(ws: Workspace, input: { message: string }): Promise<{ headSha: string }>;
+  /** Whether a merge is in progress, its unmerged paths, and files of `check` with a conflict marker. */
+  mergeState(
+    ws: Workspace,
+    check?: string[],
+  ): Promise<{ inProgress: boolean; unmerged: string[]; markers: string[] }>;
+  /** `git merge-file -p --union` over three texts; the result keeps the line endings of `theirs`. */
+  unionMerge(input: { base: string; ours: string; theirs: string }): Promise<string>;
+  /**
+   * The best common ancestor of two commits, or undefined when they share none (milestone 7
+   * design 6.2: the base `B` of a sync). Read-only.
+   */
+  mergeBase(project: Project, input: { a: string; b: string }): Promise<string | undefined>;
+  /** The first-parent commits of the default branch from `from` to `to`, and whether `to` descends from `from`. */
+  defaultBranchMoves(
+    project: Project,
+    input: { from: string; to: string },
+  ): Promise<{
+    forward: boolean;
+    /** `subject` names the merged task in a factory merge (`Merge T-0041: ...`), for the notice. */
+    commits: { sha: string; committerEmail: string; subject?: string }[];
+  }>;
 }
+
+/** One file of `ProjectHost.compare`. A rename carries its old path. */
+export type CompareFile = {
+  path: string;
+  oldPath?: string;
+  status: "added" | "modified" | "deleted" | "renamed";
+  additions: number;
+  deletions: number;
+  binary: boolean;
+};
+
+export type MergeDefaultInput = { targetSha: string; message?: string; commit?: boolean };
+
+export type MergeDefaultResult =
+  | { status: "up_to_date" | "fast_forwarded" | "merged"; headSha: string }
+  | { status: "ready" }
+  | { status: "conflicts"; files: string[] };
 
 /** The result of pushing one ref (design 10). */
 export type PushResult = {
@@ -620,12 +681,18 @@ export interface BrainEntryIndex {
   ): Promise<BrainEntryRow[]>;
 }
 
-/** One holder per product and name at a time. Phase 1: a pid lock file. Phase 2: an advisory lock. */
+/** The names of the product locks: brain changes, and the last check and merge (milestone 7 6.11). */
+export type ProjectLockName = "brain" | "merge";
+
+/**
+ * One holder per product and name at a time. Phase 1: a pid lock file. Phase 2: an advisory lock.
+ * Lock order is always `brain` then `merge`.
+ */
 export interface ProjectLocks {
   /** Undefined when another live holder kept it for `waitMs`. */
   acquire(
     ref: ProjectRef,
-    name: "brain",
+    name: ProjectLockName,
     waitMs: number,
   ): Promise<{ release(): Promise<void> } | undefined>;
 }
@@ -780,4 +847,32 @@ export interface PreviewHost {
 /** Opens a URL in the Operator's browser. Only `apptoria preview --open` calls it. */
 export interface UrlOpener {
   open(url: string): Promise<{ ok: true } | { ok: false; detail: string }>;
+}
+
+// Milestone 7 ports (design 8.1).
+
+/** Who holds which files of a product, and the line of tasks that wait. Phase 1: SQLite. */
+export interface FileClaimStore {
+  /** The turn check in one transaction (design 5.4 step 4). */
+  enter(input: {
+    ref: TaskRef;
+    projectId: string;
+    planVersion: number;
+    entries: ClaimEntry[];
+  }): Promise<{ claim: FileClaim; blockers: ClaimBlocker[] }>;
+  get(ref: TaskRef): Promise<FileClaim | undefined>;
+  /** Open rows by default, in line order. */
+  list(
+    tenantId: string,
+    filter?: { projectId?: string; statuses?: ClaimStatus[] },
+  ): Promise<FileClaim[]>;
+  /** The blockers of a task now (status, the CLI). Empty for a holding or released row. */
+  blockers(ref: TaskRef): Promise<ClaimBlocker[]>;
+  /** Adds entries to a holding row (built files, a new plan); returns the open claims they overlap. */
+  addEntries(ref: TaskRef, entries: ClaimEntry[], planVersion?: number): Promise<ClaimBlocker[]>;
+  skip(ref: TaskRef, by: string): Promise<FileClaim | undefined>;
+  release(ref: TaskRef, reason: "merged" | "cancelled"): Promise<boolean>;
+  /** Promotes every waiting row of the product that nothing ahead blocks; returns them. */
+  promote(ref: ProjectRef): Promise<FileClaim[]>;
+  markStaleNotified(ref: TaskRef): Promise<void>;
 }

@@ -99,6 +99,7 @@ describe("the web stack profile", () => {
   it("renders a factory.json the product config accepts, and an accepted decision", () => {
     const json = JSON.parse(renderTemplate(read("brain/factory.json"), VALUES));
     expect(ProjectVerifyConfigSchema.parse(json)).toMatchObject({
+      stack: "web",
       ui: { enabled: true, start: "npm run dev", url: "http://localhost:3000" },
       risk: { critical: [] },
     });

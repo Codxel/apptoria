@@ -18,8 +18,11 @@ export const VerdictSchema = z
     round: z.number().int().min(1),
     headSha: z.string(),
     decision: z.enum(["approve", "changes_requested"]),
-    /** `operator`: a change request from `apptoria reject` (milestone 3 design 3.4). */
-    decidedBy: z.enum(["approver", "rule", "operator"]),
+    /**
+     * `operator`: a change request from `apptoria reject` (milestone 3 design 3.4). `factory`: the
+     * round a merge-time sync opened (milestone 7 design 6.4).
+     */
+    decidedBy: z.enum(["approver", "rule", "operator", "factory"]),
     /**
      * Prioritized changes for the builder, highest priority first. An Operator change request
      * has one change per paragraph of the comments and no `findingId`.

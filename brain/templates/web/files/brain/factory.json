@@ -1,4 +1,5 @@
 {
+  "stack": "web",
   "ui": {
     "enabled": true,
     "start": "npm run dev",

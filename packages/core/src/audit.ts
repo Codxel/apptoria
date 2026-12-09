@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AudienceSchema } from "./audience.js";
 import { MachineSchema } from "./config.js";
 import { FailureCauseSchema } from "./failure.js";
+import { RiskLevelSchema } from "./risk.js";
 import { TaskStateSchema } from "./task.js";
 
 export const StepSchema = z.enum([
@@ -87,7 +88,8 @@ export const RunEventSchema = z.strictObject({
   taskId: z.string(),
   tenantId: z.string(),
   projectId: z.string(),
-  type: z.enum(["transition", "step_started", "step_finished", "hook_denied", "notice"]),
+  /** `turn` (milestone 7 design 3.5): data `status`, `behind`, `paths`, `skippedBy`. */
+  type: z.enum(["transition", "step_started", "step_finished", "hook_denied", "notice", "turn"]),
   from: TaskStateSchema.nullable().optional(),
   to: TaskStateSchema.optional(),
   step: z.string().optional(),
@@ -145,6 +147,24 @@ export const RunStateSchema = z.strictObject({
   consumedFeedback: z.array(z.string()).optional(),
   /** The task was counted for the product's `every_n_tasks` counter. */
   previewCounted: z.boolean().optional(),
+  /** Syncs made for this task (milestone 7 design 3.5). */
+  syncCount: z.number().int().min(0).optional(),
+  /** New plans after an invalid plan at build start (milestone 7 design 5.6). */
+  replanCount: z.number().int().min(0).optional(),
+  /**
+   * The Operator approved a change whose default branch moved (milestone 7 design 6.8): it merges
+   * under this approval after a sync that needed no builder, when the risk did not rise.
+   */
+  pendingApproval: z
+    .strictObject({
+      decidedBy: z.string().min(1),
+      decidedAt: z.iso.datetime(),
+      comments: z.string().optional(),
+      reviewedHeadSha: z.string(),
+      /** The risk the Operator approved; null when they decided before a classification. */
+      risk: RiskLevelSchema.nullable(),
+    })
+    .optional(),
   /** `false` when the task was created with `--no-auto-merge`. Undefined means on. */
   autoMerge: z.boolean().optional(),
   /** The step failure that last blocked the task; cleared by a successful run of that step. */

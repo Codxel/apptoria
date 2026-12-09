@@ -23,6 +23,7 @@ import {
 } from "@apptoria/core";
 import { isRunnable } from "@apptoria/orchestrator";
 import { type RiskMark, riskMarker } from "./hints.js";
+import { renderWaitingForTurn, type WaitingTurn, waitersSuffix } from "./turn-view.js";
 
 /** Per-task extras from the run folder, when `run.json` exists. */
 export type StatusDetails = Map<string, { spentUsd?: number; branch?: string; risk?: RiskMark }>;
@@ -35,6 +36,8 @@ export type RunnerBoard = {
   now: Date;
   /** Previews the live runner serves, and the most it serves at once (milestone 6 design 11.2). */
   previews?: { running: number; max: number };
+  /** Tasks that wait for a turn on files, with their blockers (milestone 7 design 9.2). */
+  turns?: WaitingTurn[];
 };
 
 /** States in the closing "Waiting for you" block; `risk` only for a manual task (`waitsForOperator`). */
@@ -133,9 +136,12 @@ export function renderStatus(
         const next = hints(record)[0] ?? `Details: ${prefix} status ${record.task.id}`;
         const risk = details.get(record.task.id)?.risk;
         const mark = record.state === "human_review" && risk ? `${riskMarker(risk)}  ` : "";
-        lines.push(`  ${record.task.id}  ${record.state}  ${mark}${next}`);
+        const waiters = waitersSuffix(record.task.id, board.turns ?? []);
+        lines.push(`  ${record.task.id}  ${record.state}  ${mark}${next}${waiters}`);
       }
     }
+    const states = new Map(records.map((r) => [r.task.id, r.state]));
+    lines.push(...renderWaitingForTurn(board.turns ?? [], (id) => states.get(id), board.now));
   }
   return lines.join("\n");
 }
@@ -172,6 +178,8 @@ export type TaskDetail = {
   failureClasses?: Partial<Record<FailureClass, number>>;
   /** The preview mode, one line per preview, and the feedback line (milestone 6 design 11.2). */
   previews?: { mode: string; lines: string[]; feedback: string };
+  /** Expected files, the turn, the build start, syncs (milestone 7 design 9.2), after `Branch:`. */
+  turnLines?: string[];
 };
 
 /** The text without its closing period. */
@@ -205,7 +213,11 @@ export function decisionSummary(d: MergeDecision): string {
   const merge = d.merge
     ? `, merged into ${d.merge.baseBranch} as ${d.merge.mergeSha.slice(0, 12)}`
     : "";
-  return `${d.decision} by ${d.decidedBy}${risk} at ${d.decidedAt}${merge}`;
+  // Milestone 7 design 6.8: an approval carried over a sync names the head the Operator approved.
+  const carried = d.carriedFromHeadSha
+    ? `, approved at ${d.carriedFromHeadSha.slice(0, 12)} and carried over the sync`
+    : "";
+  return `${d.decision} by ${d.decidedBy}${risk} at ${d.decidedAt}${carried}${merge}`;
 }
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -224,6 +236,7 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
     lines.push(`Analysis round: ${run.round}${plan}`);
     if (run.workspace) lines.push(`Branch: ${run.workspace.branch}`);
   }
+  if (detail.turnLines) lines.push(...detail.turnLines);
   if (run?.reviewRound !== undefined) {
     lines.push(`Review round: ${run.reviewRound}`);
   }
@@ -268,7 +281,8 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   if (detail.failureClasses) {
     const parts = Object.entries(detail.failureClasses)
       .filter(([, n]) => (n ?? 0) > 0)
-      .map(([c, n]) => `${c} ${n}`);
+      // Class none (an overlap at a sync, milestone 7) is no one's mistake.
+      .map(([c, n]) => `${c === "none" ? "no fault" : c} ${n}`);
     lines.push(`Failure records: ${parts.length > 0 ? parts.join(", ") : "none"}`);
   }
   if (cost) {

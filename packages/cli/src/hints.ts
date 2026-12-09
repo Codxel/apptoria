@@ -101,6 +101,14 @@ export function nextStepHints(
         `Then: ${prefix} approve ${id} to merge it into the default branch, or ${prefix} reject ${id} --comments "<what to change>"`,
         `Or: ${prefix} resume ${id} to classify it and let a low-risk change merge on its own`,
       ];
+    case "awaiting_turn": {
+      // The note names the task ahead (milestone 7 design 9.2).
+      const ahead = /\bbehind (T-\d+)/.exec(record.note ?? "")?.[1];
+      return [
+        `${ahead ? `Waits for ${ahead}. ` : "Waits for its turn. "}Details: ${prefix} turn ${id}`,
+        `Or skip the turn: ${prefix} turn ${id} --skip`,
+      ];
+    }
     case "blocked":
       return [
         `Run: ${prefix} resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>  (or ${prefix} cancel ${id})`,

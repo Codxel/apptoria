@@ -17,6 +17,10 @@ export const paths = {
   /** The spec of plan version N, copied before preview feedback replaces it (milestone 6 9.2). */
   specVersion: (n: number) => `01-spec/spec.v${n}.json`,
   specMd: "01-spec/output.md",
+  // Milestone 7 design section 2: file turns.
+  claim: "01-spec/claim.json",
+  turn: "01-spec/turn.json",
+  turnNote: "01-spec/turn-note.md",
   specMeta: "01-spec/meta.json",
   build: (incrementId: string, attempt: number) => `02-build/${incrementId}-a${attempt}`,
   verify: (incrementId: string, attempt: number) => `03-verify/${incrementId}-a${attempt}`,
@@ -39,6 +43,13 @@ export const paths = {
   risk: "06-risk/risk.json",
   risks: "06-risk/risks.jsonl",
   riskGate: "06-risk/risk-gate.json",
+  /** Every risk-gate check, appended (milestone 7 design 3.5); `risk-gate.json` is the latest. */
+  riskGates: "06-risk/risk-gates.jsonl",
+  // Milestone 7 design section 2: merge-time sync.
+  syncFolder: (round: number) => `06-risk/sync/round-${round}`,
+  sync: (round: number) => `06-risk/sync/round-${round}/sync.json`,
+  syncCombine: (round: number) => `06-risk/sync/round-${round}/combine.json`,
+  syncInstallLog: (round: number) => `06-risk/sync/round-${round}/install.log`,
   decision: "06-risk/decision.json",
   decisions: "06-risk/decisions.jsonl",
   backlog: "backlog.jsonl",

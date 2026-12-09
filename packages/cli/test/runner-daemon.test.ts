@@ -102,6 +102,8 @@ function fixture(builderDelayMs: number): Fixture {
   Object.assign(env, {
     APPTORIA_HOME: home,
     APPTORIA_AGENT_RUNNER: "fake",
+    // Several tasks of one product with the same script: the milestone 1 to 6 scenarios, no turns.
+    APPTORIA_TURNS: "off",
     APPTORIA_FAKE_SCRIPT: join(base, "script.json"),
     APPTORIA_CONFIG: join(base, "config.mjs"),
   });

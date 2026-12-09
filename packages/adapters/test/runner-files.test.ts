@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  rmSync,
   utimesSync,
   writeFileSync,
   writeSync,
@@ -202,6 +203,30 @@ describe("fake builder delayMs", () => {
     expect(() => FakeAgentRunner.fromScript({ builder: [{ files: {}, delayMs: -1 }] })).toThrow(
       "builder[0].delayMs must be a number of milliseconds",
     );
+  });
+});
+
+describe("fake builder append", () => {
+  it("appends a line per task with its id and rejects a bad value", async () => {
+    expect(() =>
+      FakeAgentRunner.fromScript({ builder: [{ files: {}, append: { a: 1 } }] }),
+    ).toThrow("builder[0].append[a] must be a string");
+    const dir = mkdtempSync(join(tmpdir(), "apptoria-fake-append-"));
+    try {
+      writeFileSync(join(dir, "notes.md"), "# Notes\n");
+      const step = { files: {}, append: { "notes.md": "- from {{taskId}}\n", "new/x.txt": "x\n" } };
+      const runner = FakeAgentRunner.fromScript({ builder: [step, step] });
+      const request = (taskId: string) =>
+        ({ machine: "builder", taskId, cwd: dir }) as unknown as Parameters<typeof runner.run>[0];
+      await runner.run(request("T-0001"));
+      await runner.run(request("T-0002"));
+      expect(readFileSync(join(dir, "notes.md"), "utf8")).toBe(
+        "# Notes\n- from T-0001\n- from T-0002\n",
+      );
+      expect(readFileSync(join(dir, "new", "x.txt"), "utf8")).toBe("x\nx\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

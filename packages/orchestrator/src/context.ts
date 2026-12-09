@@ -11,6 +11,7 @@ import type {
   EngineCatalog,
   FactoryConfig,
   FailureStore,
+  FileClaimStore,
   IntakeChannel,
   IntakeCursors,
   IntakeLedger,
@@ -122,6 +123,11 @@ export type OrchestratorDeps = {
    * CLI wires it; without it no "not served" notice is sent.
    */
   runnerLive?: () => Promise<boolean>;
+  /**
+   * Who holds which files of a product, and the line of tasks that wait (milestone 7 design 5.4).
+   * Without it there are no turns: every approved plan builds at once.
+   */
+  claims?: FileClaimStore;
 };
 
 /** The capturer used when none is given: every capture is skipped as not configured. */

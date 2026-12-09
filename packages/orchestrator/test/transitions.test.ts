@@ -40,18 +40,20 @@ describe("ALLOWED_TRANSITIONS", () => {
   it("adds exactly two edges in milestone 4: automerge -> human_review and blocked -> risk (O12)", () => {
     expect(canTransition("automerge", "human_review")).toBe(true);
     expect(canTransition("blocked", "risk")).toBe(true);
+    // risk -> verifying, risk -> building, and automerge -> risk are milestone 7 additions.
     expect([...ALLOWED_TRANSITIONS.risk].sort()).toEqual(
-      ["automerge", "blocked", "cancelled", "human_review"].sort(),
+      ["automerge", "blocked", "building", "cancelled", "human_review", "verifying"].sort(),
     );
     expect([...ALLOWED_TRANSITIONS.automerge].sort()).toEqual(
-      ["blocked", "cancelled", "human_review", "merged"].sort(),
+      ["blocked", "cancelled", "human_review", "merged", "risk"].sort(),
     );
     // blocked -> verifying is the milestone 6 addition (design 4.1).
     expect([...ALLOWED_TRANSITIONS.blocked].sort()).toEqual(
       ["analyzing", "building", "cancelled", "reviewing", "risk", "verifying"].sort(),
     );
+    // human_review -> risk is a milestone 7 addition.
     expect([...ALLOWED_TRANSITIONS.human_review].sort()).toEqual(
-      ["blocked", "building", "cancelled", "merged"].sort(),
+      ["blocked", "building", "cancelled", "merged", "risk"].sort(),
     );
   });
 
@@ -70,6 +72,28 @@ describe("ALLOWED_TRANSITIONS", () => {
     expect([...ALLOWED_TRANSITIONS.previewing].sort()).toEqual(
       ["analyzing", "blocked", "building", "cancelled", "reviewing"].sort(),
     );
+  });
+
+  it("adds the nine edges of milestone 7 (design 4.2); awaiting_turn has no handler", () => {
+    const edges: [string, string][] = [
+      ["plan_ready", "awaiting_turn"],
+      ["plan_review", "awaiting_turn"],
+      ["awaiting_turn", "building"],
+      ["building", "analyzing"],
+      ["risk", "verifying"],
+      ["risk", "building"],
+      ["verifying", "risk"],
+      ["automerge", "risk"],
+      ["human_review", "risk"],
+    ];
+    for (const [from, to] of edges) {
+      expect(canTransition(from as never, to as never), `${from} -> ${to}`).toBe(true);
+    }
+    expect([...ALLOWED_TRANSITIONS.awaiting_turn].sort()).toEqual(
+      ["blocked", "building", "cancelled"].sort(),
+    );
+    expect(canTransition("queued", "awaiting_turn")).toBe(false);
+    expect(canTransition("awaiting_turn", "reviewing")).toBe(false);
   });
 
   it("refuses edges that are not in the lifecycle", () => {
