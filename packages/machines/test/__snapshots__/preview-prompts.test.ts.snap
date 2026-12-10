@@ -226,7 +226,8 @@ exports[`prompt snapshots (A5) > matches the plan snapshot with previews and bui
       "impact": "medium",
       "areas": [
         "ui"
-      ]
+      ],
+      "areaEffect": "touches"
     }
   ],
   "questions": [],
@@ -264,6 +265,6 @@ These increments are already built and verified. Return them first and unchanged
 </built_increments>
 
 Write the client-facing fields in English.",
-  "promptVersion": "bb1c8343f605",
+  "promptVersion": "91875d95fc0e",
 }
 `;

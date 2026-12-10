@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ProjectVerifyConfigSchema } from "../src/project.js";
 import {
+  combineMarkdownSections,
   combinePackageJson,
   lockfileCommands,
   onlyAddedLines,
   resolveSharedFiles,
   SHARED_FILE_DEFAULTS,
+  sharedRuleOf,
 } from "../src/shared-files.js";
 
 describe("resolveSharedFiles and the brain/factory.json schema (TK7)", () => {
@@ -22,6 +24,7 @@ describe("resolveSharedFiles and the brain/factory.json schema (TK7)", () => {
       "pnpm-lock.yaml:lockfile",
       "package-lock.json:lockfile",
       "yarn.lock:lockfile",
+      "PREVIEW.md:markdown_sections",
     ]);
   });
 
@@ -280,5 +283,115 @@ describe("lockfileCommands (TK13)", () => {
     expect(lockfileCommands("pnpm")).toBe("pnpm install --no-frozen-lockfile");
     expect(lockfileCommands("yarn")).toBe("yarn install");
     expect(lockfileCommands("bun")).toBe("bun install");
+  });
+});
+
+describe("combineMarkdownSections (milestone 8 item 11)", () => {
+  const base = "# Preview\n\nTry the app.\n\n## Test users\n\n- admin@example.test\n";
+
+  it("takes the union of sections added on both sides", () => {
+    const ours = `${base}\n## Orders\n\nOpen /orders.\n`;
+    const theirs = `${base}\n## Shipments\n\nOpen /shipments.\n`;
+    const r = combineMarkdownSections({ base, ours, theirs });
+    expect(r).toEqual({
+      ok: true,
+      text: `${base}\n## Shipments\n\nOpen /shipments.\n\n## Orders\n\nOpen /orders.\n`,
+    });
+  });
+
+  it("keeps a section where this change put it", () => {
+    const ours =
+      "# Preview\n\nTry the app.\n\n## Orders\n\nOpen /orders.\n\n## Test users\n\n- admin@example.test\n";
+    const r = combineMarkdownSections({ base, ours, theirs: base });
+    expect(r).toEqual({ ok: true, text: ours });
+  });
+
+  it("combines a section both sides only added lines to", () => {
+    const ours = `${base}- driver@example.test\n`;
+    const theirs = `${base}- clerk@example.test\n`;
+    const r = combineMarkdownSections({ base, ours, theirs });
+    expect(r).toEqual({
+      ok: true,
+      text: `${base}- clerk@example.test\n- driver@example.test\n`,
+    });
+  });
+
+  it("takes the side that changed a section", () => {
+    const theirs = base.replace("Try the app.", "Try the app on a phone too.");
+    expect(combineMarkdownSections({ base, ours: base, theirs })).toEqual({
+      ok: true,
+      text: theirs,
+    });
+    expect(combineMarkdownSections({ base, ours: theirs, theirs: base })).toEqual({
+      ok: true,
+      text: theirs,
+    });
+  });
+
+  it("creates the file from two new versions with no base", () => {
+    const ours = "# Preview\n\n## Orders\n\nOpen /orders.\n";
+    const theirs = "# Preview\n\n## Shipments\n\nOpen /shipments.\n";
+    const r = combineMarkdownSections({ base: undefined, ours, theirs });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.text).toBe(
+        "# Preview\n\n## Shipments\n\nOpen /shipments.\n\n## Orders\n\nOpen /orders.\n",
+      );
+    }
+  });
+
+  it("refuses a section both sides rewrote, and a removal against a change", () => {
+    const ours = base.replace("Try the app.", "Try it here.");
+    const theirs = base.replace("Try the app.", "Try it there.");
+    expect(combineMarkdownSections({ base, ours, theirs })).toMatchObject({ ok: false });
+    const removed = "# Preview\n\nTry the app.\n";
+    const changed = `${base}- driver@example.test\n`;
+    expect(combineMarkdownSections({ base, ours: removed, theirs: changed })).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("removed a section"),
+    });
+    expect(combineMarkdownSections({ base, ours: changed, theirs: removed })).toMatchObject({
+      ok: false,
+    });
+    // A section removed on one side and left alone on the other is removed.
+    expect(combineMarkdownSections({ base, ours: removed, theirs: base })).toEqual({
+      ok: true,
+      text: removed,
+    });
+  });
+
+  it("ignores headings inside code fences and keeps CRLF of the default branch", () => {
+    const theirs = "# Preview\r\n\r\n```\r\n# not a heading\r\n```\r\n";
+    const ours = "# Preview\n\n```\n# not a heading\n```\n\n## Orders\n\nOpen /orders.\n";
+    const r = combineMarkdownSections({
+      base: "# Preview\n\n```\n# not a heading\n```\n",
+      ours,
+      theirs,
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.text).toBe(
+        "# Preview\r\n\r\n```\r\n# not a heading\r\n```\r\n\r\n## Orders\r\n\r\nOpen /orders.\r\n",
+      );
+    }
+  });
+
+  it("refuses a heading that appears twice", () => {
+    const twice = `${base}\n## Test users\n\n- more\n`;
+    expect(combineMarkdownSections({ base, ours: twice, theirs: base })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("is the rule of PREVIEW.md in the web defaults and in the web template", () => {
+    expect(sharedRuleOf(resolveSharedFiles(undefined), "PREVIEW.md")).toEqual({
+      path: "PREVIEW.md",
+      rule: "markdown_sections",
+    });
+    expect(
+      ProjectVerifyConfigSchema.parse({
+        files: { shared: [{ path: "PREVIEW.md", rule: "markdown_sections" }] },
+      }).files?.shared?.[0]?.rule,
+    ).toBe("markdown_sections");
   });
 });

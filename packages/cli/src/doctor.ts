@@ -437,7 +437,11 @@ export function autoMergeLine(env: Pick<RuntimeEnv, "autoMergeOff">, config?: Fa
   if (config && !riskSettings(config).autoMerge) {
     return "Automatic merge: off (risk.autoMerge: false in the config)";
   }
-  return "Automatic merge: on (low risk, up to date, after the reviews; a product or a task can turn it off)";
+  const medium =
+    config && !riskSettings(config).boundedMediumAutoMerge
+      ? "medium risk never merges on its own (risk.boundedMediumAutoMerge: false)"
+      : "bounded medium risk too";
+  return `Automatic merge: on (low risk, ${medium}, up to date, after the reviews; a product or a task can turn it off)`;
 }
 
 /**

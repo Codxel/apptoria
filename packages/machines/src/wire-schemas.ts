@@ -1,3 +1,4 @@
+import { SupervisorRefreshOutputSchema } from "@apptoria/core";
 import type { z } from "zod";
 import { ApproverOutputSchema } from "./approver/schema.js";
 import { BrainWriterOutputSchema } from "./brain-writer/schema.js";
@@ -20,6 +21,8 @@ export const WIRE_SCHEMAS = {
   supervisorAnalyze: SupervisorAnalyzeWireSchema,
   supervisorPlan: SupervisorPlanOutputSchema,
   supervisorScope: ScopeRulingOutputSchema,
+  /** The editable parts of the plan at build start (milestone 8 item 12). */
+  supervisorRefresh: SupervisorRefreshOutputSchema,
   builder: BuilderOutputSchema,
   reviewer: ReviewerOutputSchema,
   approver: ApproverOutputSchema,

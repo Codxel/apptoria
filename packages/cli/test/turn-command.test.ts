@@ -337,7 +337,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
     expect(doctor.text).toContain("Turns: on (");
     expect(doctor.text).toContain("Sync: on (");
     expect(doctor.text).toContain(
-      "Shared files (turns-app): package.json, pnpm-lock.yaml, package-lock.json, yarn.lock; stack web",
+      "Shared files (turns-app): package.json, pnpm-lock.yaml, package-lock.json, yarn.lock, PREVIEW.md; stack web",
     );
     const off = await cli(["doctor"], { APPTORIA_TURNS: "off", APPTORIA_SYNC: "0" });
     expect(off.text).toContain("Turns: off in this session (APPTORIA_TURNS)");

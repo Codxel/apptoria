@@ -177,7 +177,7 @@ describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
     expect(text).toMatch(/builder +anthropic\/claude-opus-5-5 {2}max \$1/);
     expect(text).toMatch(/riskClassifier +anthropic\/claude-opus-5-5 {2}max \$1/);
     expect(text).toContain(
-      "risk: autoMerge true, installHook true, skipModelWhenRulesHigh true, maxPatchChars 100000, mediumLines 400, mediumFiles 15",
+      "risk: autoMerge true, installHook true, skipModelWhenRulesHigh true, maxPatchChars 100000, mediumLines 400, mediumFiles 15, boundedMediumAutoMerge true",
     );
     expect(text).not.toContain("Engine problem");
 

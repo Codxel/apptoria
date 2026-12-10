@@ -40,6 +40,7 @@ import { readAccepted } from "../operator.js";
 import { requireRunState } from "../run-state.js";
 import { syncRoundOf, writeSyncRecord } from "../sync/carry.js";
 import { dropPendingApproval, ensureSyncMerge } from "../sync/sync.js";
+import { refreshPlanAtBuildStart } from "../turns/refresh.js";
 import { prepareBuildStart } from "../turns/start.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
@@ -297,6 +298,14 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     if (!start.ok) return start.outcome;
     ws = start.ws;
     changedSincePlan = start.note;
+    // Milestone 8 item 12: the plan is refreshed against the newer default branch first.
+    const refreshed = await refreshPlanAtBuildStart(ctx, {
+      project,
+      ws,
+      state: await requireRunState(runLog, ctx.ref),
+      spec,
+    });
+    if (refreshed.kind !== "build") return refreshed.outcome;
   }
   const plan = await discoverVerification({
     host: ctx.d.host,

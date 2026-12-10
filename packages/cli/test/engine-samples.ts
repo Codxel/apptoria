@@ -23,6 +23,7 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
         source: { kind: "user", quote: "add a health endpoint" },
         impact: "low",
         areas: ["api"],
+        areaEffect: "touches",
       },
     ],
     questions: [],
@@ -42,6 +43,13 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     sensitiveAreas: [],
     contradictsBrain: [],
     language: "en",
+  },
+  supervisorRefresh: {
+    affectedFiles: ["src/health.ts", "test/health.test.ts"],
+    captures: [],
+    increments: [{ id: "I1", description: "Add the health route next to the new router." }],
+    criterionRoutes: [],
+    reason: "The router moved to src/router.ts; the health route now goes beside it.",
   },
   supervisorScope: {
     rulings: [

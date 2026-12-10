@@ -112,6 +112,7 @@ export {
   SUPERVISOR_BRAIN_TOOLS,
   SUPERVISOR_ROLE,
 } from "./supervisor/prompt.js";
+export { REFRESH_PROMPT_VERSION, refreshCall } from "./supervisor/refresh-prompt.js";
 export {
   type AnalysisRound,
   SupervisorAnalyzeOutputSchema,
@@ -129,6 +130,7 @@ export {
   settledWarnings,
   validateAnalysis,
   validatePlan,
+  validateRefresh,
   validateScopeRuling,
 } from "./supervisor/validate.js";
 export { WIRE_SCHEMAS, type WireSchemaKey } from "./wire-schemas.js";

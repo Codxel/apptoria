@@ -21,7 +21,8 @@
             "quote": "change the welcome text"
           },
           "impact": "low",
-          "areas": ["copy", "ui"]
+          "areas": ["copy", "ui"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -34,7 +35,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],

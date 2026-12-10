@@ -10,12 +10,17 @@ import {
   type RiskModelResult,
 } from "../src/risk.js";
 import {
+  BOUNDED_MEDIUM_EXCLUDED_RULES,
+  type BoundedMediumInput,
+  checkBoundedMedium,
   decideGate,
   GATE_BLOCKERS,
   type GateBlocker,
   gateAllowsMerge,
   gateClearsHead,
   gateTexts,
+  isRouteFile,
+  newRouteFiles,
   type RiskGateCheck,
   RiskGateCheckSchema,
 } from "../src/risk-gate.js";
@@ -255,6 +260,22 @@ describe("MergeDecisionSchema (K5)", () => {
     ).toBe(true);
   });
 
+  it("parses an automatic merge of a medium change only through the bounded check (item 13)", () => {
+    const medium = { ...riskBlock, final: "medium" as const };
+    expect(
+      MergeDecisionSchema.safeParse({ ...auto, risk: { ...medium, boundedMedium: true } }).success,
+    ).toBe(true);
+    expect(
+      MergeDecisionSchema.safeParse({ ...auto, risk: { ...medium, boundedMedium: false } }).success,
+    ).toBe(false);
+    expect(
+      MergeDecisionSchema.safeParse({
+        ...auto,
+        risk: { ...riskBlock, final: "high", boundedMedium: true },
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects an automatic merge with medium risk, a failed gate, no risk, or by the Operator", () => {
     expect(
       MergeDecisionSchema.safeParse({ ...auto, risk: { ...riskBlock, final: "medium" } }).success,
@@ -313,5 +334,262 @@ describe("gate texts (K7)", () => {
   it("leaves the leak filter flagging the machine name", () => {
     expect(findLeaks("the risk classifier said so").length).toBeGreaterThan(0);
     expect(findLeaks("riskClassifier").length).toBeGreaterThan(0);
+  });
+});
+
+describe("bounded medium auto merge (milestone 8 items 13 and 14)", () => {
+  const mediumRisk = (hits: string[] = ["M1"], model: RiskLevel = "medium") =>
+    combineRisk({
+      schemaVersion: 1,
+      taskId: "T-0001",
+      round: 1,
+      headSha: "abc",
+      baseSha: "def",
+      rulesVersion: 2,
+      rules: {
+        level: hits.some((h) => /^[HSF]/.test(h)) ? "high" : hits.length > 0 ? "medium" : "low",
+        reasons: hits.map((h) => `reason ${h}`),
+        hits: hits.map((rule) => ({
+          rule,
+          level: /^[HSF]/.test(rule) ? ("high" as const) : ("medium" as const),
+          reason: `reason ${rule}`,
+          files: [],
+        })),
+      },
+      model: { status: "classified", level: model, reasons: ["r"] },
+      stats: { files: 1, additions: 1, deletions: 0, patchTruncated: false },
+      classifiedAt: "2026-12-07T05:10:56.873Z",
+    });
+  const file = (path: string, lines = 10, status: "added" | "modified" = "modified") => ({
+    path,
+    status,
+    additions: lines,
+    deletions: 0,
+    binary: false,
+  });
+  const clean = (over: Partial<BoundedMediumInput> = {}): BoundedMediumInput => ({
+    risk: mediumRisk(),
+    review: { round: 1, decision: "approve", decidedBy: "approver", waived: 0, severeFindings: 0 },
+    operatorAccepted: 0,
+    verification: { passed: true, testsRun: true },
+    files: [file("src/components/Orders.tsx", 120)],
+    headFiles: ["src/components/Orders.tsx"],
+    upToDate: true,
+    manualMerge: false,
+    taskKind: "feature",
+    ...over,
+  });
+  const failed = (over: Partial<BoundedMediumInput>) => {
+    const r = checkBoundedMedium(clean(over));
+    expect(r.eligible).toBe(false);
+    return { failed: r.failed, detail: r.detail };
+  };
+
+  it("is eligible when every condition holds", () => {
+    expect(checkBoundedMedium(clean())).toEqual({ eligible: true });
+    expect(checkBoundedMedium(clean({ review: { ...clean().review, decidedBy: "rule" } }))).toEqual(
+      { eligible: true },
+    );
+  });
+
+  it("condition 1: both levels at most medium", () => {
+    expect(failed({ risk: mediumRisk(["M1"], "high") })).toEqual({
+      failed: "levels",
+      detail: "the rules or the classifier rate it high",
+    });
+    const unavailable = combineRisk({
+      ...mediumRisk(),
+      model: { status: "failed", reasons: ["x"] },
+    });
+    expect(failed({ risk: unavailable }).failed).toBe("levels");
+  });
+
+  it("condition 2: a clean first review round", () => {
+    const review = clean().review;
+    expect(failed({ review: { ...review, round: 2 } })).toEqual({
+      failed: "review",
+      detail: "2 review rounds",
+    });
+    expect(failed({ review: { ...review, decidedBy: "operator" } }).failed).toBe("review");
+    expect(failed({ review: { ...review, decision: "changes_requested" } }).failed).toBe("review");
+    expect(failed({ review: { ...review, severeFindings: 1 } }).detail).toBe(
+      "a review found a high or critical issue",
+    );
+    expect(failed({ review: { ...review, waived: 1 } }).detail).toBe(
+      "the approval waived a finding",
+    );
+  });
+
+  it("condition 3 (item 14): an Operator-accepted finding stops it", () => {
+    expect(failed({ operatorAccepted: 1 })).toEqual({
+      failed: "operator_accepted",
+      detail: "you accepted a finding",
+    });
+    expect(failed({ operatorAccepted: 2 }).detail).toBe("you accepted 2 findings");
+  });
+
+  it("condition 4: verification passed with tests on the head", () => {
+    const { verification: _v, ...noReport } = clean();
+    expect(checkBoundedMedium(noReport).failed).toBe("verification");
+    expect(failed({ verification: { passed: false, testsRun: true } }).failed).toBe("verification");
+    expect(failed({ verification: { passed: true, testsRun: false } }).failed).toBe("verification");
+  });
+
+  it("condition 5: no dependency, M5, or path rule hit", () => {
+    expect(failed({ risk: mediumRisk(["M1", "M3"]) })).toEqual({
+      failed: "rules",
+      detail: "it touches dependencies",
+    });
+    expect(failed({ risk: mediumRisk(["M5"]) }).failed).toBe("rules");
+    expect(checkBoundedMedium(clean({ risk: mediumRisk(["M4"]) })).eligible).toBe(true);
+    // A path rule is high, so the levels condition catches it first; the rule list stays complete.
+    for (const rule of "F1 F2 H1 H2 H3 H4 H5 H6 H7 H8 S1".split(" ")) {
+      expect(BOUNDED_MEDIUM_EXCLUDED_RULES).toContain(rule);
+    }
+    expect(checkBoundedMedium(clean({ risk: mediumRisk(["M2", "M6"]) }))).toEqual({
+      eligible: true,
+    });
+  });
+
+  it("condition 6: no new page or API route in a new folder", () => {
+    expect(
+      failed({
+        files: [file("app/orders/page.tsx", 20, "added")],
+        headFiles: ["app/page.tsx", "app/orders/page.tsx"],
+      }),
+    ).toEqual({ failed: "new_route", detail: "it adds a new page or API route" });
+    expect(
+      failed({
+        files: [file("src/app/api/orders/route.ts", 20, "added")],
+        headFiles: ["src/app/api/orders/route.ts"],
+      }).failed,
+    ).toBe("new_route");
+    expect(
+      failed({ files: [file("pages/reports.tsx", 20, "added")], headFiles: ["pages/reports.tsx"] })
+        .failed,
+    ).toBe("new_route");
+    // Under a route folder that already existed.
+    expect(
+      checkBoundedMedium(
+        clean({
+          files: [file("app/orders/page.tsx", 20, "added")],
+          headFiles: ["app/orders/layout.tsx", "app/orders/page.tsx"],
+        }),
+      ).eligible,
+    ).toBe(true);
+    // An edited route file is not new.
+    expect(
+      checkBoundedMedium(
+        clean({ files: [file("app/orders/page.tsx", 20)], headFiles: ["app/orders/page.tsx"] }),
+      ).eligible,
+    ).toBe(true);
+  });
+
+  it("names route files of the web stack", () => {
+    expect(isRouteFile("app/page.tsx")).toBe(true);
+    expect(isRouteFile("app/(shop)/cart/page.jsx")).toBe(true);
+    expect(isRouteFile("src\\app\\api\\x\\route.ts")).toBe(true);
+    expect(isRouteFile("pages/api/health.ts")).toBe(true);
+    expect(isRouteFile("app/orders/OrderList.tsx")).toBe(false);
+    expect(isRouteFile("src/components/page.css")).toBe(false);
+    expect(newRouteFiles([file("app/x/page.tsx", 1, "added")], ["app/x/page.tsx"])).toEqual([
+      "app/x/page.tsx",
+    ]);
+  });
+
+  it("condition 7: under 400 changed lines outside tests", () => {
+    expect(failed({ files: [file("src/components/A.tsx", 400)] })).toEqual({
+      failed: "size",
+      detail: "400 changed lines outside tests",
+    });
+    expect(
+      checkBoundedMedium(
+        clean({ files: [file("src/components/A.tsx", 399), file("test/a.test.mjs", 2000)] }),
+      ).eligible,
+    ).toBe(true);
+  });
+
+  it("conditions 8 and 9: up to date, no manual merge, not a new project", () => {
+    expect(failed({ upToDate: false }).failed).toBe("branch");
+    expect(failed({ manualMerge: true })).toEqual({
+      failed: "branch",
+      detail: "the task asked for manual merge",
+    });
+    expect(failed({ taskKind: "new_project" })).toEqual({
+      failed: "new_project",
+      detail: "it is a new project",
+    });
+  });
+
+  it("reports the first failed condition", () => {
+    expect(
+      failed({
+        review: { ...clean().review, round: 3 },
+        operatorAccepted: 1,
+        taskKind: "new_project",
+      }).failed,
+    ).toBe("review");
+  });
+
+  it("lets a medium change pass the gate only when eligible", () => {
+    const r = mediumRisk();
+    const base = { risk: r, headMatches: true, upToDate: true, autoMerge: true };
+    expect(decideGate(base).blockers).toEqual(["risk_medium"]);
+    expect(
+      decideGate({ ...base, boundedMedium: { eligible: false, failed: "review" } }).blockers,
+    ).toEqual(["risk_medium"]);
+    expect(decideGate({ ...base, boundedMedium: { eligible: true } })).toEqual({
+      conclusion: "success",
+      blockers: [],
+    });
+    // Never for high, and the other blockers still apply.
+    const high = mediumRisk(["H1"]);
+    expect(decideGate({ ...base, risk: high, boundedMedium: { eligible: true } }).blockers).toEqual(
+      ["risk_high"],
+    );
+    expect(
+      decideGate({ ...base, autoMerge: false, boundedMedium: { eligible: true } }).blockers,
+    ).toEqual(["auto_merge_off"]);
+  });
+
+  it("item 14: an Operator-accepted finding blocks automatic merge at any risk", () => {
+    const low = risk("low", { status: "classified", level: "low", reasons: [] });
+    const base = { risk: low, headMatches: true, upToDate: true, autoMerge: true };
+    expect(decideGate(base).conclusion).toBe("success");
+    expect(decideGate({ ...base, operatorAccepted: true })).toEqual({
+      conclusion: "action_required",
+      blockers: ["operator_accepted"],
+    });
+    expect(
+      gateTexts({ risk: "low", conclusion: "action_required", blockers: ["operator_accepted"] })
+        .title,
+    ).toBe("Risk: low. Waiting for approval: a review finding was accepted without a change.");
+  });
+
+  it("records the check and writes client-safe texts", () => {
+    const pass = gateTexts({ risk: "medium", conclusion: "success", blockers: [] });
+    expect(pass.title).toBe("Risk: medium. Merges automatically.");
+    const wait = gateTexts({
+      risk: "medium",
+      conclusion: "action_required",
+      blockers: ["risk_medium"],
+      boundedDetail: "2 review rounds",
+    });
+    expect(wait.summary).toBe(
+      "Waiting for approval because the change is medium risk (2 review rounds).",
+    );
+    for (const text of [pass.title, pass.summary, wait.title, wait.summary]) {
+      expect(findLeaks(text)).toEqual([]);
+    }
+    expect(
+      check({
+        conclusion: "action_required",
+        risk: "medium",
+        blockers: ["risk_medium"],
+        boundedMedium: { eligible: false, failed: "review", detail: "2 review rounds" },
+      }).boundedMedium?.failed,
+    ).toBe("review");
+    // A check written before milestone 8 still parses.
+    expect(check().boundedMedium).toBeUndefined();
   });
 });

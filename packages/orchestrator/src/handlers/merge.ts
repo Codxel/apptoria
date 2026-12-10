@@ -74,6 +74,9 @@ export function decisionRisk(risk: Risk, check: RiskGateCheck | undefined): Deci
     modelStatus: risk.model.status,
     gate:
       check !== undefined && check.headSha === risk.headSha ? check.conclusion : "action_required",
+    ...(risk.final === "medium" && check?.headSha === risk.headSha && check.boundedMedium?.eligible
+      ? { boundedMedium: true }
+      : {}),
   };
 }
 

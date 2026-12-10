@@ -110,6 +110,8 @@ export const FactoryConfigSchema = z
         mediumLines: z.number().int().min(1).optional(),
         /** More files than this is medium risk. */
         mediumFiles: z.number().int().min(1).optional(),
+        /** A bounded medium change merges on its own (milestone 8 item 13, decision 0027). */
+        boundedMediumAutoMerge: z.boolean().optional(),
       })
       .optional(),
     /**

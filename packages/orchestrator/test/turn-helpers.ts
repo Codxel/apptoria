@@ -48,6 +48,8 @@ export type TaskScript = {
   builder: FakeHandler;
   /** Plan replies in order; the last repeats. Default: one increment with `files`. */
   plans?: ((req: Parameters<FakeHandler>[0]) => unknown)[];
+  /** Refresh replies at build start (milestone 8 item 12). Default: keep the plan. */
+  refresh?: FakeHandler;
 };
 
 /** Handlers that dispatch every machine call by task id. */
@@ -75,6 +77,7 @@ export function turnHandlers(scripts: Record<string, TaskScript>): FakeHandlers 
       const make = plans[Math.min(n, plans.length - 1)] as (typeof plans)[number];
       return { structuredOutput: await make(req) };
     },
+    "supervisor:refresh": (req, i) => (script(req.taskId).refresh ?? keepPlanRefresh)(req, i),
     builder: (req) => {
       const n = builderCalls.get(req.taskId) ?? 0;
       builderCalls.set(req.taskId, n + 1);
@@ -82,6 +85,30 @@ export function turnHandlers(scripts: Record<string, TaskScript>): FakeHandlers 
     },
   };
 }
+
+/** The `<plan>` block of a refresh prompt (milestone 8 item 12). */
+export function refreshPlanOf(req: Parameters<FakeHandler>[0]): {
+  affectedFiles: string[];
+  captures: { route: string; viewport: "desktop" | "mobile" | "both"; note?: string }[];
+} {
+  const match = /<plan>\n([\s\S]*?)\n<\/plan>/.exec(req.prompt);
+  if (!match?.[1]) throw new Error("no plan block in the refresh prompt");
+  return JSON.parse(match[1]);
+}
+
+/** A refresh reply that keeps the plan as it is. */
+export const keepPlanRefresh: FakeHandler = (req) => {
+  const plan = refreshPlanOf(req);
+  return {
+    structuredOutput: {
+      affectedFiles: plan.affectedFiles,
+      captures: plan.captures,
+      increments: [],
+      criterionRoutes: [],
+      reason: "The plan still fits the default branch.",
+    },
+  };
+};
 
 /** A builder step that appends a line to a file (creating it) and commits. */
 export function appendLine(

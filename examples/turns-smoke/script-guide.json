@@ -21,7 +21,8 @@
             "quote": "line to the guide"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -34,7 +35,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],
@@ -71,6 +73,15 @@
       "sensitiveAreas": [],
       "contradictsBrain": [],
       "language": "en"
+    }
+  ],
+  "supervisor:refresh": [
+    {
+      "affectedFiles": ["docs/guide.md"],
+      "captures": [],
+      "increments": [],
+      "criterionRoutes": [],
+      "reason": "The plan still fits the default branch."
     }
   ],
   "builder": [

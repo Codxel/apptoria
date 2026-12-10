@@ -40,6 +40,7 @@ export function point(overrides: Partial<AnalysisPoint> = {}): AnalysisPoint {
     source: { kind: "user", quote: "Drivers need a list of their orders" },
     impact: "medium",
     areas: ["ui"],
+    areaEffect: "touches",
     ...overrides,
   };
 }

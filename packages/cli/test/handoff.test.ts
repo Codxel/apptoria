@@ -76,7 +76,13 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     writeFileSync(configPath, `export default ${JSON.stringify(CONFIG)};\n`);
     // A plan that touches auth parks at plan_review after the answers.
     const full = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8"));
-    const plan = { ...full["supervisor:plan"][0], sensitiveAreas: ["auth"] };
+    // Milestone 8 item 8: the area holds only when an affected file or a touching point backs it.
+    const first = full["supervisor:plan"][0];
+    const plan = {
+      ...first,
+      sensitiveAreas: ["auth"],
+      affectedFiles: [...first.affectedFiles, "src/auth/session.mjs"],
+    };
     planScript = join(base, "plan-script.json");
     writeFileSync(planScript, JSON.stringify({ ...full, "supervisor:plan": [plan] }));
     dbPath = join(base, "home", "factory.db");

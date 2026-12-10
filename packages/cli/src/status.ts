@@ -205,9 +205,21 @@ export function modelSummary(model: RiskModelResult): string {
 }
 
 /** `success`, or `action_required: <each blocker in words>`. */
-export function gateSummary(gate: Pick<RiskGateCheck, "conclusion" | "blockers">): string {
-  if (gate.conclusion === "success") return "success";
-  return `action_required: ${gate.blockers.map((b) => GATE_BLOCKER_TEXT[b]).join("; ")}`;
+export function gateSummary(
+  gate: Pick<RiskGateCheck, "conclusion" | "blockers"> &
+    Pick<Partial<RiskGateCheck>, "boundedMedium">,
+): string {
+  const bounded = gate.boundedMedium;
+  if (gate.conclusion === "success") {
+    return bounded?.eligible ? "success (medium risk within the bounds)" : "success";
+  }
+  const words = gate.blockers.map((b) =>
+    // Milestone 8 item 13: the bounded condition that failed first, as in "2 review rounds".
+    b === "risk_medium" && bounded && !bounded.eligible && bounded.detail !== undefined
+      ? `${GATE_BLOCKER_TEXT[b]}, ${bounded.detail}`
+      : GATE_BLOCKER_TEXT[b],
+  );
+  return `action_required: ${words.join("; ")}`;
 }
 
 /** Who decided about the change and, when merged, where it went. */

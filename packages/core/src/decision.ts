@@ -9,6 +9,8 @@ export const DecisionRiskSchema = z.strictObject({
   model: RiskLevelSchema.nullable(),
   modelStatus: RiskModelResultSchema.shape.status,
   gate: z.enum(["success", "action_required"]),
+  /** A medium change the bounded check let merge on its own (milestone 8 item 13). */
+  boundedMedium: z.boolean().optional(),
 });
 export type DecisionRisk = z.infer<typeof DecisionRiskSchema>;
 
@@ -49,11 +51,16 @@ export const MergeDecisionSchema = z
     message: "only the factory merges automatically, and the factory only merges automatically",
     path: ["role"],
   })
-  // The mandatory metric in data form: an automatic merge of anything but low risk does not parse.
+  // The mandatory metric in data form: an automatic merge of anything but low risk, or medium risk
+  // that passed the bounded check (milestone 8 item 13), does not parse.
   .refine(
-    (d) => d.decision !== "auto_merged" || (d.risk?.final === "low" && d.risk.gate === "success"),
+    (d) =>
+      d.decision !== "auto_merged" ||
+      ((d.risk?.final === "low" || (d.risk?.final === "medium" && d.risk.boundedMedium === true)) &&
+        d.risk.gate === "success"),
     {
-      message: "an automatic merge needs final risk low and a successful gate",
+      message:
+        "an automatic merge needs final risk low, or medium within the bounds, and a successful gate",
       path: ["risk"],
     },
   );

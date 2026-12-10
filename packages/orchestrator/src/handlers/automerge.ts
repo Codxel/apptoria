@@ -1,7 +1,13 @@
-import { decideGate, type MergeDecision, MergeDecisionSchema } from "@apptoria/core";
+import {
+  decideGate,
+  hasOperatorAcceptedFindings,
+  type MergeDecision,
+  MergeDecisionSchema,
+} from "@apptoria/core";
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
-import { readProductRisk } from "../risk/assess.js";
+import { readProductRisk, riskSettings } from "../risk/assess.js";
+import { BOUNDED_MEDIUM_OFF } from "../risk/bounded.js";
 import { requireRunState } from "../run-state.js";
 import { gateSyncField, mergeUnderLock } from "../sync/carry.js";
 import { brainOnlyMove, syncOffReason } from "../sync/sync.js";
@@ -32,8 +38,8 @@ async function readDecision(ctx: Ctx): Promise<MergeDecision | undefined> {
 }
 
 /** The note of a task the factory merged on its own (milestone 4 design 7.2 step 5). */
-export function autoMergedNote(baseBranch: string, shortSha: string): string {
-  return `Merged automatically into ${baseBranch} as ${shortSha} (risk low). Nothing was pushed`;
+export function autoMergedNote(baseBranch: string, shortSha: string, risk = "low"): string {
+  return `Merged automatically into ${baseBranch} as ${shortSha} (risk ${risk}). Nothing was pushed`;
 }
 
 /**
@@ -77,7 +83,11 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
       deleteBranchIfMerged: true,
     });
     await markTaskPreviewsRemoved(ctx, "merged");
-    const note = autoMergedNote(previous.merge.baseBranch, previous.merge.mergeSha.slice(0, 12));
+    const note = autoMergedNote(
+      previous.merge.baseBranch,
+      previous.merge.mergeSha.slice(0, 12),
+      previous.risk?.final,
+    );
     await moveTask(ctx, "automerge", "merged", note);
     await d.notifier.notify({ taskId: ctx.task.id, level: "info", message: note });
     return "continue";
@@ -125,11 +135,29 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
           }
         }
       }
+      // Milestone 8 item 13: a medium change keeps the bounded check of this head from the gate,
+      // with the branch condition from the fresh facts.
+      const existing = await readGateCheck(ctx);
+      const recorded = existing?.headSha === verdict.headSha ? existing.boundedMedium : undefined;
+      const boundedMedium =
+        risk.final !== "medium"
+          ? undefined
+          : !riskSettings(d.config).boundedMediumAutoMerge
+            ? { eligible: false, detail: BOUNDED_MEDIUM_OFF }
+            : recorded?.eligible && !upToDate
+              ? {
+                  eligible: false,
+                  failed: "branch" as const,
+                  detail: "the branch is not up to date",
+                }
+              : (recorded ?? { eligible: false, detail: "no bounded check for this head" });
       const fresh = decideGate({
         risk,
         headMatches,
         upToDate,
         autoMerge: autoMergeOn(ctx, product, state),
+        ...(boundedMedium ? { boundedMedium } : {}),
+        operatorAccepted: await hasOperatorAcceptedFindings(d.runLog, ctx.ref),
       });
       const sync = await gateSyncField(ctx, round, verdict.headSha);
       const check = buildCheck(ctx, {
@@ -139,8 +167,8 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
         risk,
         gate: fresh,
         ...(sync ? { sync } : {}),
+        ...(boundedMedium ? { boundedMedium } : {}),
       });
-      const existing = await readGateCheck(ctx);
       if (check.conclusion !== "success") {
         await recordGate(ctx, check);
         return { kind: "human", note: riskNote(risk, check, ws.branch), level: "info" };
@@ -162,7 +190,7 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
         actor: "factory",
         from: "automerge",
         decision,
-        mergedNote: autoMergedNote,
+        mergedNote: (base, sha) => autoMergedNote(base, sha, risk.final),
       });
       if (result.status === "refused") {
         await recordMergeRefused(ctx, result.reason, result.detail);
@@ -190,7 +218,7 @@ export async function handleAutomerge(ctx: Ctx): Promise<Outcome> {
   await d.notifier.notify({
     taskId: ctx.task.id,
     level: "info",
-    message: autoMergedNote(step.baseBranch, step.mergeSha.slice(0, 12)),
+    message: autoMergedNote(step.baseBranch, step.mergeSha.slice(0, 12), risk.final),
   });
   return "continue";
 }

@@ -2,6 +2,8 @@ import { z } from "zod";
 import { BrainContradictionSchema, LanguageSchema } from "./analysis.js";
 import { CaptureSchema, captureProblems } from "./captures.js";
 
+const SensitiveAreaSchema = z.enum(["data_model", "auth", "payments"]);
+
 export const AcceptanceCriterionSchema = z.object({
   id: z.string().regex(/^AC\d+$/),
   text: z.string().min(1),
@@ -36,14 +38,25 @@ export const SpecSchema = z.object({
   affectedFiles: z.array(z.string()),
   /** Routes the reviewers must see on screen (milestone 8 design item 1). */
   captures: z.array(CaptureSchema).default([]),
-  sensitiveAreas: z.array(z.enum(["data_model", "auth", "payments"])).default([]),
+  sensitiveAreas: z.array(SensitiveAreaSchema).default([]),
   contradictsBrain: z.array(BrainContradictionSchema).default([]),
   language: LanguageSchema.optional(),
+  /**
+   * Written by code, never by the model (milestone 8 item 8): sensitive areas the plan declared
+   * that no analysis point touching them and no affected file supports, with a note each.
+   */
+  droppedSensitiveAreas: z
+    .array(z.strictObject({ area: SensitiveAreaSchema, note: z.string() }))
+    .optional(),
 });
 export type Spec = z.infer<typeof SpecSchema>;
 
 /** What the Product Supervisor returns in plan mode (wire schema). Code stamps the rest. */
-export const SupervisorPlanOutputSchema = SpecSchema.omit({ schemaVersion: true, taskId: true });
+export const SupervisorPlanOutputSchema = SpecSchema.omit({
+  schemaVersion: true,
+  taskId: true,
+  droppedSensitiveAreas: true,
+});
 export type SupervisorPlanOutput = z.infer<typeof SupervisorPlanOutputSchema>;
 
 /**

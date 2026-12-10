@@ -5,6 +5,7 @@ import {
   type RunState,
   SpecSchema,
   StepMetaSchema,
+  supportedSensitiveAreas,
   type Workspace,
 } from "@apptoria/core";
 import { guardFor, supervisorPolicy } from "@apptoria/hooks";
@@ -44,7 +45,7 @@ export async function handleQueued(ctx: Ctx): Promise<Outcome> {
   return "continue";
 }
 
-function supervisorTools(ctx: Ctx, ws: Workspace) {
+export function supervisorTools(ctx: Ctx, ws: Workspace) {
   const brain = brainTools(ctx, ws);
   const policy = supervisorPolicy({
     readRoots: [ws.path, ctx.d.factoryBrainDir],
@@ -286,12 +287,28 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
       await block(ctx, "analyzing", note);
       return undefined;
     }
+    // Milestone 8 item 8: keep only the sensitive areas a touching point or a file supports.
+    const areas = supportedSensitiveAreas({
+      sensitiveAreas: result.output.sensitiveAreas,
+      affectedFiles: result.output.affectedFiles,
+      points: analysis.points,
+    });
     const spec = SpecSchema.parse({
       ...result.output,
       schemaVersion: 1,
       taskId: ctx.task.id,
       language: result.output.language ?? ctx.task.language,
+      sensitiveAreas: areas.kept,
+      ...(areas.dropped.length > 0 ? { droppedSensitiveAreas: areas.dropped } : {}),
     });
+    if (areas.dropped.length > 0) {
+      await event(ctx, {
+        type: "notice",
+        step: "plan",
+        note: `Plan: ${areas.dropped.map((d) => d.note).join(" ")}`,
+        data: { dropped: areas.dropped.map((d) => d.area) },
+      });
+    }
     await runLog.writeJson(ctx.ref, paths.spec, spec, "internal");
     await runLog.writeText(ctx.ref, paths.specMd, renderSpecMarkdown(spec), "internal");
     await finishStep(ctx, paths.specFolder, call, result);

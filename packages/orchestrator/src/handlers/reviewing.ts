@@ -80,7 +80,7 @@ function unitOrder(id: string): [number, number] {
 }
 
 /** The final CI report of every unit (its highest attempt), in build order. */
-async function finalCiReports(ctx: Ctx): Promise<CiReport[]> {
+export async function finalCiReports(ctx: Ctx): Promise<CiReport[]> {
   const files = await ctx.d.runLog.list(ctx.ref, "03-verify/");
   const best = new Map<string, CiReport>();
   for (const path of files) {

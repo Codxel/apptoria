@@ -21,6 +21,7 @@ export * from "./ids.js";
 export * from "./intake.js";
 export * from "./leak-filter.js";
 export * from "./plan.js";
+export * from "./plan-refresh.js";
 export * from "./ports.js";
 export * from "./preview.js";
 export * from "./project.js";

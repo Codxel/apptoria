@@ -243,7 +243,7 @@ describe("plan prompt and validation (items 1 and 2)", () => {
   it("explains captures and screenshot criteria", () => {
     const call = planCall({
       task,
-      analysis,
+      analysis: analysis(),
       history: [],
       brain,
       cwd: "/ws",

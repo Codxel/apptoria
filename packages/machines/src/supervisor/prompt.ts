@@ -83,7 +83,7 @@ function analyzeInstructions(round: number, language: string): string {
     ASK_CONDITIONS,
     "Each question: type single or multiple, at least one option, a suggestion using option ids (exactly one for single), a free_text label, if_unanswered, why_it_matters written for the requester, and internal_reason describing what the factory knew and did not know. Group questions by topic, highest impact first. New question ids continue from the last one used. Never repeat an answered question; if a free text answer is ambiguous, ask a new, narrower question. Free text wins over a selection when they conflict.",
     ...(round >= 3 ? [ROUND_3_CLOSING_RULE] : []),
-    "Set impact (the cost of getting the point wrong) and areas honestly. Set contradictsBrain, with the exact path and an explanation, when the request conflicts with an accepted decision.",
+    "Set impact (the cost of getting the point wrong) and areas honestly. Set areaEffect for every point: touches when the task creates or changes what the areas name; excludes when the point states that the task does not change those areas (for example: no users and no payments lists auth and payments with excludes). Set contradictsBrain, with the exact path and an explanation, when the request conflicts with an accepted decision.",
     `statement, resolution, summary, closingNote, and every question field except internal_reason and point_ids ${fill(CLIENT_SAFE_RULE, { language })} internalNote and internal_reason.`,
   ];
   return ["<instructions>", ...items.map((text, i) => `${i + 1}. ${text}`), "</instructions>"].join(
@@ -229,7 +229,7 @@ function planInstructions(language: string): string {
     "A criterion checked by screenshot names its route, and that route must be in captures. A state that needs interaction (an open dialog, a sorted column, a filled form) cannot be captured: check it by test.",
     "Split the work into usable increments in build order (ids I1, I2, ...), each listing its criteria and a short description of what to build. Every criterion belongs to at least one increment. Small tasks get exactly one increment.",
     "List affectedFiles: every file you expect to create or change, as a path from the repository root with forward slashes. Name a folder (ending in /) only when this task creates several new files in it that you cannot name yet. Other tasks of this product wait for the files you list, so do not list files you only read, and do not list a parent folder to be safe.",
-    "Declare sensitiveAreas (data_model, auth, payments) honestly, and contradictsBrain with the exact path and an explanation for every conflict with an accepted decision.",
+    "Declare sensitiveAreas (data_model, auth, payments) honestly: list only the areas the change touches, as an analysis point with areaEffect touches or an affected file shows. An area a point excludes is not sensitive for this task. Declare contradictsBrain with the exact path and an explanation for every conflict with an accepted decision.",
     `goal, stack, scope, outOfScope, criterion texts, and increment titles and descriptions ${fill(CLIENT_SAFE_RULE, { language })} your own reasoning, which is not part of the output.`,
     "Set language to the task language.",
   ];

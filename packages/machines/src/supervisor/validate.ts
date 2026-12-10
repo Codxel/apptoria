@@ -1,4 +1,5 @@
 import {
+  applyRefresh,
   type BrainEntry,
   type BrainLayer,
   findLeaks,
@@ -9,6 +10,7 @@ import {
   type Spec,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
+  type SupervisorRefreshOutput,
   searchEntries,
   tokenize,
   validateSpec,
@@ -352,6 +354,30 @@ export async function validatePlan(
   }
   errors.push(...leakErrors(fields, input.leakOptions));
   errors.push(...affectedFileErrors(output.affectedFiles));
+  return errors;
+}
+
+/**
+ * Semantic checks on a plan refresh (milestone 8 item 12): ids the plan has, the spec rules
+ * (captures and screenshot routes), valid plan paths, no scope change, and the leak filter over
+ * the new increment descriptions.
+ */
+export function validateRefresh(
+  output: SupervisorRefreshOutput,
+  input: { spec: Spec; leakOptions?: LeakOptions },
+): string[] {
+  const applied = applyRefresh(input.spec, output);
+  const errors = [...applied.problems, ...validateSpec(applied.spec)];
+  errors.push(...affectedFileErrors(output.affectedFiles));
+  errors.push(
+    ...leakErrors(
+      output.increments.map((inc) => ({
+        where: `increment ${inc.id} description`,
+        text: inc.description,
+      })),
+      input.leakOptions,
+    ),
+  );
   return errors;
 }
 

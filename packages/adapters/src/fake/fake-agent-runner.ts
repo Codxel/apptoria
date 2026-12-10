@@ -239,6 +239,8 @@ const SCRIPT_KEYS = [
   "codeReviewer",
   "approver",
   "supervisor:scope",
+  // Milestone 8 item 12: an entry is the wire output of a plan refresh at build start.
+  "supervisor:refresh",
   "riskClassifier",
   // Milestone 5 design 4.4: an entry is the wire output of the brain writer.
   "brainWriter",

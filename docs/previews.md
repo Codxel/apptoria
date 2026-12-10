@@ -76,7 +76,7 @@ The conventions are in the web template brain (`brain/templates/web/files/brain/
 
 - A `preview` script (or `preview.start` in `brain/factory.json`) that listens on `PORT` and only on `127.0.0.1` (Next.js: `next dev -H 127.0.0.1`). Without one, the factory tries `ui.start`, then the `dev` and `start` scripts.
 - A banner shown by the app itself when `APP_PREVIEW` is `1`, with the text of `APP_PREVIEW_LABEL` (`Preview, not the final version - T-0042 P2 - 2026-12-08`, in the task language). The factory adds no proxy and does not check the banner.
-- A `seed:preview` script (or `preview.seed`) that loads fictional sample data and one test user per role, and a `PREVIEW.md` that lists them. Never real data. Without them the preview still starts, and the note says there is no sample data.
+- A `seed:preview` script (or `preview.seed`) that loads fictional sample data and one test user per role, and a `PREVIEW.md` that lists them. Never real data. Without them the preview still starts, and the note says there is no sample data. `PREVIEW.md` is a shared file (milestone 8): tasks that each add a section to it do not wait for each other, and their sections are combined by heading at merge time ([operations.md](operations.md#shared-files)).
 - No `.env` files: settings come from the environment and defaults in the code.
 
 Variables the factory sets for the install, the seed, and the app:

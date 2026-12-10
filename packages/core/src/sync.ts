@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { FactoryConfig } from "./config.js";
-import { type SharedFileRule, sharedRuleOf } from "./shared-files.js";
+import { type SharedFileRule, SharedFileRuleNameSchema, sharedRuleOf } from "./shared-files.js";
 import { pathKey } from "./turns.js";
 
 /**
@@ -58,7 +58,7 @@ export const SyncRecordSchema = z.strictObject({
   shared: z.array(
     z.strictObject({
       path: z.string(),
-      rule: z.enum(["package_json", "lockfile", "append_lines"]),
+      rule: SharedFileRuleNameSchema,
       result: z.enum(["combined", "regenerated", "refused"]),
       detail: z.string().max(500).optional(),
     }),

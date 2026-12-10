@@ -49,7 +49,14 @@ export const BrainContradictionSchema = z.strictObject({
   explanation: z.string().min(1),
 });
 
-export const AnalysisPointSchema = z.strictObject({
+/**
+ * Whether a point's `areas` are areas the task changes (`touches`) or areas the point says the task
+ * leaves alone (`excludes`, as in "no users and no payments"). Milestone 8 item 8.
+ */
+export const AreaEffectSchema = z.enum(["touches", "excludes"]);
+export type AreaEffect = z.infer<typeof AreaEffectSchema>;
+
+const analysisPointShape = {
   id: z.string().regex(/^P\d+$/),
   topic: z.string().min(1),
   /** Client-safe, in the task language. */
@@ -62,5 +69,17 @@ export const AnalysisPointSchema = z.strictObject({
   contradictsBrain: BrainContradictionSchema.optional(),
   /** Internal only. */
   internalNote: z.string().optional(),
+};
+
+/** One analysis point as the model returns it (wire schema): `areaEffect` is required. */
+export const AnalysisPointWireSchema = z.strictObject({
+  ...analysisPointShape,
+  areaEffect: AreaEffectSchema,
+});
+
+/** One stored analysis point. Records written before milestone 8 have no `areaEffect`. */
+export const AnalysisPointSchema = z.strictObject({
+  ...analysisPointShape,
+  areaEffect: AreaEffectSchema.default("touches"),
 });
 export type AnalysisPoint = z.infer<typeof AnalysisPointSchema>;

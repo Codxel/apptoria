@@ -9,7 +9,12 @@ import { pathKey } from "./turns.js";
  * fixed rule at merge time. Everything here is pure.
  */
 
-export const SHARED_FILE_RULES = ["package_json", "lockfile", "append_lines"] as const;
+export const SHARED_FILE_RULES = [
+  "package_json",
+  "lockfile",
+  "append_lines",
+  "markdown_sections",
+] as const;
 export const SharedFileRuleNameSchema = z.enum(SHARED_FILE_RULES);
 export type SharedFileRuleName = z.infer<typeof SharedFileRuleNameSchema>;
 
@@ -27,6 +32,8 @@ export const SHARED_FILE_DEFAULTS: Readonly<Record<string, readonly SharedFileRu
     { path: "pnpm-lock.yaml", rule: "lockfile" },
     { path: "package-lock.json", rule: "lockfile" },
     { path: "yarn.lock", rule: "lockfile" },
+    // Milestone 8 item 11: every preview task adds its test users and steps to PREVIEW.md.
+    { path: "PREVIEW.md", rule: "markdown_sections" },
   ],
 };
 
@@ -305,4 +312,127 @@ export function lockfileCommands(pm: PackageManagerName): string {
     case "bun":
       return "bun install";
   }
+}
+
+type MdSection = { key: string; lines: string[] };
+
+const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const FENCE = /^ {0,3}(```|~~~)/;
+
+/** Splits markdown into the text before the first heading (key "") and one section per heading. */
+function mdSections(text: string | undefined): MdSection[] {
+  const out: MdSection[] = [{ key: "", lines: [] }];
+  let fenced = false;
+  for (const line of lines(text)) {
+    if (FENCE.test(line)) fenced = !fenced;
+    const heading = fenced ? null : HEADING.exec(line);
+    if (heading) {
+      const key = `${heading[1]} ${(heading[2] ?? "").replace(/\s+/g, " ").toLowerCase()}`;
+      out.push({ key, lines: [line] });
+    } else {
+      (out.at(-1) as MdSection).lines.push(line);
+    }
+  }
+  return out;
+}
+
+const sameLines = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
+  a !== undefined && b !== undefined && a.length === b.length && a.every((l, i) => l === b[i]);
+
+export type MarkdownCombine = { ok: true; text: string } | { ok: false; detail: string };
+
+/**
+ * Combines a markdown file from its three versions as the union of its sections by heading
+ * (milestone 8 item 11, `markdown_sections`): a section only one side changed or added is taken
+ * from that side; a section both sides changed is combined when both only added lines to it
+ * (the default branch's lines first); a section one side removed and the other left alone is
+ * removed. Anything else is refused. The result starts from `theirs` (the default branch) and
+ * keeps its line endings and final newline. Pure.
+ */
+export function combineMarkdownSections(input: {
+  base: string | undefined;
+  ours: string;
+  theirs: string;
+}): MarkdownCombine {
+  const base = mdSections(input.base);
+  const ours = mdSections(input.ours);
+  const theirs = mdSections(input.theirs);
+  const find = (list: MdSection[], key: string) => list.find((s) => s.key === key);
+  for (const list of [base, ours, theirs]) {
+    const keys = list.map((s) => s.key);
+    const dup = keys.find((k, i) => keys.indexOf(k) !== i);
+    if (dup !== undefined) {
+      return { ok: false, detail: `the heading "${dup}" appears more than once` };
+    }
+  }
+  const result: MdSection[] = [];
+  for (const t of theirs) {
+    const b = find(base, t.key);
+    const o = find(ours, t.key);
+    if (o === undefined) {
+      // This change removed it, or never had it.
+      if (b === undefined) result.push(t);
+      else if (!sameLines(b.lines, t.lines)) {
+        return {
+          ok: false,
+          detail: `this change removed a section the default branch changed: ${t.key}`,
+        };
+      }
+      continue;
+    }
+    if (sameLines(o.lines, t.lines) || sameLines(b?.lines, o.lines)) result.push(t);
+    else if (sameLines(b?.lines, t.lines)) result.push(o);
+    else {
+      const baseText = b?.lines.join("\n");
+      if (
+        !onlyAddedLines(baseText, o.lines.join("\n")) ||
+        !onlyAddedLines(baseText, t.lines.join("\n"))
+      ) {
+        return {
+          ok: false,
+          detail: `both sides changed the section ${t.key || "before the first heading"}`,
+        };
+      }
+      const known = new Set(t.lines);
+      result.push({ key: t.key, lines: [...t.lines, ...o.lines.filter((l) => !known.has(l))] });
+    }
+  }
+  // Sections only this change has: added here, or removed on the default branch.
+  for (const o of ours) {
+    const b = find(base, o.key);
+    if (find(theirs, o.key) === undefined && b !== undefined && !sameLines(b.lines, o.lines)) {
+      return {
+        ok: false,
+        detail: `the default branch removed a section this change changed: ${o.key}`,
+      };
+    }
+  }
+  ours.forEach((o, i) => {
+    if (find(theirs, o.key) !== undefined || find(base, o.key) !== undefined) return;
+    // After the nearest earlier section of this change that the result has, and after the
+    // sections the default branch added right there; else at the end.
+    let at = result.length;
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = ours[j] as MdSection;
+      const k = result.findIndex((r) => r.key === prev.key);
+      if (k >= 0) {
+        at = k + 1;
+        const theirsOnly = (r: MdSection) =>
+          find(ours, r.key) === undefined && find(base, r.key) === undefined;
+        while (at < result.length && theirsOnly(result[at] as MdSection)) at += 1;
+        break;
+      }
+    }
+    result.splice(at, 0, o);
+  });
+  // A section that follows text with no blank line in between gets one.
+  const outLines: string[] = [];
+  for (const section of result) {
+    if (section.lines.length === 0) continue;
+    if (outLines.length > 0 && outLines.at(-1)?.trim() !== "") outLines.push("");
+    outLines.push(...section.lines);
+  }
+  const eol = input.theirs.includes("\r\n") ? "\r\n" : "\n";
+  const finalNewline = /\r?\n$/.test(input.theirs) || input.theirs.length === 0;
+  return { ok: true, text: outLines.join(eol) + (finalNewline && outLines.length > 0 ? eol : "") };
 }

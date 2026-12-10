@@ -503,6 +503,7 @@ export function point(id: string, overrides: Partial<AnalysisPoint> = {}): Analy
     source: { kind: "standard", name: "server-side validation" },
     impact: "low",
     areas: ["other"],
+    areaEffect: "touches",
     ...overrides,
   };
 }
@@ -754,9 +755,13 @@ export async function expectOnlyLowAutoMerges(h: Harness): Promise<number> {
   for (const line of await allDecisionLines(h)) {
     if (line.decision !== "auto_merged") continue;
     count += 1;
-    const risk = line.risk as { final?: string; gate?: string } | null;
-    if (risk?.final !== "low" || risk.gate !== "success" || line.role !== "factory") {
-      throw new Error(`An automatic merge that is not low risk: ${JSON.stringify(line)}`);
+    const risk = line.risk as { final?: string; gate?: string; boundedMedium?: boolean } | null;
+    // Milestone 8 item 13: a medium change merges on its own only through the bounded check.
+    const allowed = risk?.final === "low" || (risk?.final === "medium" && risk.boundedMedium);
+    if (!allowed || risk?.gate !== "success" || line.role !== "factory") {
+      throw new Error(
+        `An automatic merge that is not low or bounded medium: ${JSON.stringify(line)}`,
+      );
     }
   }
   return count;

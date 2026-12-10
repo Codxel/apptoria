@@ -682,7 +682,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const risk = riskSettings(config);
       const why = env.autoMergeOff ? " (off in this session: APPTORIA_AUTO_MERGE)" : "";
       io.out(
-        `risk: autoMerge ${risk.autoMerge}${why}, installHook ${risk.installHook}, skipModelWhenRulesHigh ${risk.skipModelWhenRulesHigh}, maxPatchChars ${risk.maxPatchChars}, mediumLines ${risk.mediumLines}, mediumFiles ${risk.mediumFiles}`,
+        `risk: autoMerge ${risk.autoMerge}${why}, installHook ${risk.installHook}, skipModelWhenRulesHigh ${risk.skipModelWhenRulesHigh}, maxPatchChars ${risk.maxPatchChars}, mediumLines ${risk.mediumLines}, mediumFiles ${risk.mediumFiles}, boundedMediumAutoMerge ${risk.boundedMediumAutoMerge}`,
       );
       const learning = learningSettings(config);
       io.out(`learning: ${JSON.stringify(learning)}`);

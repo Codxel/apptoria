@@ -21,7 +21,8 @@
             "quote": "delete a note"
           },
           "impact": "low",
-          "areas": ["ui"]
+          "areas": ["ui"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -34,7 +35,8 @@
             "path": "brain/decisions/0002-notes-are-stored-in-one-json-file.md"
           },
           "impact": "medium",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         },
         {
           "id": "P3",
@@ -47,7 +49,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],

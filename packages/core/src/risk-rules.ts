@@ -3,7 +3,7 @@ import { maxRisk, type RiskLevel, type RiskRuleHit } from "./risk.js";
 import { SENSITIVE_PATH_PATTERNS, type SensitiveArea } from "./sensitive-paths.js";
 
 /** Raised whenever a rule changes, so a recorded `risk.json` names the table that judged it. */
-export const RISK_RULES_VERSION = 1;
+export const RISK_RULES_VERSION = 2;
 
 export type RiskRulesInput = {
   files: {
@@ -192,8 +192,9 @@ function extension(path: string): string {
   return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
-function isTestPath(path: string): boolean {
-  return TEST_PATH.some((p) => p.test(path));
+/** A test file by its path (`*.test.*`, `*.spec.*`, or under a test folder). */
+export function isTestPath(path: string): boolean {
+  return TEST_PATH.some((p) => p.test(normalize(path)));
 }
 
 function isLockFile(path: string): boolean {
@@ -253,6 +254,17 @@ function sameKey(
 }
 
 /**
+ * Changed lines (additions plus deletions) of the text files that are neither lock files nor test
+ * files: the count M1 compares with its threshold and bounded medium auto merge with its fixed
+ * limit (milestone 8 items 9 and 13).
+ */
+export function changedLinesOutsideTests(files: RiskRulesInput["files"]): number {
+  return files
+    .filter((f) => !f.binary && !isLockFile(f.path) && !isTestPath(f.path))
+    .reduce((sum, f) => sum + f.additions + f.deletions, 0);
+}
+
+/**
  * The risk rules of milestone 4 design section 5. Pure, no I/O, deterministic. Every rule that
  * matches adds one hit; the level is the highest hit, `low` with no hit. Rules only raise. The
  * caller guards against exceptions with `assessRiskByRulesSafe`.
@@ -309,7 +321,10 @@ export function assessRiskByRules(input: RiskRulesInput): RiskRulesResult {
       claim("H8", "high", "A package.json in the change cannot be read.", file.path);
       continue;
     }
-    if (!sameKey(before.value, after.value, "scripts")) {
+    // Milestone 8 item 10: a manifest the change creates has no scripts to edit. M3 below still
+    // fires for its dependencies, so a new project stays at least medium.
+    const created = file.status === "added" && manifest.before === undefined;
+    if (!created && !sameKey(before.value, after.value, "scripts")) {
       claim("H8", "high", "The change edits package.json scripts.", file.path);
     }
     if (DEPENDENCY_KEYS.some((key) => !sameKey(before.value, after.value, key))) {
@@ -321,11 +336,14 @@ export function assessRiskByRules(input: RiskRulesInput): RiskRulesResult {
     add("S1", "high", "The spec declares a sensitive area.");
   }
 
-  const changedLines = files
-    .filter((f) => !f.binary && !isLockFile(f.path))
-    .reduce((sum, f) => sum + f.additions + f.deletions, 0);
+  // Milestone 8 item 9: test files do not count toward the size rule.
+  const changedLines = changedLinesOutsideTests(files);
   if (changedLines > input.thresholds.mediumLines) {
-    add("M1", "medium", `The change has more than ${input.thresholds.mediumLines} changed lines.`);
+    add(
+      "M1",
+      "medium",
+      `The change has more than ${input.thresholds.mediumLines} changed lines outside tests.`,
+    );
   }
   if (files.length > input.thresholds.mediumFiles) {
     add("M2", "medium", `The change has more than ${input.thresholds.mediumFiles} files.`);
@@ -345,7 +363,8 @@ export function assessRiskByRules(input: RiskRulesInput): RiskRulesResult {
       );
       continue;
     }
-    if (file.binary) continue;
+    // Milestone 8 item 9: a test file may reach data or the network; M6 is for product files.
+    if (file.binary || isTestPath(file.path)) continue;
     const lines = addedLines.get(file.path) ?? [];
     if (lines.some((line) => CONTENT_MARKERS.some((m) => m.test(line)))) {
       add(

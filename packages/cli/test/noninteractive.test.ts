@@ -531,7 +531,16 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
 
   it("plan --show, --refine-file, and --approve from plan_review", async () => {
     // A plan that touches auth needs approval, so the task parks at plan_review.
-    const plan = { ...full["supervisor:plan"]?.[0], sensitiveAreas: ["auth"] };
+    // Milestone 8 item 8: the area holds only when an affected file or a touching point backs it.
+    const first = full["supervisor:plan"]?.[0];
+    const plan = {
+      ...first,
+      sensitiveAreas: ["auth"],
+      affectedFiles: [
+        ...((first?.affectedFiles as string[] | undefined) ?? []),
+        "src/auth/session.mjs",
+      ],
+    };
     const [question, close] = full["supervisor:analyze"] ?? [];
     const script = join(base, "plan-script.json");
     writeFileSync(
