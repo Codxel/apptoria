@@ -65,6 +65,8 @@ describe("mapSdkMessages", () => {
       numTurns: 3,
       deniedToolCalls: [],
       errors: [],
+      // Milestone 8 item 34.
+      validResultSeen: true,
     });
   });
 
@@ -317,7 +319,15 @@ describe("makePreToolUseHook", () => {
         permissionDecisionReason: "B1: push is not allowed",
       },
     });
-    expect(denials).toEqual([{ tool: "Bash", ruleId: "B1", reason: "push is not allowed" }]);
+    // Milestone 8 item 34: the refused input is kept for a later check.
+    expect(denials).toEqual([
+      {
+        tool: "Bash",
+        ruleId: "B1",
+        reason: "push is not allowed",
+        input: { command: "git push" },
+      },
+    ]);
   });
 
   it("rethrows guard errors", async () => {

@@ -262,6 +262,8 @@ describe("fake builder toolCalls", () => {
           ? { decision: "deny" as const, ruleId: "B9", reason: "no push" }
           : { decision: "allow" as const },
     } as unknown as Parameters<typeof runner.run>[0]);
-    expect(result.deniedToolCalls).toEqual([{ tool: "Bash", ruleId: "B9", reason: "no push" }]);
+    expect(result.deniedToolCalls).toEqual([
+      { tool: "Bash", ruleId: "B9", reason: "no push", input: { command: "git push origin main" } },
+    ]);
   });
 });
