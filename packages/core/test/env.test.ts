@@ -24,6 +24,7 @@ describe("loadRuntimeEnv", () => {
       autoMergeOff: false,
       learningOff: false,
       previewsOff: false,
+      notificationsOff: false,
       turnsOff: false,
       syncOff: false,
       browsersDir: join(data, "browsers"),
@@ -65,6 +66,7 @@ describe("loadRuntimeEnv", () => {
       autoMergeOff: false,
       learningOff: false,
       previewsOff: false,
+      notificationsOff: false,
       turnsOff: false,
       syncOff: false,
       browsersDir: join(data, "browsers"),
@@ -150,5 +152,18 @@ describe("loadRuntimeEnv", () => {
     expect(loadRuntimeEnv({}, "/h", ROOT).learningOff).toBe(false);
     for (const value of ["0", "off", "false", "OFF", " False "]) expect(off(value)).toBe(true);
     for (const value of ["1", "on", "true", "", "no"]) expect(off(value)).toBe(false);
+  });
+});
+
+describe("APPTORIA_NOTIFICATIONS (milestone 8 item 28)", () => {
+  it("turns desktop notifications off for the session", () => {
+    for (const value of ["off", "0", "false", "OFF"]) {
+      expect(
+        loadRuntimeEnv({ APPTORIA_NOTIFICATIONS: value }, "/home/u", "/f").notificationsOff,
+      ).toBe(true);
+    }
+    expect(loadRuntimeEnv({ APPTORIA_NOTIFICATIONS: "on" }, "/home/u", "/f").notificationsOff).toBe(
+      false,
+    );
   });
 });
