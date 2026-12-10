@@ -14,11 +14,11 @@ import { run } from "../src/run.js";
 /**
  * The risk surface of the CLI in process with the fake engine (milestone 4 design section 9 and
  * 13): `review` with its risk block, `approve` printing the level, `task --no-auto-merge`, the
- * status markers, and the hints. Uses the scripts of examples/risk-smoke.
+ * status markers, and the hints. Uses the scripts of examples/fake-run/risk.
  */
 
 const script = (name: string) =>
-  fileURLToPath(new URL(`../../../examples/risk-smoke/${name}.json`, import.meta.url));
+  fileURLToPath(new URL(`../../../examples/fake-run/risk/${name}.json`, import.meta.url));
 const COPY = script("copy-change");
 const SCHEMA = script("schema-change");
 

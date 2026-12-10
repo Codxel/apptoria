@@ -275,10 +275,12 @@ describe("FakeAgentRunner.fromScriptFile", () => {
     );
   });
 
-  it.each(["fake-run", "planted-flaw"])(
-    "loads examples/%s/script.json with its riskClassifier list",
+  it.each(["", "planted-flaw/"])(
+    "loads examples/fake-run/%sscript.json with its riskClassifier list",
     async (name) => {
-      const file = fileURLToPath(new URL(`../../../examples/${name}/script.json`, import.meta.url));
+      const file = fileURLToPath(
+        new URL(`../../../examples/fake-run/${name}script.json`, import.meta.url),
+      );
       const runner = FakeAgentRunner.fromScriptFile(file);
       const result = await runner.run(request({ machine: "riskClassifier" }));
       expect(result.structuredOutput).toMatchObject({ level: expect.any(String) });

@@ -18,7 +18,7 @@ import { run } from "../src/run.js";
  */
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const SMOKE = join(ROOT, "examples", "learning-smoke");
+const SMOKE = join(ROOT, "examples", "fake-run", "learning");
 
 const MACHINES = [
   "normalizer",

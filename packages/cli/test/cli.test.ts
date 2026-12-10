@@ -615,8 +615,12 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
   });
 });
 
-describe("examples/planted-flaw (key-free replay of the smoke)", { timeout: 120_000 }, () => {
-  const exampleDir = fileURLToPath(new URL("../../../examples/planted-flaw/", import.meta.url));
+describe("examples/fake-run/planted-flaw (key-free replay of the smoke)", {
+  timeout: 120_000,
+}, () => {
+  const exampleDir = fileURLToPath(
+    new URL("../../../examples/fake-run/planted-flaw/", import.meta.url),
+  );
   let base: string | undefined;
 
   afterAll(() => {

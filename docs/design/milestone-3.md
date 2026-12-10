@@ -133,7 +133,7 @@ packages/cli/src/
 docs/operations.md         NEW      runner, logs, backup and restore, publish, autostart, updating
 docs/design/milestone-3.md NEW      this file
 brain/decisions/0019..0021 NEW      drafts
-examples/runner-smoke/README.md  NEW  three tasks, two products, fake engine
+examples/fake-run/README.md (Runner section)  NEW  three tasks, two products, fake engine
 .env.example               CHANGED  APPTORIA_BACKUP_DIR, GITHUB_TOKEN, APPTORIA_DAILY_BUDGET_USD
 ```
 
@@ -714,7 +714,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
      }
    }
    ```
-3. Key-free run of the Done criterion (no cost), following `examples\runner-smoke\README.md`:
+3. Key-free run of the Done criterion (no cost), following `examples\fake-run\README.md` (Runner section):
    ```powershell
    $env:APPTORIA_HOME = ".apptoria\runner-dry"
    $env:APPTORIA_AGENT_RUNNER = "fake"
@@ -847,7 +847,7 @@ Gate: B1 to B3, G2, R8 (backup job).
 Gate: P1 to P3, CLI publish tests. No test contacts GitHub.
 
 **WP12. Docs, examples, decisions**
-`docs/operations.md` (runner, logs, updating, backup and restore, publish, autostart with `runner autostart --print`); `docs/task-lifecycle.md` (leases, `dispatch`, the decision files, the pass-through states, the new note); `docs/architecture.md` sections 4.3, 6, and 7; `docs/build-plan.md` milestone 3 and what moved from milestone 4; README; `.env.example`; `examples/runner-smoke/README.md`; draft decisions 0019 to 0021; `factory.config.ts` (`dailyBudgetUsd: 30`).
+`docs/operations.md` (runner, logs, updating, backup and restore, publish, autostart with `runner autostart --print`); `docs/task-lifecycle.md` (leases, `dispatch`, the decision files, the pass-through states, the new note); `docs/architecture.md` sections 4.3, 6, and 7; `docs/build-plan.md` milestone 3 and what moved from milestone 4; README; `.env.example`; `examples/fake-run/README.md` (Runner section); draft decisions 0019 to 0021; `factory.config.ts` (`dailyBudgetUsd: 30`).
 Gate: full suite on Linux and Windows CI, image job green including `runner status` exiting 4, then the Operator's smoke (section 14).
 
 Milestone review before closing: confirm section 15's "no redesign" answers against the merged code, that no client artifact changed, and that the Done criterion holds on the Operator's PC: three tasks for two products, terminal closed, tasks finished or waiting on return, nothing on GitHub until `apptoria publish`.

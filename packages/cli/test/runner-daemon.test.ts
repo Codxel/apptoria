@@ -425,7 +425,7 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
     f = fixture(0);
     const fx = f;
     const smoke = (name: string) => ({
-      APPTORIA_FAKE_SCRIPT: join(ROOT, "examples", "risk-smoke", `${name}.json`),
+      APPTORIA_FAKE_SCRIPT: join(ROOT, "examples", "fake-run", "risk", `${name}.json`),
     });
     const [copyRepo, schemaRepo] = fx.repos as [string, string];
     const created = (out: string) => /Created (T-\d{4})/.exec(out)?.[1] as string;

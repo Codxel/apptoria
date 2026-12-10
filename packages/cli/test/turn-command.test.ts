@@ -22,12 +22,12 @@ import {
 /**
  * Milestone 7 WP6: `apptoria turn` and the turn and sync lines of `status`, `status T-NNNN`,
  * `review`, `approve`, `resume`, `cancel`, `doctor`, and `config`, in process with the fake engine
- * and the product and scripts of `examples/turns-smoke`. No runner: tasks run in the foreground,
+ * and the product and scripts of `examples/fake-run/turns`. No runner: tasks run in the foreground,
  * and a task created with `--no-auto-merge` keeps its files while it waits for the Operator.
  */
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const EXAMPLE = join(ROOT, "examples", "turns-smoke");
+const EXAMPLE = join(ROOT, "examples", "fake-run", "turns");
 
 const MACHINES = [
   "normalizer",

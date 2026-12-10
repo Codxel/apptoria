@@ -73,6 +73,7 @@ import {
   previewModeText,
   previewStatusLines,
 } from "./preview-view.js";
+import { pruneCommand } from "./prune-command.js";
 import { projectsCommand, publishCommand } from "./publish-command.js";
 import { reviewCommand } from "./review-command.js";
 import { runnerCommand } from "./runner-command.js";
@@ -216,6 +217,10 @@ Commands:
   backup restore <id|path>      Restore a backup into a new folder (never in place)
       --into <empty folder>                     Where to restore (required)
       --keep-locations                          Keep the products' original paths
+  prune <T-first> <T-last>      Remove the records of finished tasks in an id range (rows, run
+                                folders, leftover worktrees in the factory folder); lists them only
+      --yes                                     Remove them, after a backup (refused while the
+                                                runner runs or a task is not done or cancelled)
   new <project>                 Start a new product repo from a stack profile's template brain:
                                 one commit, registered, merge hooks; no model, no app code
       --stack <profile>                         The stack profile (default web)
@@ -291,7 +296,8 @@ Tasks of one product whose plans name the same files take turns (apptoria turn).
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
 ready for review, 2 blocked, 3 cancelled. approve: 0 merged or syncing, 2 refused (the task is unchanged). accept: 0 recorded or listed, 2 refused (nothing written). turn: 2 refused (the task does not wait). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
-or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
+or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. prune: 2 refused (nothing removed) or a
+file could not be removed, 1 the backup failed (nothing removed). doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. preview: 2 refused (no runner, previews off,
 removed, did not start, a finished task). hooks install: 2 a product could not be protected. new: 1 an unknown stack profile. brain approve,
 apply, and revert: 0 applied or nothing to do, 2 refused (nothing changed). brain learn: 2 refused (no
@@ -311,7 +317,7 @@ Environment:
                          key-free dry run
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
   APPTORIA_FAKE_FALLTHROUGH  1: scripted steps first, the real engine after (see
-                         examples/planted-flaw)
+                         examples/fake-run/planted-flaw)
   APPTORIA_DAILY_BUDGET_USD  Factory spend cap per local day, over limits.dailyBudgetUsd
                          (0 or off: no cap)
   APPTORIA_AUTO_MERGE    off (or 0, false): no automatic merge in this session; every change
@@ -596,6 +602,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return resumeCommand(rest, io);
     case "cancel":
       return cancelCommand(rest, io);
+    case "prune":
+      return pruneCommand(rest, io);
     case "turn":
       return turnCommand(rest, io);
     case "preview":

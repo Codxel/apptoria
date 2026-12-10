@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 /**
  * Milestone 7 WP6, TX1 to TX3: the two Done criteria and the skip through the built CLI, as
- * child processes, with the product and scripts of `examples/turns-smoke` and the fake engine.
+ * child processes, with the product and scripts of `examples/fake-run/turns` and the fake engine.
  * They need `dist` (built before `pnpm test`), so they are required when CI is set. Every test
  * has its own APPTORIA_HOME and product repo.
  */
@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = join(ROOT, "packages", "cli", "dist", "main.js");
 const built = existsSync(MAIN);
-const EXAMPLE = join(ROOT, "examples", "turns-smoke");
+const EXAMPLE = join(ROOT, "examples", "fake-run", "turns");
 
 const MACHINES = [
   "normalizer",

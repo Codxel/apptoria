@@ -145,7 +145,7 @@ packages/cli/src/
 brain/templates/web/files/brain/factory.json   CHANGED  "stack": "web"
 brain/stacks/web.md        CHANGED  the shared files of the profile
 brain/decisions/0026-file-turns.md   NEW   draft
-examples/turns-smoke/{script-*.json,app/,README.md}   NEW
+examples/fake-run/turns/{script-*.json,app/}   NEW
 .env.example               CHANGED  APPTORIA_TURNS, APPTORIA_SYNC
 docs/design/milestone-7.md NEW      this file
 ```
@@ -977,7 +977,7 @@ As built (WP6):
 - `status T-NNNN` adds `Syncs: n of at most 3` after the sync lines, and a merged decision carried over a sync reads `approved at <head> and carried over the sync`, so both heads are on screen. A wait shorter than a minute reads `after less than a minute`. The failure class `none` (an overlap at a sync) is shown as `no fault`.
 - `approve` names the refusal `busy`: `Another merge of this product is in progress. Approve again in a minute`.
 - `doctor` prints `Turns:` and `Sync:` with the switch that turned them off, and one `Shared files (<project>):` line per product (the shared files in use, the stack key, a product switch, a listed shared file missing on the default branch, an unreadable `brain/factory.json`), the open claims of finished tasks, and task worktrees with a merge in progress and no live run. `config` prints the `turns` and `sync` blocks with their defaults.
-- The fake engine's builder step gained `append` (text added at the end of a file) and a `{{taskId}}` placeholder in that text and in `commit`, so one script gives each task of the runner its own line (`examples/turns-smoke/script-guide.json`). Without it, two tasks of one runner run the same scripted builder and the second one's change would be empty. The two dependency tasks of the smoke still need one script each (a JSON object cannot be appended to), so the smoke restarts the runner with the first one's script and runs the second in the terminal at the same time.
+- The fake engine's builder step gained `append` (text added at the end of a file) and a `{{taskId}}` placeholder in that text and in `commit`, so one script gives each task of the runner its own line (`examples/fake-run/turns/script-guide.json`). Without it, two tasks of one runner run the same scripted builder and the second one's change would be empty. The two dependency tasks of the smoke still need one script each (a JSON object cannot be appended to), so the smoke restarts the runner with the first one's script and runs the second in the terminal at the same time.
 - TX2 regenerates the lockfile with the product's `files.regenerate` command (`node tools/lock.js`, as in TO2) instead of real npm, so it stays offline on both platforms; TG7 covers real npm. The smoke product also sets `verify.install` to that command, because the fake builder writes no `node_modules`.
 
 ---
@@ -1128,7 +1128,7 @@ Helpers: `turnRepo()` creates a temporary product with `package.json` (scripts `
 **cli, in process**: `turn` for no waiting task, a line of two, a waiting task, a holding task (waited, did not wait, skipped), a released task, and an unknown id; `--skip` with its output and each refusal; `--json`; the `status` block and the suffix in `Waiting for you`; `status T-NNNN` lines for each turn and sync case; `approve` with a moved default branch; `resume` on a waiting task; `doctor` and `config` lines; the hints.
 
 **cli, child processes** (need `dist`; required when `CI` is set; temp `APPTORIA_HOME`, fake engine)
-- TX1 the first Done criterion through the real CLI and the runner daemon on both platforms, with `examples/turns-smoke`: two tasks on one file, `apptoria status` shows the block, `runner status` shows one lease, both end `done`, and `git log` of the product shows two merge commits and no conflict.
+- TX1 the first Done criterion through the real CLI and the runner daemon on both platforms, with `examples/fake-run/turns`: two tasks on one file, `apptoria status` shows the block, `runner status` shows one lease, both end `done`, and `git log` of the product shows two merge commits and no conflict.
 - TX2 the second Done criterion through the real CLI with real npm and `file:` dependencies: two tasks each add one dependency, both are approved, the second prints the sync lines, and the default branch ends with both dependencies in `package.json` and `package-lock.json` and passing tests.
 - TX3 `apptoria turn T-NNNN --skip` on a waiting task starts it; exit codes of the refusals.
 
@@ -1183,7 +1183,7 @@ TX1 and TX2 repeat the two through the real CLI and the daemon.
 
 ## 16. Smoke procedure on the Operator's Windows PC
 
-Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`. This milestone installs nothing new. `examples/turns-smoke/README.md` is the procedure to run; in short:
+Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`. This milestone installs nothing new. `examples/fake-run/README.md` (Turns section) is the procedure to run; in short:
 
 1. Update and check, no key needed: `runner stop`, `git pull`, `corepack pnpm install`, `corepack pnpm build`, `corepack pnpm apptoria doctor`. Expected: `doctor` is ready and prints `Turns: on` and `Sync: on`.
 2. A test product with the fake engine (temporary `APPTORIA_HOME`, `APPTORIA_AGENT_RUNNER=fake`, the scripts of the example), `runner start`.
@@ -1272,11 +1272,11 @@ The merge left in progress and `ensureSyncMerge`; `SyncFixItem` and the builder'
 Gate: TA3 to TA5, TO9, TO17 to TO20, TO23, then TO2. After this package both Done criteria hold in tests. About three quarters of a day.
 
 **WP6. CLI surface** (section 9)
-`turn-command.ts`; the `status` block and suffix; `status T-NNNN`, `review`, `approve`, `resume`, `cancel`, `runner status`, `doctor`, `config`, hints, help, the exit code text; `examples/turns-smoke` (scripts and app), because TX1 to TX3 use it.
+`turn-command.ts`; the `status` block and suffix; `status T-NNNN`, `review`, `approve`, `resume`, `cancel`, `runner status`, `doctor`, `config`, hints, help, the exit code text; `examples/fake-run/turns` (scripts and app), because TX1 to TX3 use it.
 Gate: the in-process CLI tests, TX1 to TX3 on both platforms. About half a day.
 
 **WP7. Docs, template, decision**
-`docs/task-lifecycle.md` (the state, the nine arrows, the turn rules, the sync in the risk section, the run folder); `docs/operations.md` (a section "File turns and syncing": the commands, the shared files, the switches, what to do when a task waits behind one that waits for you); `docs/architecture.md` (the merge row); `docs/build-plan.md` milestone 7 as delivered; README; `.env.example`; the web template's `brain/factory.json` and `brain/stacks/web.md`; `examples/turns-smoke/README.md`; draft decision 0026; a note in decision 0022's consequences is left to the Operator when 0026 is accepted.
+`docs/task-lifecycle.md` (the state, the nine arrows, the turn rules, the sync in the risk section, the run folder); `docs/operations.md` (a section "File turns and syncing": the commands, the shared files, the switches, what to do when a task waits behind one that waits for you); `docs/architecture.md` (the merge row); `docs/build-plan.md` milestone 7 as delivered; README; `.env.example`; the web template's `brain/factory.json` and `brain/stacks/web.md`; `examples/fake-run/README.md` (Turns section); draft decision 0026; a note in decision 0022's consequences is left to the Operator when 0026 is accepted.
 Gate: full suite on Linux and Windows CI, image job green, `scripts/check-text.mjs` green, then the Operator's smoke (section 16). About half a day.
 
 Milestone review before closing: confirm section 19's "no redesign" answers against the merged code; that a waiting task never held a lease in any test; that no merge happened without a gate check for exactly the merged head; that `mergeAndClose` did not change (its callers did); that the risk rule fixtures of milestone 4 pass unchanged; that `skipTurn` has one caller; and that both Done criteria hold on the Operator's PC: two tasks on one file finish one after the other with no conflict to resolve, and two tasks that each add a dependency both land with a regenerated lockfile and passing tests.

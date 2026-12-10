@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * Milestone 6 X5 and X6 (design 15): the Done criterion through the real CLI and the background
- * runner, with `examples/preview-smoke` and the fake engine, then a runner restart. They run the
+ * runner, with `examples/fake-run/preview` and the fake engine, then a runner restart. They run the
  * built CLI, so they are required when CI is set, as the daemon tests are. No browser is opened:
  * every `--open` has `--no-browser`.
  */
@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = join(ROOT, "packages", "cli", "dist", "main.js");
 const built = existsSync(MAIN);
-const EXAMPLE = join(ROOT, "examples", "preview-smoke");
+const EXAMPLE = join(ROOT, "examples", "fake-run", "preview");
 const COMMENT = "Orders need a delivery date";
 
 const MACHINES = [

@@ -22,12 +22,12 @@ import { run } from "../src/run.js";
 /**
  * Milestone 6 WP8: `apptoria preview` and the preview lines of `task`, `status`, `review`,
  * `approve`, `runner status`, `doctor`, and `config`, in process with the fake engine and the
- * example of `examples/preview-smoke`. No test opens a browser: `--open` gets a recording opener,
+ * example of `examples/fake-run/preview`. No test opens a browser: `--open` gets a recording opener,
  * and the background runner is a registered row whose serving the test plays.
  */
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const EXAMPLE = join(ROOT, "examples", "preview-smoke");
+const EXAMPLE = join(ROOT, "examples", "fake-run", "preview");
 
 const MACHINES = [
   "normalizer",
