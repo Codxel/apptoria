@@ -102,8 +102,6 @@ export function toastCommand(
     args: [
       "-NoProfile",
       "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
       "-WindowStyle",
       "Hidden",
       "-EncodedCommand",
