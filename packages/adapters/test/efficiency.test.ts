@@ -214,11 +214,11 @@ describe("fake engine scripts for light and adjust (milestone 8 items 18 and 20)
   it("keeps the entries for the full path when the light answer falls back", async () => {
     const runner = FakeAgentRunner.fromScript({
       "supervisor:analyze": [analysis],
-      "supervisor:plan": [plan(3)],
+      "supervisor:plan": [plan(4)],
     });
     await runner.run(request("supervisor", "light"));
     expect((await runner.run(request("supervisor", "analyze"))).structuredOutput).toEqual(analysis);
-    expect((await runner.run(request("supervisor", "plan"))).structuredOutput).toEqual(plan(3));
+    expect((await runner.run(request("supervisor", "plan"))).structuredOutput).toEqual(plan(4));
   });
 
   it("fails the light call at no cost without entries, and asks for the full replan by default", async () => {
