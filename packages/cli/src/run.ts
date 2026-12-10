@@ -135,6 +135,9 @@ Commands:
       --no-input                                Never prompt
       --foreground                              Run it here, even when a runner runs
       --add-budget <usd>                        Raise the task budget first (a budget block)
+      --reduce-scope "<text>"                   Make the approved plan of a blocked task smaller
+                                                first: parts not built are dropped or shrunk,
+                                                built parts stay; no new plan approval
   answer T-NNNN                 Show the questions of a parked task and how to answer them
       --template <file.json>                    Write an answers file: one "answer" field per question
                                                 (an option letter, empty for the recommended one,

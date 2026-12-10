@@ -101,6 +101,7 @@ corepack pnpm apptoria turn T-NNNN --skip            # start a waiting task now,
 corepack pnpm apptoria reject T-NNNN --comments "<what to change>"
 corepack pnpm apptoria cost                          # spend today, this week, this month, all time
 corepack pnpm apptoria resume T-NNNN --add-budget 3  # raise a blocked task's budget and continue
+corepack pnpm apptoria resume T-NNNN --reduce-scope "<what to leave out>"  # make a blocked task's approved plan smaller, then continue
 corepack pnpm apptoria backup                        # database, run folders, and product repos (also daily)
 corepack pnpm apptoria projects                      # products, remotes, last publication
 corepack pnpm apptoria publish <project> --dry-run   # what would be pushed to GitHub; then without --dry-run

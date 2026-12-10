@@ -85,6 +85,15 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
       language: "en",
     },
   },
+  supervisorReduce: {
+    reason: "The Operator leaves the uptime out; the health endpoint stays as built.",
+    increments: [{ id: "I1", title: "Health endpoint", description: "", criteria: ["AC1"] }],
+    acceptanceCriteria: [{ id: "AC1", text: "GET /health returns status ok." }],
+    scope: ["Health endpoint"],
+    outOfScope: ["Uptime"],
+    affectedFiles: ["src/server.js"],
+    captures: [],
+  },
   supervisorAdjust: {
     needsFullReplan: false,
     reason: "The requester asked for the uptime too; one new increment adds it.",

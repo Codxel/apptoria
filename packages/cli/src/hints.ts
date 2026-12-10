@@ -115,6 +115,7 @@ export function nextStepHints(
       if (addBudget !== undefined) {
         return [
           `Run: ${prefix} resume ${id} --add-budget ${addBudget}  (the budget ran out; nothing done so far is lost)`,
+          `Or make the plan smaller first: ${prefix} resume ${id} --reduce-scope "<what to leave out>" (with --add-budget when needed)`,
           `Or: ${prefix} cancel ${id}`,
         ];
       }

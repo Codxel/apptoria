@@ -25,6 +25,7 @@ export * from "./leak-filter.js";
 export * from "./light-path.js";
 export * from "./plan.js";
 export * from "./plan-adjust.js";
+export * from "./plan-reduce.js";
 export * from "./plan-refresh.js";
 export * from "./ports.js";
 export * from "./preview.js";

@@ -33,6 +33,11 @@ import {
   revertBrainChange,
 } from "./handlers/merge.js";
 import { decidePlanNow, type PlanDecision } from "./handlers/plan.js";
+import {
+  type ReduceScopeInput,
+  type ReduceScopeResult,
+  reduceScopeNow,
+} from "./handlers/reduce.js";
 import { readVerdict } from "./handlers/reviewing.js";
 import { recordFailure } from "./learning/failures.js";
 import { type IntakeResult, intakeItem, type PollSummary, pollIntake } from "./learning/intake.js";
@@ -110,6 +115,18 @@ export type Orchestrator = {
    * finished task is refused. Does not unblock; call `unblock` for that.
    */
   addBudget(tenantId: string, taskId: string, usd: number, by: string): Promise<TaskRecord>;
+  /**
+   * `resume --reduce-scope` (decision 0030): one bounded supervisor call makes the approved plan
+   * of a blocked task smaller, checked in code (built increments frozen, nothing added), saved as
+   * the next plan version with the Operator's words and approved by that request. Under the task
+   * lock. Throws `ReduceScopeRefusedError` with the task left as it was. Does not unblock; call
+   * `unblock` for that.
+   */
+  reduceScope(
+    tenantId: string,
+    taskId: string,
+    input: ReduceScopeInput,
+  ): Promise<ReduceScopeResult>;
   /**
    * The Operator approves the reviewed change at `human_review` or `risk` (milestone 4 design
    * 7.3, 7.4): merge into the product's local default branch through the risk gate's single merge
@@ -307,6 +324,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         });
         await moveTask(ctx, "blocked", "analyzing", "unblocked by the Operator");
       }),
+
+    reduceScope: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx, record) => reduceScopeNow(ctx, record, input)),
 
     acceptFindings: (tenantId, taskId, input) =>
       withTaskLock(d, ref(tenantId, taskId), (ctx, record) => acceptNow(ctx, record, input)),

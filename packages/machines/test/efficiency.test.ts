@@ -11,11 +11,13 @@ import {
   builderCall,
   lightCall,
   type MachineCall,
+  reduceCall,
   riskClassifierCall,
   runMachine,
   trimText,
   validateAdjust,
   validateLight,
+  validateReduce,
   WIRE_SCHEMAS,
 } from "../src/index.js";
 import { allowAll, analysis, brain, ScriptedRunner, spec, task } from "./fixtures.js";
@@ -258,6 +260,59 @@ describe("supervisor light mode (milestone 8 item 18)", () => {
     );
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.errors.every((e) => e.startsWith("plan: "))).toBe(true);
+  });
+});
+
+describe("supervisor reduce mode (decision 0030)", () => {
+  const call = (over: Partial<Parameters<typeof reduceCall>[0]> = {}) =>
+    reduceCall({
+      task,
+      spec,
+      planVersion: 2,
+      builtCount: 1,
+      text: "Leave the export out",
+      brain,
+      cwd: "/ws",
+      factoryBrainDir: "/brain",
+      guard: allowAll,
+      tools: ["Read", "Glob", "Grep"],
+      validate: () => [],
+      ...over,
+    });
+
+  it("is one bounded supervisor call with the plan, the built increments, and the Operator's words", () => {
+    const c = call({ projectMap: MAP });
+    expect(c).toMatchObject({ machine: "supervisor", mode: "reduce", step: "plan" });
+    expect(c.wireSchema).toBe(WIRE_SCHEMAS.supervisorReduce);
+    expect(c.prompt).toContain("Reduce the approved plan of task T-0001 (plan version 2).");
+    expect(c.prompt).toContain("return them first and unchanged: I1");
+    expect(c.prompt).toContain("<operator_request>\nLeave the export out\n</operator_request>");
+    expect(c.prompt).toContain("<project_map>");
+    expect(systemOf(c)).toContain("Never add anything");
+  });
+
+  it("checks the rules in code and the leak filter over client-facing texts", () => {
+    const base = {
+      reason: "x",
+      increments: spec.increments.map((i) => ({
+        id: i.id,
+        title: i.title,
+        description: i.description ?? "",
+        criteria: [...i.criteria],
+      })),
+      acceptanceCriteria: spec.acceptanceCriteria.map((c) => ({ id: c.id, text: c.text })),
+      scope: [...spec.scope],
+      outOfScope: [...spec.outOfScope],
+      affectedFiles: [...spec.affectedFiles],
+      captures: [],
+    };
+    expect(validateReduce(base, { spec, builtCount: 1 })).toContain(
+      "nothing was dropped or shrunk; the reduced plan must leave something out",
+    );
+    const leaky = { ...base, outOfScope: [...base.outOfScope, "See brain/decisions/0004-x.md"] };
+    expect(
+      validateReduce(leaky, { spec, builtCount: 1 }).some((e) => e.includes("outOfScope")),
+    ).toBe(true);
   });
 });
 

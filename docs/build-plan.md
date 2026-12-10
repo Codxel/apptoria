@@ -163,7 +163,7 @@ The first real trial built one product in six tasks. The factory worked end to e
 - No factory traces in the product: clean commit messages, a neutral commit author, no task ids in product files, and project-only brain search for the builder and the reviewers.
 - Operation: desktop notifications on Windows, one answer field per question, a faithful `status`, a title that follows the plan, fewer false refusals of tool calls, a "factory defect" failure class, and automatic previews by plan size.
 
-Still to build from the repeat trial (decision 0030): `apptoria resume T-NNNN --reduce-scope`, so the Operator can make the plan of a stopped task smaller without losing what is built.
+Built after the repeat trial (decision 0030): `apptoria resume T-NNNN --reduce-scope "<text>"`, so the Operator can make the approved plan of a stopped task smaller without losing what is built (built parts frozen and nothing added, checked in code; no new plan approval). Also from the repeat trial: questions of a light answer are asked from it and the light analysis is reused after the answers, and a task with nothing to build closes by itself with "Nothing to change: <reason>".
 
 **Done when:** the task the trial left blocked finishes with `accept`, and a repeat trial of six small features under a $30 cap ends with at least four of six without intervention other than previews, an average cost under $4, no factory trace in the product, and no task without a way out.
 

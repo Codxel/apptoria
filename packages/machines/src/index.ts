@@ -131,6 +131,7 @@ export {
   SUPERVISOR_BRAIN_TOOLS,
   SUPERVISOR_ROLE,
 } from "./supervisor/prompt.js";
+export { REDUCE_PROMPT_VERSION, reduceCall } from "./supervisor/reduce-prompt.js";
 export { REFRESH_PROMPT_VERSION, refreshCall } from "./supervisor/refresh-prompt.js";
 export {
   type AnalysisRound,
@@ -151,6 +152,7 @@ export {
   validateAnalysis,
   validateLight,
   validatePlan,
+  validateReduce,
   validateRefresh,
   validateScopeRuling,
 } from "./supervisor/validate.js";

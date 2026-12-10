@@ -234,6 +234,7 @@ describe.skipIf(bin === undefined)(
       supervisorRefresh: supervisor("refresh"),
       supervisorLight: supervisor("light"),
       supervisorAdjust: supervisor("adjust"),
+      supervisorReduce: supervisor("reduce"),
       builder: {
         machine: "builder",
         tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash"],

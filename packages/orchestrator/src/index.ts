@@ -72,9 +72,16 @@ export {
   type MergeOutcome,
   type MergeRefusal,
 } from "./handlers/merge.js";
+export { NOTHING_TO_CHANGE_PREFIX, nothingToChangeNote } from "./handlers/nothing.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
 export { handlePreviewing } from "./handlers/previewing.js";
+export {
+  type ReduceScopeInput,
+  ReduceScopeRefusedError,
+  type ReduceScopeResult,
+  reduceFolder,
+} from "./handlers/reduce.js";
 export {
   DEFAULT_PARALLEL_REVIEWS,
   DEFAULT_UI_READY_TIMEOUT_MS,

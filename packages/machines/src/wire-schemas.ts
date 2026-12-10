@@ -2,6 +2,7 @@ import {
   ReviewerOutputWireSchema,
   SupervisorAdjustOutputSchema,
   SupervisorLightWireSchema,
+  SupervisorReduceOutputSchema,
   SupervisorRefreshOutputSchema,
 } from "@apptoria/core";
 import type { z } from "zod";
@@ -32,6 +33,8 @@ export const WIRE_SCHEMAS = {
   supervisorLight: SupervisorLightWireSchema,
   /** A bounded change of the plan for preview feedback (milestone 8 item 20). */
   supervisorAdjust: SupervisorAdjustOutputSchema,
+  /** The approved plan made smaller by the Operator, `resume --reduce-scope` (decision 0030). */
+  supervisorReduce: SupervisorReduceOutputSchema,
   builder: BuilderOutputSchema,
   /** The finding title is trimmed by the factory, so the wire has no bound (milestone 8 item 21). */
   reviewer: ReviewerOutputWireSchema,

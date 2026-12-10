@@ -238,6 +238,28 @@ describe("apptoria cost, resume --add-budget, and the daily cap (in process)", {
     expect(s.text()).toMatch(/Spent: \$0\.02 of \$2\.01/);
   });
 
+  it("resume --reduce-scope refuses a task without an approved plan and leaves it blocked", async () => {
+    const c = io();
+    expect(
+      await run(["task", "add a version endpoint", "--repo", repo, "--budget", "0.01"], c.io),
+    ).toBe(2);
+    const id = createdId(c.text());
+    const empty = io();
+    expect(await run(["resume", id, "--reduce-scope", "  "], empty.io)).toBe(1);
+    expect(empty.text()).toContain("--reduce-scope needs the text of what to leave out");
+    const r = io();
+    expect(
+      await run(["resume", id, "--reduce-scope", "Leave the docs out", "--no-input"], r.io),
+    ).toBe(1);
+    expect(r.text()).toContain(`${id} has no approved plan to reduce`);
+    expect(r.text()).toContain(
+      `${id} is still blocked. Resume it as planned: apptoria resume ${id}`,
+    );
+    const s = io();
+    expect(await run(["status", id], s.io)).toBe(0);
+    expect(s.text()).toContain("State: blocked");
+  });
+
   it("a foreground task at the daily cap waits for midnight instead of blocking", async () => {
     const capEnv = { APPTORIA_DAILY_BUDGET_USD: "0.01" };
     const c = io(capEnv);

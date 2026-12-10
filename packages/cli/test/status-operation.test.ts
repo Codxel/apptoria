@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { capLine } from "../src/cost-command.js";
 import { nextStepHints } from "../src/hints.js";
 import { liveNote, localTime, renderStatus, renderTaskDetail, wrapText } from "../src/status.js";
+import { reducedPlanLines } from "../src/task-command.js";
 import { waitsBehindText } from "../src/turn-view.js";
 
 /** Milestone 8 items 31 and 32: a faithful `status`. */
@@ -181,5 +182,39 @@ describe("local times (point 6) and the display title (item 32)", () => {
     expect(detail.split("\n")[0]).toBe("T-0009  demo  A greeting in the app");
     expect(detail).toContain("Task title: Demo");
     expect(renderStatus([shown])).toContain("T-0009  demo  A greeting in the app");
+  });
+});
+
+describe("resume --reduce-scope output (decision 0030)", () => {
+  it("prints the new version, what is kept, dropped, and shrunk, and that no approval is needed", () => {
+    expect(
+      reducedPlanLines("T-0009", {
+        fromVersion: 1,
+        planVersion: 2,
+        built: [{ id: "I1", title: "Status filter" }],
+        dropped: [{ id: "I3", title: "Saved filters" }],
+        shrunk: [
+          { id: "I2", title: "Date filter", removedCriteria: ["AC3"], narrowedCriteria: ["AC2"] },
+        ],
+        droppedCriteria: ["AC3", "AC4"],
+        toReview: false,
+      }),
+    ).toEqual([
+      "Reduced the plan of T-0009: v1 to v2. No new plan approval is needed: it only makes the plan you approved smaller.",
+      "Built and kept: I1 Status filter",
+      "Dropped: I3 Saved filters",
+      "Shrunk: I2 Date filter (criteria left out: AC3; narrowed: AC2)",
+      "Acceptance criteria left out: AC3, AC4",
+    ]);
+  });
+
+  it("offers the reduction next to the add-budget command of a budget block", () => {
+    const blocked = record(
+      "blocked",
+      "Budget reserve: the next step (build) needs about $3.00 and $1.00 is left. Nothing done so far is lost. Run: apptoria resume T-0009 --add-budget 2.00",
+    );
+    expect(nextStepHints(blocked, "apptoria")[1]).toBe(
+      'Or make the plan smaller first: apptoria resume T-0009 --reduce-scope "<what to leave out>" (with --add-budget when needed)',
+    );
   });
 });

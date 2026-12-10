@@ -34,7 +34,7 @@ import { type BuildUnit, currentUnit } from "./unit.js";
 export { reviewingNote } from "../preview/advance.js";
 
 /** headShaBefore of the first attempt of this unit, so earlier commits do not count. */
-async function unitStartSha(ctx: Ctx, unitId: string): Promise<string | undefined> {
+export async function unitStartSha(ctx: Ctx, unitId: string): Promise<string | undefined> {
   const files = await ctx.d.runLog.list(ctx.ref, `02-build/${unitId}-a`);
   let best: { attempt: number; path: string } | undefined;
   for (const path of files) {

@@ -1,5 +1,6 @@
 import {
   applyAdjust,
+  applyReduce,
   applyRefresh,
   type BrainEntry,
   type BrainLayer,
@@ -13,6 +14,7 @@ import {
   type SupervisorAnalyzeOutput,
   type SupervisorLightOutput,
   type SupervisorPlanOutput,
+  type SupervisorReduceOutput,
   type SupervisorRefreshOutput,
   searchEntries,
   tokenize,
@@ -417,6 +419,29 @@ export function validateAdjust(
       { where: `increment ${inc.id} description`, text: inc.description },
     ]),
     ...output.newCriteria.map((c) => ({ where: `criterion ${c.id}`, text: c.text })),
+  ];
+  errors.push(...leakErrors(fields, input.leakOptions));
+  return errors;
+}
+
+/**
+ * Semantic checks on a scope reduction (decision 0030): every rule of `applyReduce` (built
+ * increments frozen, the others only dropped or shrunk, nothing added, the spec rules) and the
+ * leak filter over the client-facing texts. The supervisor gets these problems in its one retry.
+ */
+export function validateReduce(
+  output: SupervisorReduceOutput,
+  input: { spec: Spec; builtCount: number; leakOptions?: LeakOptions },
+): string[] {
+  const errors = [...applyReduce(input.spec, output, input.builtCount).problems];
+  const fields: Field[] = [
+    ...output.increments.flatMap((inc) => [
+      { where: `increment ${inc.id} title`, text: inc.title },
+      { where: `increment ${inc.id} description`, text: inc.description },
+    ]),
+    ...output.acceptanceCriteria.map((c) => ({ where: `criterion ${c.id}`, text: c.text })),
+    ...output.scope.map((text, i) => ({ where: `scope[${i}]`, text })),
+    ...output.outOfScope.map((text, i) => ({ where: `outOfScope[${i}]`, text })),
   ];
   errors.push(...leakErrors(fields, input.leakOptions));
   return errors;

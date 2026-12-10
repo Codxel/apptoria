@@ -279,7 +279,9 @@ when it is over the limits. `new_project` never takes it. Also built after the r
 a task with nothing to build closes by itself in `done` with the note "Nothing to change: <reason>"
 (the analysis says the request is already satisfied, an answer picks an option marked as no work,
 or the builder finished with no file changed on the task branch), with no review, risk gate, or
-merge. Config
+merge. And decision 0030 is built: `apptoria resume T-NNNN --reduce-scope "<text>"` makes the
+approved plan of a stopped task smaller under rules checked in code (built parts frozen, the
+others only dropped or shrunk, nothing added), with no new plan approval. Config
 `supervisor.lightPath` (default `true`). The plan record says which path ran.
 
 ### Item 19. A project map made by code
