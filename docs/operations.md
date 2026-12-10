@@ -191,7 +191,7 @@ After the reviews approve a change, the factory classifies its risk (code rules 
   - the task: `corepack pnpm apptoria task "..." --repo <path> --no-auto-merge`.
 
   Turning it off while a task is at `automerge` sends that task to `human_review`. `apptoria doctor` prints `Automatic merge: on` or which switch turned it off; `apptoria config` shows the whole `risk` block (`autoMerge`, `installHook`, `skipModelWhenRulesHigh`, `maxPatchChars`, `mediumLines`, `mediumFiles`, `boundedMediumAutoMerge`). The product's `brain/factory.json` can also list critical paths (`"risk": { "critical": ["src/pricing/**"] }`) that are always high risk.
-- **Cost.** One classifier run per approved head, normally a few cents, never more than its machine cap ($0.25); none when the rules already say high. `apptoria cost --by machine` shows it as `riskClassifier`. At the daily cap the task waits at `risk` until midnight; you can approve it by hand meanwhile.
+- **Cost.** One classifier run per approved head, normally a few cents to about $0.30 for a large change, never more than its machine cap ($0.75); none when the rules already say high. `apptoria cost --by machine` shows it as `riskClassifier`. At the daily cap the task waits at `risk` until midnight; you can approve it by hand meanwhile.
 
 ### Merge hooks
 
