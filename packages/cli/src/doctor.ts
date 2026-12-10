@@ -23,6 +23,7 @@ import {
   SqliteTaskStore,
 } from "@apptoria/adapters";
 import {
+  CommitAuthorSchema,
   DEFAULT_SHARED_STACK,
   type FactoryConfig,
   learningSettings,
@@ -36,6 +37,7 @@ import {
   type RunnerInfo,
   RunStateSchema,
   type RuntimeEnv,
+  resolveCommitAuthor,
   resolveSharedFiles,
   syncSettings,
   TERMINAL_STATES,
@@ -547,6 +549,57 @@ async function mergeHookLines(
   return lines;
 }
 
+const AUTHOR_SOURCE_TEXT = {
+  product: "brain/factory.json commitAuthor",
+  config: "product.commitAuthor in the factory config",
+  repo: "the product repo's git identity",
+  default: "the default; set product.commitAuthor in the factory config to choose one",
+} as const;
+
+/**
+ * The neutral commit author of each product (milestone 8 item 25): who signs the commits the
+ * factory and the builder make there, and where it comes from. Read-only.
+ */
+export async function commitAuthorLines(
+  env: Pick<RuntimeEnv, "worktreesDir">,
+  config: FactoryConfig,
+  projects: Project[],
+): Promise<string[]> {
+  if (projects.length === 0) return [];
+  const host = new LocalGitProjectHost({ worktreesDir: env.worktreesDir });
+  const configured = CommitAuthorSchema.safeParse(config.product?.commitAuthor);
+  const lines: string[] = [];
+  for (const project of projects) {
+    // A product without a commit yet has no brain/factory.json to read: that part is skipped.
+    let product: ProjectVerifyConfig["commitAuthor"];
+    try {
+      const { headSha } = await host.inspect(project);
+      const text = await host.readFileAt(project, headSha, "brain/factory.json");
+      const parsed =
+        text === undefined ? undefined : ProjectVerifyConfigSchema.safeParse(JSON.parse(text));
+      product = parsed?.success ? parsed.data.commitAuthor : undefined;
+    } catch {
+      product = undefined;
+    }
+    try {
+      const repo = CommitAuthorSchema.safeParse(await host.repoIdentity(project));
+      const { author, source } = resolveCommitAuthor({
+        product,
+        config: configured.success ? configured.data : undefined,
+        repo: repo.success ? repo.data : undefined,
+      });
+      lines.push(
+        `Commit author (${project.projectId}): ${author.name} <${author.email}> (${AUTHOR_SOURCE_TEXT[source]})`,
+      );
+    } catch (error) {
+      lines.push(
+        `Commit author (${project.projectId}): cannot be read: ${(error as Error).message}`,
+      );
+    }
+  }
+  return lines;
+}
+
 /**
  * `apptoria doctor`: key-free checks, no model call (design 8.7). Exit 0 when a real run can
  * start, 1 otherwise. Optional pieces (screenshots) are reported but never fail the check.
@@ -637,6 +690,7 @@ export async function doctorCommand(
   if (report.config) {
     const projects = await probes.projects(env).catch(() => []);
     for (const text of await mergeHookLines(env, report.config, io, projects)) line(text);
+    for (const text of await commitAuthorLines(env, report.config, projects)) line(text);
     if (projects.length > 0) {
       line(`Merge hooks: details and fixes with: ${commandPrefix(io.env)} hooks status`);
     }

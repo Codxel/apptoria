@@ -38,7 +38,8 @@ export const BuildReportSchema = z.strictObject({
 });
 export type BuildReport = z.infer<typeof BuildReportSchema>;
 
-export const CiCheckNameSchema = z.enum(["commit", "install", "lint", "types", "test"]);
+/** `traces` (milestone 8 item 26): task ids and the factory name in the added lines. */
+export const CiCheckNameSchema = z.enum(["commit", "traces", "install", "lint", "types", "test"]);
 export type CiCheckName = z.infer<typeof CiCheckNameSchema>;
 
 export const CiCheckSchema = z.strictObject({

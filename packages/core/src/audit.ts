@@ -92,6 +92,7 @@ export const RunEventSchema = z.strictObject({
    * `turn` (milestone 7 design 3.5): data `status`, `behind`, `paths`, `skippedBy`.
    * `operator.accepted_finding` (milestone 8 design item 4): data `findingId`, `round`, `reason`.
    * `output.trimmed` (milestone 8 item 21): data `field`, `originalLength`, `limit`.
+   * `commit.cleaned` (milestone 8 item 24): data `count`, `unit`, and the old and new head.
    */
   type: z.enum([
     "transition",
@@ -102,6 +103,7 @@ export const RunEventSchema = z.strictObject({
     "turn",
     "operator.accepted_finding",
     "output.trimmed",
+    "commit.cleaned",
   ]),
   from: TaskStateSchema.nullable().optional(),
   to: TaskStateSchema.optional(),

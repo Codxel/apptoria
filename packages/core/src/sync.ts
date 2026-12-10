@@ -171,19 +171,48 @@ export function reviewDelta(input: {
 }
 
 /**
+ * The reflog action the builder's git processes run with (`GIT_REFLOG_ACTION`, milestone 8 item
+ * 25). It reaches only the local reflog, never a commit, and tells the builder's ref moves apart
+ * from the Operator's when both use the product repo's own identity.
+ */
+export const BUILDER_REFLOG_ACTION = "task-builder";
+
+/**
  * The tripwire after a builder step (design 5.9): true when the default branch went backwards or
- * was rewritten, or a first-parent commit of the move was made with the builder's identity or is a
- * commit of this task's own branch. A merge by the factory or a commit by the Operator is not. Pure.
+ * was rewritten, a first-parent commit of the move is a commit of this task's own branch or
+ * merges one in (a second parent of the task's work), the branch's reflog shows a move made with
+ * the builder's reflog action, or a commit that is not a merge was made with the builder's
+ * identity. Since milestone 8 (item 25) the builder and the factory's merges share the product's
+ * neutral author, so a merge commit with that identity is the factory's. When the builder's
+ * identity is also the product repo's own one (`operatorEmail`, the default), the identity tells
+ * nothing about who made a commit: the reflog decides instead, so a commit by the Operator does
+ * not stop the task. Without a reflog (`branchLog` undefined) the identity rule applies, and the
+ * check fails closed. Pure.
  */
 export function builderMovedDefaultBranch(input: {
-  moves: { forward: boolean; commits: readonly { sha: string; committerEmail: string }[] };
+  moves: {
+    forward: boolean;
+    commits: readonly { sha: string; committerEmail: string; parents?: readonly string[] }[];
+  };
   builderEmail: string;
   ownCommits?: readonly string[];
+  /** The product repo's own git email, when it has one. */
+  operatorEmail?: string | undefined;
+  /** The reflog subjects of the default branch for this move, when it has a reflog. */
+  branchLog?: readonly string[] | undefined;
 }): boolean {
   if (!input.moves.forward) return true;
+  if (input.branchLog?.some((s) => s.startsWith(BUILDER_REFLOG_ACTION))) return true;
   const own = new Set(input.ownCommits ?? []);
   const email = input.builderEmail.toLowerCase();
-  return input.moves.commits.some(
-    (c) => c.committerEmail.toLowerCase() === email || own.has(c.sha),
-  );
+  const shared =
+    input.branchLog !== undefined &&
+    input.operatorEmail !== undefined &&
+    input.operatorEmail.toLowerCase() === email;
+  return input.moves.commits.some((c) => {
+    const parents = c.parents ?? [];
+    // The first parent is the branch's previous tip, which a synced task branch holds too.
+    if (own.has(c.sha) || parents.slice(1).some((p) => own.has(p))) return true;
+    return !shared && c.committerEmail.toLowerCase() === email && parents.length < 2;
+  });
 }

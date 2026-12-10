@@ -192,9 +192,7 @@ describe.skipIf(!built)("learning through the CLI (child processes)", { timeout:
     );
     // The command prefix depends on how the CLI was started (for example "pnpm apptoria" on CI).
     expect(answered.out).toMatch(/Run: .*apptoria brain show T-0001 {2}\(the brain entries/);
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
-      "Merge T-0001: Add notes to the app",
-    );
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add notes to the app");
 
     const status = cli(fx, ["status"]);
     expect(status.out).toContain("Brain entries waiting for you (1)");
@@ -209,7 +207,7 @@ describe.skipIf(!built)("learning through the CLI (child processes)", { timeout:
     expect(approved.status, approved.out).toBe(0);
     expect(approved.out).toContain(`  E1  ${DECISION}`);
     expect(approved.out).toContain("Nothing was pushed.");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0001");
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes");
     // The committed blob, so line endings are as committed on every platform.
     const file = git(repo, "show", `main:${DECISION}`);
     expect(file).toContain("# 0002. Notes are stored in one JSON file");
@@ -253,7 +251,7 @@ describe.skipIf(!built)("learning through the CLI (child processes)", { timeout:
     );
     expect(queued.status, queued.out).toBe(0);
     await waitFor("the task done", () => stateOf(fx, "T-0001") === "done");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0001");
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes");
     const lessons = git(repo, "ls-tree", "--name-only", "main", "brain/lessons/");
     expect(lessons).toMatch(
       /^brain\/lessons\/\d{4}-\d{2}-\d{2}-T-0001-do-not-push-from-a-task\.md$/,

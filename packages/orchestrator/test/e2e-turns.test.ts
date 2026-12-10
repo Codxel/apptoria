@@ -100,7 +100,7 @@ describe("file turns (milestone 7 WP3)", { timeout: 300_000 }, () => {
       arrived.add(req.taskId);
       await waitFor(() => arrived.size === 2, "both builders");
       const file = req.taskId === "T-0001" ? "src/a.txt" : "src/b.txt";
-      return appendLine(file, req.taskId)(req, i);
+      return appendLine(file, req.taskId.replace("T-", "line "))(req, i);
     };
     let liveAtOnce = 0;
     const h = await harness({

@@ -32,9 +32,13 @@ const ENTRIES: BrainEntry[] = [
   },
 ];
 
-function tools(entries = ENTRIES) {
+function tools(entries = ENTRIES, searchLayer?: "factory" | "project") {
   const r = reader(entries);
-  const server = createBrainToolServer({ reader: r, roots });
+  const server = createBrainToolServer({
+    reader: r,
+    roots,
+    ...(searchLayer !== undefined ? { searchLayer } : {}),
+  });
   const tool = (name: string) => {
     const t = server.tools.find((x) => x.name === name);
     if (!t) throw new Error(name);
@@ -110,5 +114,22 @@ describe("createBrainToolServer", () => {
     const missing = await read.handler({ path: "brain/glossary.md", layer: "project" });
     expect(missing.isError).toBe(true);
     expect(missing.text).toContain("in the project layer");
+  });
+
+  // Milestone 8 item 27: the builder and the reviewers search the project layer only.
+  it("with searchLayer, searches that layer only and still reads any entry", async () => {
+    const { search, read, server } = tools(ENTRIES, "project");
+    expect(server.tools[0]?.description).toContain("of the project layer");
+    const layersOf = (text: string) =>
+      (JSON.parse(text) as { results: { layer: string }[] }).results.map((x) => x.layer);
+    const all = await search.handler({ query: "security product rules" });
+    expect(layersOf(all.text).length).toBeGreaterThan(0);
+    expect(new Set(layersOf(all.text))).toEqual(new Set(["project"]));
+    const asked = await search.handler({ query: "security", layer: "factory" });
+    expect(layersOf(asked.text)).toEqual([]);
+    const own = await search.handler({ query: "security", layer: "project" });
+    expect(new Set(layersOf(own.text))).toEqual(new Set(["project"]));
+    const security = await read.handler({ path: "brain/security.md" });
+    expect(security.text).toContain("F rules");
   });
 });

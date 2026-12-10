@@ -325,8 +325,9 @@ type BuilderStep = {
   files: Record<string, string>;
   /**
    * Text added at the end of each file (created when missing), after `files` are written. A
-   * `{{taskId}}` in the text is replaced by the task id, so one script gives each task its own
-   * line (milestone 7 turns smoke).
+   * `{{taskId}}` in the text is replaced by the task id, and `{{taskNumber}}` by its digits
+   * (`0001`), so one script gives each task its own line (milestone 7 turns smoke). Product
+   * files use `{{taskNumber}}`: a task id in an added line fails verification (milestone 8 item 26).
    */
   append?: Record<string, string>;
   /** The commit message; `{{taskId}}` is replaced by the task id. */
@@ -428,7 +429,10 @@ function builderHandler(step: BuilderStep): FakeHandler {
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, content, "utf8");
     }
-    const withId = (text: string) => text.replaceAll("{{taskId}}", request.taskId);
+    const withId = (text: string) =>
+      text
+        .replaceAll("{{taskId}}", request.taskId)
+        .replaceAll("{{taskNumber}}", request.taskId.replace(/^T-/, ""));
     for (const [rel, text] of Object.entries(step.append ?? {})) {
       const abs = insideCwd(request.cwd, rel);
       await mkdir(dirname(abs), { recursive: true });

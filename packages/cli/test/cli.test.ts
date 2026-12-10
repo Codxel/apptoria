@@ -433,7 +433,7 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
-      "feat(T-0001): add a health endpoint",
+      "feat: add a health endpoint",
     );
   });
 

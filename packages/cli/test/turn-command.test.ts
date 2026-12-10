@@ -241,7 +241,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
     expect(detail.text).toMatch(
       /Build start: default branch at [0-9a-f]{7}, unchanged since the plan/,
     );
-    expect(guide()).toContain("- A line from T-0002\n");
+    expect(guide()).toContain("- A line from task 0002\n");
   });
 
   it("a skipped turn starts at once; the change that merges second is integrated by the builder and reviewed only where it changed", async () => {
@@ -292,7 +292,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
     const merged = await cli(["approve", "T-0003"]);
     expect(merged.code, merged.text).toBe(0);
     expect(merged.text).toContain("T-0003 is merged into main");
-    expect(guide()).toMatch(/- A line from T-0004\n- A line from T-0003\n$/);
+    expect(guide()).toMatch(/- A line from task 0004\n- A line from task 0003\n$/);
   });
 
   it("two tasks that each add a dependency: the second approval syncs, combines package.json, regenerates the lockfile, and carries the approval", async () => {

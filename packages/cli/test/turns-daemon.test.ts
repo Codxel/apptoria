@@ -221,8 +221,11 @@ describe.skipIf(!built)("file turns and syncing (child processes)", { timeout: 3
       200_000,
     );
     const subjects = git(fx.repo, "log", "--first-parent", "--format=%s", "main");
-    expect(subjects.match(/^Merge T-000[12]: /gm)).toHaveLength(2);
-    expect(show(fx, "docs/guide.md")).toMatch(/- A line from T-0001\n- A line from T-0002\n$/);
+    expect(subjects.match(/^Merge: Add a line to the guide$/gm)).toHaveLength(2);
+    expect(subjects).not.toMatch(/T-\d{3,}/);
+    expect(show(fx, "docs/guide.md")).toMatch(
+      /- A line from task 0001\n- A line from task 0002\n$/,
+    );
     const parked = query(
       fx,
       "SELECT task_id FROM task_events WHERE to_state IN ('human_review', 'blocked')",

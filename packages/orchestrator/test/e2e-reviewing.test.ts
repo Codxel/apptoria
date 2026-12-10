@@ -561,14 +561,27 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
   });
 
   it("gives the brain tools to every machine that reads the brain (test 9)", async () => {
-    let searchText = "";
+    const searches: Record<string, string> = {};
+    const search = async (req: AgentRunRequest, key: string) => {
+      const { result, denied } = await fakeMcpCall(req, "brain_search", { query: "security" });
+      expect(denied).toBeUndefined();
+      searches[key] = result?.text ?? "";
+    };
+    const base = simpleHandlers(buildStep(passingFiles(1)));
     const h = await harness({
+      repoFiles: { "brain/security.md": "# Security\n\n- Product security rule.\n" },
       handlers: {
-        ...simpleHandlers(buildStep(passingFiles(1))),
+        ...base,
+        "supervisor:analyze": async (req, i) => {
+          await search(req, "supervisor");
+          return (base["supervisor:analyze"] as FakeHandler)(req, i);
+        },
+        builder: async (req, i) => {
+          await search(req, "builder");
+          return (base.builder as FakeHandler)(req, i);
+        },
         securityReviewer: async (req) => {
-          const { result, denied } = await fakeMcpCall(req, "brain_search", { query: "security" });
-          expect(denied).toBeUndefined();
-          searchText = result?.text ?? "";
+          await search(req, "securityReviewer");
           return reviewerReply();
         },
       },
@@ -596,7 +609,16 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     }
     const normalizer = h.runner.requests.find((r) => r.machine === "normalizer");
     expect(normalizer?.toolServers).toBeUndefined();
-    expect(searchText).toContain("brain/security.md");
+    // Milestone 8 item 27: the supervisor searches both layers; the builder and the reviewers
+    // search the project layer only.
+    const layers = (text: string) =>
+      new Set((JSON.parse(text) as { results: { layer: string }[] }).results.map((r) => r.layer));
+    expect(searches.supervisor).toContain("brain/security.md");
+    expect(layers(searches.supervisor as string)).toEqual(new Set(["factory", "project"]));
+    for (const key of ["builder", "securityReviewer"]) {
+      expect(searches[key], key).toContain("brain/security.md");
+      expect(layers(searches[key] as string), key).toEqual(new Set(["project"]));
+    }
   });
 
   it("writes every review artifact as internal (test 12)", async () => {

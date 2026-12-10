@@ -141,8 +141,8 @@ Expected:
   ```
 
   T-0002's build started from the default branch with T-0001's line in it, and its builder got a note of that change (`.apptoria\turns-dry\runs\T-0002\01-spec\turn-note.md`). The `after ...` time is the wait.
-- The graph shows two merges on `main`, `Merge T-0001: Add a line to the guide` and `Merge T-0002: Add a line to the guide`, each with its task commit, one after the other.
-- The guide ends with `- A line from T-0001` and `- A line from T-0002`. Nobody resolved a conflict. This is the first Done criterion.
+- The graph shows two merges on `main`, both `Merge: Add a line to the guide`, each with its task commit, one after the other. Merge messages hold no task id; the task ids stay in the audit log.
+- The guide ends with `- A line from task 0001` and `- A line from task 0002`. Nobody resolved a conflict. This is the first Done criterion.
 
 ## 4. A task that waits behind one that waits for you, and a skipped turn
 

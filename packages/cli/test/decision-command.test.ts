@@ -221,9 +221,7 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
         { instruction: "Keep the status field." },
       ],
     });
-    expect(git(repo, "log", "--format=%s", `main..${BRANCH}`)).toContain(
-      "fix(T-0001): return the uptime",
-    );
+    expect(git(repo, "log", "--format=%s", `main..${BRANCH}`)).toContain("fix: return the uptime");
   });
 
   it("approve refuses a main tree with modified tracked files (exit 2), then merges", async () => {
@@ -242,9 +240,7 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
     expect(c.out[0]).toBe("Risk: medium");
     expect(c.text()).toMatch(/T-0001 is merged into main \([0-9a-f]{12}\)\. Nothing was pushed\./);
     expect(c.text()).toContain("T-0001 is done");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
-      "Merge T-0001: Add a health endpoint",
-    );
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a health endpoint");
     expect(git(repo, "branch", "--list", BRANCH)).toBe("");
     expect(
       existsSync(join(env.APPTORIA_HOME as string, "runs", "T-0001", "06-risk", "decision.json")),

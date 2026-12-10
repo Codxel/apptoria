@@ -9,6 +9,7 @@ export * from "./brain-search.js";
 export * from "./budget-defaults.js";
 export * from "./build.js";
 export * from "./captures.js";
+export * from "./commit-author.js";
 export * from "./config.js";
 export * from "./cost.js";
 export * from "./decision.js";

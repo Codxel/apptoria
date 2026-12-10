@@ -1,10 +1,11 @@
 import {
   acceptedInRound,
+  BUILDER_REFLOG_ACTION,
   type BuilderOutput,
   BuildReportSchema,
   builderMovedDefaultBranch,
   CiReportSchema,
-  mergedTaskIds,
+  commitAuthorEnv,
   NON_RETRYABLE,
   type Project,
   type SyncRecord,
@@ -36,7 +37,9 @@ import {
 import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { recordFailure } from "../learning/failures.js";
+import { mergedTasksIn } from "../merged-tasks.js";
 import { readAccepted } from "../operator.js";
+import { commitAuthorFor } from "../product-traces.js";
 import { projectMapFor } from "../project-map.js";
 import { requireRunState } from "../run-state.js";
 import { syncRoundOf, writeSyncRecord } from "../sync/carry.js";
@@ -50,14 +53,6 @@ import { paths } from "./paths.js";
 import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
 import { type BuildUnit, currentUnit } from "./unit.js";
-
-/** Git identity of the builder's commits (design 5.2 building step 3). */
-export const BUILDER_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
-  GIT_AUTHOR_NAME: "ApptorIA Builder",
-  GIT_COMMITTER_NAME: "ApptorIA Builder",
-  GIT_AUTHOR_EMAIL: "builder@apptoria.invalid",
-  GIT_COMMITTER_EMAIL: "builder@apptoria.invalid",
-});
 
 /** Denied tool calls in one builder run that stop the task. */
 export const MAX_DENIED_TOOL_CALLS = 10;
@@ -319,7 +314,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   for (const problem of plan.problems)
     await event(ctx, { type: "notice", step: "build", note: problem });
 
-  const brain = brainTools(ctx, ws);
+  // Milestone 8 item 27: only project-layer entries in brain_search.
+  const brain = brainTools(ctx, ws, { searchLayer: "project" });
   let policy: ToolPolicy;
   try {
     policy = builderPolicy({
@@ -335,6 +331,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await maybeInstall(ctx, ws, plan);
   }
 
+  // Milestone 8 item 25: the builder's commits carry the product's neutral author.
+  const { author } = await commitAuthorFor(ctx, project);
   const mainBefore = await ctx.d.host.branchSha(project, ws.baseRef);
   const before = await ctx.d.host.head(ws);
   const ciFailure = await ciFailureFor(ctx, state.lastCiFailure);
@@ -385,7 +383,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     guard: guardFor(policy),
     tools: [...policy.tools],
     ...(brain.toolServers.length > 0 ? { toolServers: brain.toolServers } : {}),
-    env: { ...BUILDER_GIT_ENV },
+    env: { ...commitAuthorEnv(author), GIT_REFLOG_ACTION: BUILDER_REFLOG_ACTION },
     ...(projectMap !== undefined ? { projectMap } : {}),
   });
   const { result, denials } = await runStep(ctx, call, {
@@ -397,7 +395,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   // task of the product merges. It blocks only for a move the builder could have made.
   const mainAfter = await ctx.d.host.branchSha(project, ws.baseRef);
   if (mainAfter !== mainBefore) {
-    const moved = await defaultBranchMove(ctx, project, ws, mainBefore, mainAfter);
+    const moved = await defaultBranchMove(ctx, project, ws, mainBefore, mainAfter, author.email);
     if (moved.builder) {
       await finishStep(ctx, folder, call, result);
       await event(ctx, {
@@ -467,8 +465,9 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
 
 /**
  * Who moved the default branch during a builder step (milestone 7 design 5.9): `builder` when it
- * went backwards, gained a commit with the builder's identity on its first-parent chain, or gained
- * a commit of this task's own branch; otherwise the tasks whose merges it gained.
+ * went backwards, gained a commit of this task's own branch or a merge of one, shows a move with
+ * the builder's reflog action, or gained a plain commit with the builder's identity (when that is
+ * not the product repo's own identity); otherwise the tasks whose merges it gained.
  */
 async function defaultBranchMove(
   ctx: Ctx,
@@ -476,17 +475,26 @@ async function defaultBranchMove(
   ws: Workspace,
   before: string | undefined,
   after: string | undefined,
+  builderEmail: string,
 ): Promise<{ builder: boolean; merged: string[] }> {
   if (before === undefined || after === undefined) return { builder: true, merged: [] };
   try {
     const moves = await ctx.d.host.defaultBranchMoves(project, { from: before, to: after });
     const own = (await ctx.d.host.commitsSince(ws, ws.baseSha)).map((c) => c.sha);
+    // Milestone 8 item 25: with the repo's own identity as author, the reflog tells who moved it.
+    const operator = await ctx.d.host.repoIdentity?.(project).catch(() => undefined);
+    const branchLog = await ctx.d.host
+      .branchLog?.(project, { branch: ws.baseRef, sinceSha: before })
+      .catch(() => undefined);
     const builder = builderMovedDefaultBranch({
       moves,
-      builderEmail: BUILDER_GIT_ENV.GIT_COMMITTER_EMAIL as string,
+      builderEmail,
       ownCommits: own,
+      operatorEmail: operator?.email,
+      branchLog,
     });
-    return { builder, merged: mergedTaskIds(moves.commits.map((c) => c.subject ?? "")) };
+    const merged = await mergedTasksIn(ctx, project, moves.commits);
+    return { builder, merged: merged.map((m) => m.taskId) };
   } catch {
     // When the move cannot be read, the check fails closed, as before milestone 7.
     return { builder: true, merged: [] };

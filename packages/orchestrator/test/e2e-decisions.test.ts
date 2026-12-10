@@ -91,9 +91,7 @@ describe("Operator decisions end to end (milestone 3 D1)", { timeout: 180_000 },
     // The default branch has a merge commit whose second parent is the reviewed head.
     expect(git(h.repo, "rev-parse", "main")).toBe(result.mergeSha);
     expect(git(h.repo, "rev-parse", "main^2")).toBe(head);
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe(
-      `Merge ${id}: Add a greeting helper`,
-    );
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a greeting helper");
     expect(git(h.repo, "status", "--porcelain")).toBe("");
     expect(existsSync(ws.path)).toBe(false);
     expect(git(h.repo, "branch", "--list", ws.branch)).toBe("");

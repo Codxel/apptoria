@@ -164,7 +164,7 @@ describe("apptoria backup and restore (B1, B3)", { timeout: 120_000 }, () => {
     expect(resumed.text()).toContain("T-0001 is human_review: Risk medium: ");
     const copy = join(into, "projects", "demo-app");
     expect(git(copy, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
-      "feat(T-0001): add a health endpoint",
+      "feat: add a health endpoint",
     );
     // The original product was not touched: its task branch (made before the backup) has no commit.
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe("");

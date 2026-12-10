@@ -218,10 +218,10 @@ describe("review lines in the detail view", () => {
 });
 
 describe("doctor", () => {
-  function setup(extra: Record<string, string> = {}) {
+  function setup(extra: Record<string, string> = {}, config: object = TEST_CONFIG) {
     const base = mkdtempSync(join(tmpdir(), "apptoria-doctor-"));
     const configPath = join(base, "factory.config.mjs");
-    writeFileSync(configPath, `export default ${JSON.stringify(TEST_CONFIG)};\n`);
+    writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`);
     const out: string[] = [];
     const io: Io = {
       out: (l) => out.push(l),
@@ -275,6 +275,56 @@ describe("doctor", () => {
     expect(await doctorCommand([], off.io, oldGit)).toBe(0);
     expect(off.text()).toContain("Automatic merge: off in this session (APPTORIA_AUTO_MERGE)");
     expect(off.text()).toContain("git: 2.29 or later is needed for the merge hooks; update Git");
+  });
+
+  // Milestone 8 item 25: the neutral author of each product and where it comes from.
+  it("shows each product's commit author and its source", async () => {
+    const c = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    const repo = join(c.io.homeDir, "shop");
+    mkdirSync(repo, { recursive: true });
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+    g("init", "-b", "main");
+    g("config", "user.name", "Shop Owner");
+    g("config", "user.email", "owner@example.com");
+    g("config", "commit.gpgsign", "false");
+    writeFileSync(join(repo, "README.md"), "# Shop\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "chore: init");
+    const probes: DoctorProbes = {
+      ...allGood,
+      projects: async () => [
+        { tenantId: "local", projectId: "shop", location: repo, createdAt: "2026-12-07T00:00:00Z" },
+      ],
+    };
+    expect(await doctorCommand([], c.io, probes)).toBe(0);
+    expect(c.text()).toContain(
+      "Commit author (shop): Shop Owner <owner@example.com> (the product repo's git identity)",
+    );
+
+    const configured = setup(
+      { ANTHROPIC_API_KEY: "sk-ant-x" },
+      {
+        ...TEST_CONFIG,
+        product: { commitAuthor: { name: "Dev Team", email: "team@example.com" } },
+      },
+    );
+    expect(await doctorCommand([], configured.io, probes)).toBe(0);
+    expect(configured.text()).toContain(
+      "Commit author (shop): Dev Team <team@example.com> (product.commitAuthor in the factory config)",
+    );
+
+    mkdirSync(join(repo, "brain"), { recursive: true });
+    writeFileSync(
+      join(repo, "brain", "factory.json"),
+      JSON.stringify({ commitAuthor: { name: "Shop Team", email: "shop@example.com" } }),
+    );
+    g("add", "-A");
+    g("commit", "-q", "-m", "chore: author");
+    const product = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    expect(await doctorCommand([], product.io, probes)).toBe(0);
+    expect(product.text()).toContain(
+      "Commit author (shop): Shop Team <shop@example.com> (brain/factory.json commitAuthor)",
+    );
   });
 
   it("exits 1 for a missing key, a missing binary, or no git", async () => {

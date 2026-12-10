@@ -129,7 +129,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
     expect(lesson).toMatchObject({ title: LESSON_TITLE, status: "active", appliesTo: ["builder"] });
     expect(lesson.trigger).toBe(entry?.trigger);
     expect(text).toContain("Bash refused by B");
-    expect(brainMerges(h)).toEqual(["Merge project notes from T-0001"]);
+    expect(brainMerges(h)).toEqual(["Merge project notes"]);
     expect(git(h.repo, "status", "--porcelain")).toBe("");
     expect(brainLeftovers(h)).toBe("");
 
@@ -619,7 +619,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
       expect(record.note).toBe(
         `Merged; 1 decision waits for your approval: apptoria brain show ${id}`,
       );
-      expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge T-/);
+      expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge: /);
     }
     const results = await Promise.all(
       ids.map((id) => h.orchestrator.applyBrain(h.env.tenantId, id, { decidedBy: OPERATOR })),
@@ -920,7 +920,7 @@ describe("the learning step and brain changes (milestone 5 WP5)", { timeout: 180
     expect(records.map((r) => r?.state)).toEqual(["done", "done"]);
     expect(records[0]?.note).toBe("Merged; recorded 1 lesson");
     expect(records[1]?.note).toBe("Merged; nothing to record");
-    expect(brainMerges(h)).toEqual(["Merge project notes from T-0001"]);
+    expect(brainMerges(h)).toEqual(["Merge project notes"]);
     expect(lessonFiles(h)).toHaveLength(1);
   });
 });

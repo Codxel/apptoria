@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommitAuthorSchema } from "./commit-author.js";
 
 /** Every machine that runs a model. See section 4 of docs/architecture.md. */
 export const MACHINES = [
@@ -253,6 +254,16 @@ export const FactoryConfigSchema = z
         lockWaitMs: z.number().int().min(0).optional(),
         /** Timeout of the install after a sync (default 10 minutes). */
         installTimeoutMs: z.number().int().min(1000).optional(),
+      })
+      .optional(),
+    /**
+     * Product settings (milestone 8 item 25). `commitAuthor` signs every commit the factory and
+     * the builder make in a product; `brain/factory.json` `commitAuthor` wins for one product.
+     * Without either, the product repo's own git identity, then `Developer <dev@localhost>`.
+     */
+    product: z
+      .strictObject({
+        commitAuthor: CommitAuthorSchema.optional(),
       })
       .optional(),
   })

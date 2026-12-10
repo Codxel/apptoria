@@ -12,6 +12,12 @@ import { block, type Ctx, ensureWorkspace, event, loadProject, moveTask } from "
 import { recordFailure } from "../learning/failures.js";
 import { readAccepted, readInstructions } from "../operator.js";
 import { afterGreen } from "../preview/advance.js";
+import {
+  cleanUnitCommits,
+  commitAuthorFor,
+  traceCheck,
+  unitFallbackMessage,
+} from "../product-traces.js";
 import { requireRunState, writeRunState } from "../run-state.js";
 import { syncRoundOf } from "../sync/carry.js";
 import { discoverVerification } from "../verify/discover.js";
@@ -42,22 +48,30 @@ async function unitStartSha(ctx: Ctx, unitId: string): Promise<string | undefine
   return typeof input?.headShaBefore === "string" ? input.headShaBefore : undefined;
 }
 
+/**
+ * Where the current unit started (milestone 7 design 6.4: a sync round starts at the reviewed
+ * head, so the merge counts), the unit's sync record, and the build report of this attempt.
+ */
+async function unitStart(ctx: Ctx, unit: BuildUnit, attempt: number) {
+  const report = BuildReportSchema.safeParse(
+    await ctx.d.runLog.readJson(ctx.ref, `${paths.build(unit.id, attempt)}/build-report.json`),
+  );
+  const sync = unit.kind === "fix" ? await syncRoundOf(ctx, unit.round) : undefined;
+  const startSha =
+    sync?.reviewedHeadSha ?? (await unitStartSha(ctx, unit.id)) ?? report.data?.headShaBefore;
+  return { report, sync, startSha };
+}
+
 async function commitCheck(
   ctx: Ctx,
   ws: Workspace,
   unit: BuildUnit,
-  attempt: number,
+  start: Awaited<ReturnType<typeof unitStart>>,
+  cleanProblem: string | undefined,
 ): Promise<{ check: CiCheck; headSha: string; noChange?: string }> {
-  const unitId = unit.id;
   const started = Date.now();
   const head = await ctx.d.host.head(ws);
-  const report = BuildReportSchema.safeParse(
-    await ctx.d.runLog.readJson(ctx.ref, `${paths.build(unitId, attempt)}/build-report.json`),
-  );
-  // Milestone 7 design 6.4: a sync round starts at the reviewed head, so the merge counts.
-  const sync = unit.kind === "fix" ? await syncRoundOf(ctx, unit.round) : undefined;
-  const startSha =
-    sync?.reviewedHeadSha ?? (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
+  const { report, sync, startSha } = start;
   const commits = startSha ? await ctx.d.host.commitsSince(ws, startSha) : [];
   const problems: string[] = [];
   let noChange: string | undefined;
@@ -65,7 +79,7 @@ async function commitCheck(
     noChange = unit.kind === "fix" && !sync ? await noChangeReason(ctx, unit.round) : undefined;
     if (noChange === undefined) {
       problems.push(
-        "No commit since this increment started. Commit your work on the current branch with a Conventional Commit that includes the task id.",
+        "No commit since this increment started. Commit your work on the current branch with a Conventional Commit, without trailers, task ids, or tool names.",
       );
     }
   }
@@ -77,6 +91,8 @@ async function commitCheck(
   if (report.success && report.data.status === "failed") {
     problems.push(`The builder did not finish: ${report.data.summary}`);
   }
+  // Milestone 8 item 24: messages that need cleaning and could not be reworded.
+  if (cleanProblem !== undefined) problems.push(cleanProblem);
   // Milestone 7 design 6.4: a sync round also needs the merge concluded and no markers left.
   if (sync) problems.push(...(await syncCommitProblems(ctx, ws, sync, head.sha)));
   const output = [
@@ -207,7 +223,27 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
   if (existing.success) {
     report = existing.data;
   } else {
-    const commit = await commitCheck(ctx, ws, unit, state.attempt);
+    const start = await unitStart(ctx, unit, state.attempt);
+    // Milestone 8 items 24 and 25: the unit's commit messages lose factory traces first, and a
+    // reworded commit keeps the product's neutral author.
+    const { author } = await commitAuthorFor(ctx, project);
+    const cleaned =
+      start.startSha !== undefined
+        ? await cleanUnitCommits(ctx, {
+            ws,
+            sinceSha: start.startSha,
+            fallback: unitFallbackMessage(unit, start.sync !== undefined),
+            author,
+            unitId: unit.id,
+          })
+        : { cleaned: 0 };
+    const commit = await commitCheck(ctx, ws, unit, start, cleaned.problem);
+    // Milestone 8 item 26: task ids and the factory name in the lines the unit added. A sync
+    // round compares with the default branch it merged, so only this task's lines count.
+    const traces = await traceCheck(ctx, {
+      ws,
+      sinceSha: start.sync?.defaultSha ?? start.startSha,
+    });
     const plan = await discoverVerification({
       host: ctx.d.host,
       project,
@@ -221,7 +257,7 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
     for (const [name, log] of Object.entries(run.logs)) {
       await runLog.writeText(ctx.ref, `${folder}/${name}.log`, log, "internal");
     }
-    const checks = [commit.check, ...run.checks];
+    const checks = [commit.check, ...(traces.status === "skipped" ? [] : [traces]), ...run.checks];
     report = CiReportSchema.parse({
       schemaVersion: 1,
       taskId: ctx.task.id,

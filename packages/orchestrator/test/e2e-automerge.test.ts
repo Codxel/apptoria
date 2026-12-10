@@ -111,9 +111,7 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     );
 
     // The default branch has the merge commit of the reviewed head.
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe(
-      `Merge ${id}: Add a greeting helper`,
-    );
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a greeting helper");
     expect(git(h.repo, "rev-parse", "main^1")).toBe(mainBefore);
     const decision = MergeDecisionSchema.parse(await readJson(h, id, "06-risk/decision.json"));
     expect(decision).toMatchObject({
@@ -324,9 +322,7 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     await expect(h.orchestrator.run(h.env.tenantId, id)).rejects.toThrow("simulated crash");
     expect((await h.store.get(h.env.tenantId, id))?.state).toBe("automerge");
     const mergeSha = git(h.repo, "rev-parse", "main");
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe(
-      `Merge ${id}: Add a greeting helper`,
-    );
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a greeting helper");
     const second = h.reopen();
     harnesses.push(second);
     expect((await second.orchestrator.run(second.env.tenantId, id)).state).toBe("done");
@@ -452,7 +448,7 @@ describe("automatic merge (milestone 4 WP5b)", { timeout: 180_000 }, () => {
     expect(schemaRecord?.state, logs.join("\n")).toBe("human_review");
     expect(schemaRecord?.note).toMatch(/^Risk high: /);
     expect(await h.store.activeCount(h.env.tenantId)).toBe(0);
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge T-0001: /);
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge: /);
     expect(git(second.location, "log", "-1", "--format=%s", "main")).toBe("chore: init");
   });
 

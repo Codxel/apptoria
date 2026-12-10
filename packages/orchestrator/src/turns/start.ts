@@ -1,7 +1,6 @@
 import {
   type ClaimEntry,
   ClaimFileSchema,
-  mergedTaskIds,
   type Project,
   planValidity,
   type RunEvent,
@@ -18,6 +17,8 @@ import {
 import { block, type Ctx, event, moveTask } from "../context.js";
 import { paths } from "../handlers/paths.js";
 import type { Outcome } from "../handlers/types.js";
+import { mergedTasksIn } from "../merged-tasks.js";
+import { commitAuthorFor } from "../product-traces.js";
 import { requireRunState, writeRunState } from "../run-state.js";
 import { readTurnProductConfig, turnsOffReason } from "./enter.js";
 
@@ -129,7 +130,10 @@ export async function prepareBuildStart(
 
   // Step 3: the refresh. The branch has no commit of its own, so this is a fast-forward.
   if (!repair) {
-    const merged = await host.mergeDefaultInto(ws, { targetSha: tip });
+    const merged = await host.mergeDefaultInto(ws, {
+      targetSha: tip,
+      author: (await commitAuthorFor(ctx, project)).author,
+    });
     if (merged.status !== "fast_forwarded" && merged.status !== "up_to_date") {
       throw new Error(
         `${ctx.task.id}: refreshing the task branch to ${tip} gave ${merged.status}, not a fast-forward`,
@@ -152,15 +156,8 @@ export async function prepareBuildStart(
         })
       : { files: [] };
   const commits = await host.commitsSince(ws, planBaseSha);
-  const subjects = commits.map((c) => c.subject);
-  const mergedIds = mergedTaskIds(subjects);
-  const mergedTasks = mergedIds.map((taskId) => {
-    const subject = subjects
-      .find((s) => s.startsWith(`Merge ${taskId}:`))
-      ?.slice(`Merge ${taskId}:`.length)
-      .trim();
-    return { taskId, ...(subject ? { subject } : {}) };
-  });
+  const mergedTasks = await mergedTasksIn(ctx, project, commits);
+  const mergedIds = mergedTasks.map((m) => m.taskId);
   const changed = compared.files.map((f) => ({
     path: f.path,
     status: f.status,

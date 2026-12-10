@@ -98,13 +98,21 @@ function read(entries: BrainEntry[], path: string, layer: BrainLayer | undefined
 
 /**
  * Read-only brain tools over a `BrainReader`. Entries are read at call time, so the project
- * layer reflects the worktree as it is when the agent asks.
+ * layer reflects the worktree as it is when the agent asks. With `searchLayer`, `brain_search`
+ * returns only entries of that layer (milestone 8 item 27: the builder and the reviewers search
+ * the project layer only, so factory wording does not reach product files); `brain_read` still
+ * opens any entry, so the factory security rules stay readable.
  */
 export function createBrainToolServer(input: {
   reader: BrainReader;
   roots: BrainRoots;
+  searchLayer?: BrainLayer;
 }): AgentToolServer {
-  const { reader, roots } = input;
+  const { reader, roots, searchLayer } = input;
+  const searchDescription =
+    searchLayer === undefined
+      ? "Search the brain entries (decisions, rules, product notes) of both layers. Returns JSON with the best matches: layer, path, title, status, tags, a snippet, and a score."
+      : `Search the brain entries (decisions, rules, product notes) of the ${searchLayer} layer. Returns JSON with the best matches: layer, path, title, status, tags, a snippet, and a score.`;
   const searchSchema = z.object(BRAIN_SEARCH_SHAPE);
   const readSchema = z.object(BRAIN_READ_SHAPE);
   return {
@@ -114,15 +122,18 @@ export function createBrainToolServer(input: {
     tools: [
       {
         name: "brain_search",
-        description:
-          "Search the brain entries (decisions, rules, product notes) of both layers. Returns JSON with the best matches: layer, path, title, status, tags, a snippet, and a score.",
+        description: searchDescription,
         inputShape: BRAIN_SEARCH_SHAPE,
         readOnly: true,
         async handler(raw) {
           const parsed = searchSchema.safeParse(raw);
           if (!parsed.success) return invalidInput(parsed.error.issues);
-          const { query, tags, layer, limit } = parsed.data;
-          const result = searchEntries(await reader.entries(roots), {
+          const { query, tags, limit } = parsed.data;
+          const asked = parsed.data.layer;
+          // A layer outside the allowed one finds nothing, in the usual result shape.
+          const blocked = searchLayer !== undefined && asked !== undefined && asked !== searchLayer;
+          const layer = searchLayer ?? asked;
+          const result = searchEntries(blocked ? [] : await reader.entries(roots), {
             query,
             ...(tags !== undefined ? { tags } : {}),
             ...(layer !== undefined ? { layer } : {}),

@@ -2,7 +2,9 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
+  CommitMessage,
   CompareFile,
+  GitIdentity,
   MergeDefaultInput,
   MergeDefaultResult,
   MergeGateStatus,
@@ -51,6 +53,22 @@ const MERGE_WORKTREE = "_merge";
 type MergeResult = Awaited<ReturnType<ProjectHost["merge"]>>;
 
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+/** The environment that makes `author` the author and committer of a git process (item 25). */
+function authorEnv(author: GitIdentity | undefined): Record<string, string> | undefined {
+  if (author === undefined) return undefined;
+  return {
+    GIT_AUTHOR_NAME: author.name,
+    GIT_AUTHOR_EMAIL: author.email,
+    GIT_COMMITTER_NAME: author.name,
+    GIT_COMMITTER_EMAIL: author.email,
+  };
+}
+
+/** `env` only when set, so options keep their shape under `exactOptionalPropertyTypes`. */
+function withEnv(env: Record<string, string> | undefined): { env?: Record<string, string> } {
+  return env === undefined ? {} : { env };
+}
 
 function checkSegment(kind: string, value: string): void {
   if (!SEGMENT.test(value) || value === "." || value === "..") {
@@ -241,6 +259,37 @@ export async function defaultBranchOf(cwd: string, noHooksDir?: string): Promise
   const branch = list[0]?.branch;
   if (!branch) throw new Error(`Cannot determine the default branch of ${cwd}`);
   return branch;
+}
+
+/** A commit object as `git cat-file commit` prints it: tree, people with dates, and message. */
+type RawCommit = {
+  tree: string;
+  author: { name: string; email: string; date: string };
+  committer: { name: string; email: string; date: string };
+  message: string;
+};
+
+function parsePerson(line: string): { name: string; email: string; date: string } {
+  const match = /^(.*?) <([^>]*)> (\d+) ([+-]\d{4})$/.exec(line);
+  if (!match) throw new Error(`Unreadable commit person line: ${JSON.stringify(line)}`);
+  return { name: match[1] as string, email: match[2] as string, date: `@${match[3]} ${match[4]}` };
+}
+
+/** Parses a raw commit object. Throws when a header the rewrite needs is missing. */
+export function parseRawCommit(raw: string): RawCommit {
+  const end = raw.indexOf("\n\n");
+  const header = end === -1 ? raw : raw.slice(0, end);
+  const message = end === -1 ? "" : raw.slice(end + 2);
+  let tree: string | undefined;
+  let author: RawCommit["author"] | undefined;
+  let committer: RawCommit["committer"] | undefined;
+  for (const line of header.split("\n")) {
+    if (line.startsWith("tree ")) tree = line.slice(5).trim();
+    else if (line.startsWith("author ")) author = parsePerson(line.slice(7));
+    else if (line.startsWith("committer ")) committer = parsePerson(line.slice(10));
+  }
+  if (!tree || !author || !committer) throw new Error("Unreadable commit object");
+  return { tree, author, committer, message };
 }
 
 /**
@@ -548,7 +597,12 @@ export class LocalGitProjectHost implements ProjectHost {
    */
   async commitFiles(
     ws: Workspace,
-    input: { files: { path: string; text: string }[]; message: string; resetToBase?: boolean },
+    input: {
+      files: { path: string; text: string }[];
+      message: string;
+      resetToBase?: boolean;
+      author?: GitIdentity;
+    },
   ): Promise<{ sha: string; changed: boolean }> {
     const cwd = ws.path;
     const paths = input.files.map((f) => {
@@ -586,6 +640,7 @@ export class LocalGitProjectHost implements ProjectHost {
     }
     await this.git(["commit", "--quiet", "--no-verify", "-m", input.message, "--", ...paths], {
       cwd,
+      ...withEnv(authorEnv(input.author)),
     });
     return { sha: await this.gitOut(["rev-parse", "HEAD"], { cwd }), changed: true };
   }
@@ -660,7 +715,7 @@ export class LocalGitProjectHost implements ProjectHost {
    */
   async merge(
     project: Project,
-    input: { branch: string; expectedHeadSha: string; message: string },
+    input: { branch: string; expectedHeadSha: string; message: string; author?: GitIdentity },
   ): Promise<MergeResult> {
     const cwd = project.location;
     checkRef(input.branch);
@@ -722,7 +777,7 @@ export class LocalGitProjectHost implements ProjectHost {
           detail: `${checkedOut.path} has modified tracked files: ${modified.join(", ")}`,
         };
       }
-      return this.mergeIn(checkedOut.path, head, input.message);
+      return this.mergeIn(checkedOut.path, head, input.message, input.author);
     }
 
     const path = this.workspacePath(project, MERGE_WORKTREE);
@@ -730,7 +785,7 @@ export class LocalGitProjectHost implements ProjectHost {
     await mkdir(dirname(path), { recursive: true });
     await this.git(["worktree", "add", path, defaultBranch], { cwd });
     try {
-      return await this.mergeIn(path, head, input.message);
+      return await this.mergeIn(path, head, input.message, input.author);
     } finally {
       await this.dropMergeWorktree(cwd, path);
     }
@@ -784,10 +839,16 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   /** `git merge --no-ff` in one tree; a conflict or a refusal leaves the tree as it was. */
-  private async mergeIn(cwd: string, head: string, message: string): Promise<MergeResult> {
+  private async mergeIn(
+    cwd: string,
+    head: string,
+    message: string,
+    author?: GitIdentity,
+  ): Promise<MergeResult> {
     const merged = await this.git(["merge", "--no-ff", "--no-edit", "-m", message, head], {
       cwd,
       allowFailure: true,
+      ...withEnv(authorEnv(author)),
     });
     if (merged.exitCode === 0) {
       return { status: "merged", mergeSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }) };
@@ -1011,13 +1072,17 @@ export class LocalGitProjectHost implements ProjectHost {
       return { status: "up_to_date", headSha: head };
     }
     if (await this.isAncestor(cwd, head, input.targetSha)) {
-      await this.git(["merge", "--quiet", "--ff-only", input.targetSha], { cwd });
+      await this.git(["merge", "--quiet", "--ff-only", input.targetSha], {
+        cwd,
+        ...withEnv(authorEnv(input.author)),
+      });
       return {
         status: "fast_forwarded",
         headSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }),
       };
     }
-    const message = input.message ?? `Merge ${ws.baseRef} into ${ws.branch}`;
+    // Milestone 8 item 24: the task branch's name holds the task id, so it is not in the message.
+    const message = input.message ?? `Merge ${ws.baseRef}`;
     const commit = input.commit ?? true;
     const merged = await this.git(
       [
@@ -1029,7 +1094,7 @@ export class LocalGitProjectHost implements ProjectHost {
         message,
         input.targetSha,
       ],
-      { cwd, allowFailure: true },
+      { cwd, allowFailure: true, ...withEnv(authorEnv(input.author)) },
     );
     if (merged.exitCode === 0) {
       if (commit) {
@@ -1060,7 +1125,10 @@ export class LocalGitProjectHost implements ProjectHost {
   }
 
   /** Commits a merge in progress whose paths are all resolved, with the factory identity, hooks off. */
-  async concludeMerge(ws: Workspace, input: { message: string }): Promise<{ headSha: string }> {
+  async concludeMerge(
+    ws: Workspace,
+    input: { message: string; author?: GitIdentity },
+  ): Promise<{ headSha: string }> {
     const cwd = ws.path;
     if (!(await this.mergeInProgress(cwd))) {
       throw new Error(`No merge is in progress in ${ws.path}`);
@@ -1069,7 +1137,10 @@ export class LocalGitProjectHost implements ProjectHost {
     if (unmerged.length > 0) {
       throw new Error(`The merge still has unmerged paths: ${unmerged.join(", ")}`);
     }
-    await this.git(["commit", "--quiet", "--no-verify", "-m", input.message], { cwd });
+    await this.git(["commit", "--quiet", "--no-verify", "-m", input.message], {
+      cwd,
+      ...withEnv(authorEnv(input.author)),
+    });
     return { headSha: await this.gitOut(["rev-parse", "HEAD"], { cwd }) };
   }
 
@@ -1142,7 +1213,7 @@ export class LocalGitProjectHost implements ProjectHost {
     input: { from: string; to: string },
   ): Promise<{
     forward: boolean;
-    commits: { sha: string; committerEmail: string; subject: string }[];
+    commits: { sha: string; committerEmail: string; subject: string; parents: string[] }[];
   }> {
     checkRef(input.from);
     checkRef(input.to);
@@ -1153,7 +1224,7 @@ export class LocalGitProjectHost implements ProjectHost {
         "log",
         "--first-parent",
         "--reverse",
-        "--format=%H%x1f%ce%x1f%s%x1e",
+        "--format=%H%x1f%ce%x1f%P%x1f%s%x1e",
         `${input.from}..${input.to}`,
       ],
       { cwd },
@@ -1163,10 +1234,224 @@ export class LocalGitProjectHost implements ProjectHost {
       .map((r) => r.trim())
       .filter((r) => r.length > 0)
       .map((r) => {
-        const [sha, email, subject] = r.split("\x1f");
-        return { sha: sha as string, committerEmail: email ?? "", subject: subject ?? "" };
+        const [sha, email, parents, subject] = r.split("\x1f");
+        return {
+          sha: sha as string,
+          committerEmail: email ?? "",
+          subject: subject ?? "",
+          parents: (parents ?? "").split(" ").filter(Boolean),
+        };
       });
     return { forward, commits };
+  }
+
+  // Milestone 8 package 4: no factory traces in the product.
+
+  /** The reflog subjects of a branch, newest first, down to the entry that set it to `sinceSha`. */
+  async branchLog(
+    project: Project,
+    input: { branch: string; sinceSha: string },
+  ): Promise<string[] | undefined> {
+    checkRef(input.branch);
+    checkRef(input.sinceSha);
+    const out = await this.git(
+      ["reflog", "show", "--format=%H%x1f%gs%x1e", `refs/heads/${input.branch}`, "--"],
+      { cwd: project.location, allowFailure: true },
+    );
+    if (out.exitCode !== 0) return undefined;
+    const subjects: string[] = [];
+    for (const record of out.stdout.split("\x1e")) {
+      const row = record.replace(/^\s+/, "");
+      if (row === "") continue;
+      const [sha, subject] = row.split("\x1f");
+      if (sha === input.sinceSha) return subjects;
+      subjects.push(subject ?? "");
+    }
+    return subjects;
+  }
+
+  /**
+   * The product repo's own git identity, as git reads it there (the repo's config, then the
+   * Operator's global config), or undefined when a part is unset. Never writes config.
+   */
+  async repoIdentity(project: Project): Promise<GitIdentity | undefined> {
+    const read = async (key: string) => {
+      const result = await this.git(["config", "--get", key], {
+        cwd: project.location,
+        allowFailure: true,
+      });
+      return result.exitCode === 0 ? result.stdout.trim() : "";
+    };
+    const name = await read("user.name");
+    const email = await read("user.email");
+    return name && email ? { name, email } : undefined;
+  }
+
+  /**
+   * The commits of the workspace branch after `sinceSha` on its first-parent chain, oldest first,
+   * with full messages: the branch's own commits, not those a merge brought in. Read-only.
+   */
+  async commitMessages(ws: Workspace, sinceSha: string): Promise<CommitMessage[]> {
+    checkRef(sinceSha);
+    const out = await this.git(
+      [
+        "log",
+        "--first-parent",
+        "--topo-order",
+        "--reverse",
+        "--format=%H%x1f%P%x1f%B%x1e",
+        `${sinceSha}..HEAD`,
+      ],
+      { cwd: ws.path },
+    );
+    return out.stdout
+      .split("\x1e")
+      .map((r) => r.replace(/^\n+/, ""))
+      .filter((r) => r.trim().length > 0)
+      .map((r) => {
+        const [sha, parents, ...rest] = r.split("\x1f");
+        return {
+          sha: (sha as string).trim(),
+          parents: (parents ?? "").split(" ").filter(Boolean),
+          message: rest.join("\x1f"),
+        };
+      });
+  }
+
+  /**
+   * Recreates the commits after `sinceSha` with new messages (milestone 8 item 24). Only on the
+   * workspace's own branch, only for a linear range that no other ref holds, only with a clean
+   * worktree; trees, parents order, and dates stay, so the content is byte for byte the same.
+   */
+  async rewriteCommitMessages(
+    ws: Workspace,
+    input: {
+      sinceSha: string;
+      expectedHeadSha: string;
+      messages: Record<string, string>;
+      author?: GitIdentity;
+    },
+  ): ReturnType<NonNullable<ProjectHost["rewriteCommitMessages"]>> {
+    checkRef(input.sinceSha);
+    checkRef(input.expectedHeadSha);
+    checkRef(ws.branch);
+    const cwd = ws.path;
+    const branchRef = `refs/heads/${ws.branch}`;
+    const symbolic = await this.git(["symbolic-ref", "-q", "HEAD"], { cwd, allowFailure: true });
+    const defaultBranch = await this.defaultBranch(cwd);
+    if (symbolic.stdout.trim() !== branchRef || ws.branch === defaultBranch) {
+      return {
+        status: "refused",
+        reason: "moved",
+        detail: `HEAD of ${cwd} is not the task branch ${ws.branch}`,
+      };
+    }
+    const head = await this.gitOut(["rev-parse", "HEAD"], { cwd });
+    if (head !== input.expectedHeadSha) {
+      return {
+        status: "refused",
+        reason: "moved",
+        detail: `${ws.branch} is at ${head}, not ${input.expectedHeadSha}`,
+      };
+    }
+    if (await this.mergeInProgress(cwd)) {
+      return { status: "refused", reason: "dirty", detail: "a merge is in progress" };
+    }
+    const status = await this.git(
+      ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+      { cwd },
+    );
+    const dirty = parseStatusZ(status.stdout);
+    if (dirty.length > 0) {
+      return {
+        status: "refused",
+        reason: "dirty",
+        detail: `the working tree has changes: ${dirty.slice(0, 10).join(", ")}`,
+      };
+    }
+    const since = await this.gitOut(["rev-parse", "--verify", `${input.sinceSha}^{commit}`], {
+      cwd,
+    });
+    if (!(await this.isAncestor(cwd, since, head))) {
+      return {
+        status: "refused",
+        reason: "not_linear",
+        detail: `${since} is not an ancestor of ${head}`,
+      };
+    }
+    const lines = splitLines(
+      await this.gitOut(["rev-list", "--reverse", "--parents", `${since}..${head}`], { cwd }),
+    );
+    const chain: string[] = [];
+    let expectedParent = since;
+    for (const line of lines) {
+      const [sha, ...parents] = line.trim().split(" ");
+      if (parents.length !== 1 || parents[0] !== expectedParent) {
+        return {
+          status: "refused",
+          reason: "not_linear",
+          detail: `${sha} is not a single-parent commit on top of ${expectedParent}`,
+        };
+      }
+      chain.push(sha as string);
+      expectedParent = sha as string;
+    }
+    if (chain.length === 0) return { status: "rewritten", headSha: head, rewritten: [] };
+    // A commit any other ref holds was merged, delivered, or kept: it is never rewritten. The
+    // oldest commit of the range is held by every ref that holds any of them.
+    const holders = splitLines(
+      await this.gitOut(["for-each-ref", "--contains", chain[0] as string, "--format=%(refname)"], {
+        cwd,
+      }),
+    ).filter((ref) => ref !== branchRef);
+    if (holders.length > 0) {
+      return {
+        status: "refused",
+        reason: "shared",
+        detail: `commits of this unit are also on ${holders.slice(0, 5).join(", ")}`,
+      };
+    }
+
+    await mkdir(this.tempDir, { recursive: true });
+    const dir = await mkdtemp(join(this.tempDir, "commit-msg-"));
+    const rewritten: { from: string; to: string }[] = [];
+    let parent = since;
+    let changed = false;
+    try {
+      for (const [i, sha] of chain.entries()) {
+        const wanted = input.messages[sha];
+        if (!changed && wanted === undefined) {
+          parent = sha;
+          continue;
+        }
+        changed = true;
+        const raw = await this.git(["cat-file", "commit", sha], { cwd });
+        const commit = parseRawCommit(raw.stdout);
+        const file = join(dir, `${i}.txt`);
+        await writeFile(file, wanted ?? commit.message, "utf8");
+        const who = input.author;
+        const env: Record<string, string> = {
+          GIT_AUTHOR_NAME: who?.name ?? commit.author.name,
+          GIT_AUTHOR_EMAIL: who?.email ?? commit.author.email,
+          GIT_AUTHOR_DATE: commit.author.date,
+          GIT_COMMITTER_NAME: who?.name ?? commit.committer.name,
+          GIT_COMMITTER_EMAIL: who?.email ?? commit.committer.email,
+          GIT_COMMITTER_DATE: commit.committer.date,
+        };
+        const created = await this.gitOut(["commit-tree", commit.tree, "-p", parent, "-F", file], {
+          cwd,
+          env,
+        });
+        rewritten.push({ from: sha, to: created });
+        parent = created;
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+    if (!changed) return { status: "rewritten", headSha: head, rewritten: [] };
+    // Compare-and-swap: refused when the branch moved since it was read.
+    await this.git(["update-ref", "-m", "reword commits", branchRef, parent, head], { cwd });
+    return { status: "rewritten", headSha: parent, rewritten };
   }
 
   /** Removes the temporary merge worktree, also one left by a crash. */

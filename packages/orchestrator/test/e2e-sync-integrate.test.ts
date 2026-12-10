@@ -208,7 +208,7 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
       commitOnMain(h, "src/a.txt", LINES.replace("8\n", "8 theirs\n"));
     const resolve: FakeHandler = async (req) => {
       write(req, "src/a.txt", LINES.replace("8\n", "8 mine and theirs\n"));
-      commitAll(req, `fix(${req.taskId}): resolve the sync conflict`);
+      commitAll(req, "fix: resolve the sync conflict");
       return { structuredOutput: builderOutput };
     };
 
@@ -245,7 +245,7 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
 
     it("a builder that leaves a conflict marker fails the commit check with the sentence", async () => {
       const marker: FakeHandler = async (req) => {
-        commitAll(req, `fix(${req.taskId}): commit with the marker`);
+        commitAll(req, "fix: commit with the marker");
         return { structuredOutput: builderOutput };
       };
       const h = await harness(conflicting(marker, resolve), moveConflict);
@@ -346,7 +346,7 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
       // lockfile, and conclude the merge.
       execFileSync("git", ["checkout", "--theirs", "package.json"], { cwd: req.cwd });
       addDependency(req.cwd, "right");
-      commitAll(req, `fix(${req.taskId}): settle package.json after the sync`);
+      commitAll(req, "fix: settle package.json after the sync");
       return { structuredOutput: builderOutput };
     };
     const h: Harness = await makeHarness({

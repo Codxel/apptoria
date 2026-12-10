@@ -8,7 +8,7 @@
 - No secrets in code, tests, or logs.
 
 ## Commits
-- Conventional Commits with the task id: `feat(T-0042): ...`.
+- Conventional Commits without task ids, trailers, or tool names: `feat: add order list`.
 
 ## Previews
 - `npm run preview` starts the app for a preview. It listens on the port in `PORT` and only on `127.0.0.1` (Next.js: `next dev -H 127.0.0.1`).

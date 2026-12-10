@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { FactoryConfig } from "./config.js";
+import { commitLineProblems } from "./delivery.js";
 
 /**
  * File turns (milestone 7 design sections 3.2, 3.3, 5.1, 5.2, and 5.6): the tasks of one product
@@ -459,7 +460,27 @@ export function renderReplanFeedback(reasons: readonly string[]): string {
   ].join("\n");
 }
 
-/** Task ids from merge subjects (`Merge T-0041: ...`), in order, once each. */
+/** The merge message when the task title cannot appear in the product history. */
+export const NEUTRAL_MERGE_MESSAGE = "Merge changes";
+
+/**
+ * The message of a task's merge into the default branch (milestone 8 item 24): `Merge: <title>`
+ * without task ids, or `NEUTRAL_MERGE_MESSAGE` when the title still breaks a delivery rule. The
+ * task id stays in the audit log and the decision record. Pure.
+ */
+export function taskMergeMessage(title: string, extraTerms: readonly string[] = []): string {
+  const clean = title
+    .replace(/\(\s*T-\d{3,}\s*\)/gi, "")
+    .replace(/\bT-\d{3,}\b:?/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean === "" || commitLineProblems(clean, extraTerms).length > 0) {
+    return NEUTRAL_MERGE_MESSAGE;
+  }
+  return `Merge: ${clean}`;
+}
+
+/** Task ids from merge subjects written before milestone 8 (`Merge T-0041: ...`), in order, once each. */
 export function mergedTaskIds(subjects: readonly string[]): string[] {
   const out: string[] = [];
   for (const subject of subjects) {

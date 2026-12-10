@@ -44,7 +44,7 @@ export {
   settleAcceptedVerdict,
 } from "./handlers/approving.js";
 export { autoMergedNote } from "./handlers/automerge.js";
-export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
+export { MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
 export {
   LearnRefusedError,
   learningNote,

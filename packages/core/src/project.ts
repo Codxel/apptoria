@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommitAuthorSchema } from "./commit-author.js";
 import { SharedFileRuleNameSchema } from "./shared-files.js";
 import { STACK_ID_PATTERN } from "./stack.js";
 
@@ -115,6 +116,11 @@ export const ProjectVerifyConfigSchema = z.strictObject({
       path: ["n"],
     })
     .optional(),
+  /**
+   * The neutral author of this product's commits (milestone 8 item 25). Wins over the factory
+   * config's `product.commitAuthor`. Read at the default branch tip.
+   */
+  commitAuthor: CommitAuthorSchema.optional(),
   /**
    * Learning settings of the product (milestone 5 design 3.6). Read at the default branch tip
    * when the learning step runs.

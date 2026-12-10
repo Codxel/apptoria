@@ -9,6 +9,7 @@ import { ReviewBundleSchema } from "../src/review-bundle.js";
 import { RiskGateCheckSchema } from "../src/risk-gate.js";
 import { SHARED_FILE_DEFAULTS } from "../src/shared-files.js";
 import {
+  BUILDER_REFLOG_ACTION,
   builderMovedDefaultBranch,
   classifySync,
   isBrainOnly,
@@ -147,6 +148,65 @@ describe("builderMovedDefaultBranch (TK12)", () => {
         builderEmail: BUILDER,
         ownCommits: ["own"],
       }),
+    ).toBe(true);
+  });
+  // Milestone 8 item 25: factory merges carry the builder's neutral author.
+  it("does not trip on a merge commit with the builder's identity", () => {
+    expect(
+      builderMovedDefaultBranch({
+        moves: {
+          forward: true,
+          commits: [{ sha: "m1", committerEmail: BUILDER, parents: ["p1", "other"] }],
+        },
+        builderEmail: BUILDER,
+        ownCommits: ["own"],
+      }),
+    ).toBe(false);
+  });
+  it("trips on a merge that brings in this task's own commits", () => {
+    expect(
+      builderMovedDefaultBranch({
+        moves: {
+          forward: true,
+          commits: [{ sha: "m1", committerEmail: "op@example.com", parents: ["p1", "own"] }],
+        },
+        builderEmail: BUILDER,
+        ownCommits: ["own"],
+      }),
+    ).toBe(true);
+  });
+  it("does not trip on a commit whose first parent the synced task branch holds", () => {
+    expect(
+      builderMovedDefaultBranch({
+        moves: {
+          forward: true,
+          commits: [{ sha: "o1", committerEmail: "op@example.com", parents: ["synced"] }],
+        },
+        builderEmail: BUILDER,
+        ownCommits: ["own", "synced"],
+      }),
+    ).toBe(false);
+  });
+  it("uses the reflog instead of the identity when the builder shares the repo's identity", () => {
+    const shared = {
+      moves: {
+        forward: true,
+        commits: [{ sha: "o1", committerEmail: "Op@Example.com", parents: ["p1"] }],
+      },
+      builderEmail: "op@example.com",
+      ownCommits: ["own"],
+      operatorEmail: "op@example.com",
+    };
+    // An Operator commit: the reflog shows a plain commit.
+    expect(builderMovedDefaultBranch({ ...shared, branchLog: ["commit: docs"] })).toBe(false);
+    // The builder's commit: the reflog shows its action.
+    expect(
+      builderMovedDefaultBranch({ ...shared, branchLog: [`${BUILDER_REFLOG_ACTION}: sneaky`] }),
+    ).toBe(true);
+    // Without a reflog, or with another identity, the identity rule fails closed.
+    expect(builderMovedDefaultBranch(shared)).toBe(true);
+    expect(
+      builderMovedDefaultBranch({ ...shared, operatorEmail: "other@example.com", branchLog: [] }),
     ).toBe(true);
   });
 });

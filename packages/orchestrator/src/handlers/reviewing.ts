@@ -432,7 +432,8 @@ async function runReviewers(
     return false;
   }
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));
-  const brain = brainTools(ctx, ws);
+  // Milestone 8 item 27: only project-layer entries in brain_search.
+  const brain = brainTools(ctx, ws, { searchLayer: "project" });
   const snapshot = await taskBrainView(ctx, ws, "securityReviewer");
   const operatorDecisions = await operatorDecisionViews(ctx);
   const projectMap = await projectMapFor(ctx, ws);

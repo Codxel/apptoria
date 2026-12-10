@@ -79,7 +79,12 @@ export type OrchestratorDeps = {
    * `@apptoria/brain-mcp`, wired by the caller). Without it, agents get no brain tools and read
    * the brain as files only.
    */
-  brainTools?: (input: { reader: BrainReader; roots: BrainRoots }) => AgentToolServer;
+  brainTools?: (input: {
+    reader: BrainReader;
+    roots: BrainRoots;
+    /** Only this layer in `brain_search` (milestone 8 item 27). */
+    searchLayer?: "factory" | "project";
+  }) => AgentToolServer;
   /** UI screenshots for the ui and ux reviewers. Defaults to one that always skips. */
   screenshots?: ScreenshotCapturer;
   /**
@@ -302,10 +307,15 @@ export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
 export function brainTools(
   ctx: Ctx,
   ws: Workspace,
+  options: { searchLayer?: "factory" | "project" } = {},
 ): { toolServers: AgentToolServer[]; mcpTools: string[] } {
   const make = ctx.d.brainTools;
   if (!make) return { toolServers: [], mcpTools: [] };
-  const server = make({ reader: ctx.d.brain, roots: brainRoots(ctx, ws) });
+  const server = make({
+    reader: ctx.d.brain,
+    roots: brainRoots(ctx, ws),
+    ...(options.searchLayer !== undefined ? { searchLayer: options.searchLayer } : {}),
+  });
   return {
     toolServers: [server],
     mcpTools: server.tools.map((t) => mcpToolName(server.name, t.name)),

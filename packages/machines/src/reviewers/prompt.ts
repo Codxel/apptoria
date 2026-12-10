@@ -68,6 +68,7 @@ const INSTRUCTIONS = [
   "Ids: {prefix}-<n>. For each finding in <previous_findings> check whether it is fixed; if it is still open, report it again with the same id; new findings continue the numbering.",
   "Set scopeChange to true only when fixing the finding needs work outside the approved spec.",
   "Return an empty findings list when there is nothing to report. Do not invent findings.",
+  "Product files never carry task ids (such as T-0042) or the factory name (apptoria), and commit messages carry no trailers or tool names. Never ask for them, and never put them in a title, detail, or suggested fix.",
 ];
 
 /** Static text of the reviewer user prompt; placeholders in braces. */

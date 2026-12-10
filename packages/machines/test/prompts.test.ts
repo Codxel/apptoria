@@ -283,7 +283,10 @@ describe("builder prompt", () => {
     expect(call.systemPrompt.kind).toBe("coding_agent");
     const append = systemText(call);
     expect(append).toContain("TDD");
-    expect(append).toContain("feat(T-0001):");
+    expect(append).toContain("`feat: add order list`");
+    expect(append).not.toContain("feat(T-0001)");
+    expect(append).toContain("no trailers (no Co-Authored-By");
+    expect(append).toContain("Product files never carry the task id");
     expect(append).toContain("Never push, merge");
     expect(append).toContain("default branch");
     expect(append).toContain("before you finish");

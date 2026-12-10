@@ -351,24 +351,28 @@ export function brainWorkspaceId(taskId: string): string {
   return `${taskId}-brain`;
 }
 
-/** The two commit messages of a brain change. Fixed texts: a product's history may be published. */
+/**
+ * The two commit messages of a brain change. Fixed texts without the task id (milestone 8 item
+ * 24): the product history holds no factory trace, and the task id stays in the audit log. The
+ * id is still checked, so a caller cannot pass something else.
+ */
 export function brainCommitMessage(taskId: string): string {
   parseTaskId(taskId);
-  return `Record project notes from ${taskId}`;
+  return "Record project notes";
 }
 export function brainMergeMessage(taskId: string): string {
   parseTaskId(taskId);
-  return `Merge project notes from ${taskId}`;
+  return "Merge project notes";
 }
 
 /** The two commit messages of a revert (design 7.5). Fixed texts, like the ones above. */
 export function brainRevertCommitMessage(taskId: string): string {
   parseTaskId(taskId);
-  return `Withdraw project notes from ${taskId}`;
+  return "Withdraw project notes";
 }
 export function brainRevertMergeMessage(taskId: string): string {
   parseTaskId(taskId);
-  return `Merge withdrawn project notes from ${taskId}`;
+  return "Merge withdrawn project notes";
 }
 
 /** The status a reverted decision gets (design 7.5). */

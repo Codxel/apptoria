@@ -25,6 +25,7 @@ import { type Ctx, event, moveTask } from "../context.js";
 import { paths } from "../handlers/paths.js";
 import { readinessOf, worktreeAt } from "../handlers/risk.js";
 import { recordFailure } from "../learning/failures.js";
+import { commitAuthorFor } from "../product-traces.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { readTurnProductConfig } from "../turns/enter.js";
 import { syncRoundOf, writeSyncRecord } from "./carry.js";
@@ -240,8 +241,9 @@ function commonShared(record: SyncRecord, shared: readonly SharedFileRule[]): Sh
   return out;
 }
 
-function mergeMessage(ctx: Ctx, record: SyncRecord): string {
-  return `Sync ${ctx.task.id} with ${record.defaultBranch} at ${record.defaultSha.slice(0, 12)}`;
+/** The sync merge message: no task id, since it stays in the product history (milestone 8 item 24). */
+function mergeMessage(_ctx: Ctx, record: SyncRecord): string {
+  return `Merge ${record.defaultBranch} at ${record.defaultSha.slice(0, 12)}`;
 }
 
 /** Steps 2 to 6 of design 6.3, from the status of the record. */
@@ -258,6 +260,7 @@ async function continueSync(
       targetSha: record.defaultSha,
       message: mergeMessage(ctx, record),
       commit: false,
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     if (merged.status === "ready" || merged.status === "conflicts") {
       const rules = commonShared(record, resolveSharedFiles(product));
@@ -296,7 +299,10 @@ async function continueSync(
       if (refused) {
         return integrate(ctx, { record, ws, product, reason: "combine_refused", inProgress: true });
       }
-      const concluded = await host.concludeMerge(ws, { message: mergeMessage(ctx, record) });
+      const concluded = await host.concludeMerge(ws, {
+        message: mergeMessage(ctx, record),
+        author: (await commitAuthorFor(ctx, project)).author,
+      });
       record = await writeSyncRecord(ctx, {
         ...record,
         status: "merged",
@@ -372,6 +378,7 @@ export async function ensureSyncMerge(
     targetSha: record.defaultSha,
     message: mergeMessage(ctx, record),
     commit: false,
+    author: (await commitAuthorFor(ctx, project)).author,
   });
   if (merged.status === "ready" || merged.status === "conflicts") {
     const product = await readTurnProductConfig(ctx, project);
@@ -485,7 +492,8 @@ async function installAfterSync(
     const text = await readFile(join(ws.path, ...lockfile.split("/")), "utf8");
     const committed = await ctx.d.host.commitFiles(ws, {
       files: [{ path: lockfile, text }],
-      message: `chore(${ctx.task.id}): regenerate the lockfile after the sync`,
+      message: "chore: regenerate the lockfile after the sync",
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     synced = committed.sha;
   }

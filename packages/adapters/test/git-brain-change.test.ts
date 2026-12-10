@@ -51,7 +51,7 @@ describe("brain changes on a local git host", () => {
       expect(result.changed).toBe(true);
       expect(result.sha).toBe(sh(ws.path, "rev-parse", "HEAD"));
       expect(sh(ws.path, "log", "-1", "--format=%an <%ae>|%cn|%s")).toBe(
-        "ApptorIA Factory <factory@apptoria.local>|ApptorIA Factory|Record project notes from T-0001",
+        "ApptorIA Factory <factory@apptoria.local>|ApptorIA Factory|Record project notes",
       );
       const files = sh(ws.path, "show", "--name-only", "--format=", "HEAD").split("\n").sort();
       expect(files).toEqual(["brain/glossary.md", LESSON]);
@@ -136,7 +136,7 @@ describe("brain changes on a local git host", () => {
         message: brainMergeMessage("T-0001"),
       });
       expect(merged.status).toBe("merged");
-      expect(sh(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0001");
+      expect(sh(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes");
       // The checkout may convert line endings (core.autocrlf on Windows); the committed blob is LF.
       expect(readFileSync(join(repo, ...LESSON.split("/")), "utf8").replace(/\r\n/g, "\n")).toBe(
         "# Run tests\n",
