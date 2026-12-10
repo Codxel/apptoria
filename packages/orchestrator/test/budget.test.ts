@@ -6,11 +6,18 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FsRunLog } from "../../adapters/src/index.js";
 import {
   activeDurationMs,
+  addBudgetCommand,
+  addBudgetUsd,
   capFor,
   checkLimits,
   computeCost,
+  cutStepNote,
   readMetas,
+  reserveFor,
+  reserveNote,
+  STEP_RESERVE_USD,
   spent,
+  stepReserve,
   writeCost,
 } from "../src/index.js";
 import {
@@ -155,6 +162,92 @@ describe("budget", () => {
     ).toBe(true);
   });
 
+  it("has a reserve for every step class (milestone 8 item 15)", () => {
+    expect(STEP_RESERVE_USD).toMatchObject({
+      analysis: 1.5,
+      plan: 2.0,
+      light: 0.6,
+      refresh: 0.4,
+      build: 3.0,
+      fix: 1.5,
+      reviewer: 0.35,
+      approver: 0.3,
+      risk: 0.2,
+      learning: 0.4,
+    });
+    const defaults = { ...testConfig(), budget: undefined };
+    expect(stepReserve(defaults, "build")).toBe(3);
+    expect(stepReserve({ budget: { stepReserveUsd: { build: 4 } } }, "build")).toBe(4);
+    expect(stepReserve({ budget: { stepReserveUsd: { build: 4 } } }, "fix")).toBe(1.5);
+    // Parallel reviewers reserve the sum of those that run.
+    expect(reserveFor(defaults, ["reviewer", "reviewer", "reviewer"])).toBe(1.05);
+    expect(reserveFor(defaults, "refresh")).toBe(0.4);
+  });
+
+  it("rounds the budget to add up to the next 0.50, at least 0.50", () => {
+    expect(addBudgetUsd(3, 2.47)).toBe(1);
+    expect(addBudgetUsd(3, 2.5)).toBe(0.5);
+    expect(addBudgetUsd(3, 2.9)).toBe(0.5);
+    expect(addBudgetUsd(1.5, 0)).toBe(1.5);
+    expect(addBudgetUsd(1.5, -0.2)).toBe(1.5);
+    expect(addBudgetUsd(0.1 + 0.2 + 1.2, 0)).toBe(1.5);
+    expect(addBudgetCommand("T-0042", 1)).toBe("apptoria resume T-0042 --add-budget 1.00");
+  });
+
+  it("blocks before a step whose reserve does not fit, with the exact command", () => {
+    const config = { ...testConfig(), budget: undefined };
+    const base = { schemaVersion: 1 as const, taskId: task.id, supervisorUsd: 0, byMachine: {} };
+    const cost = { ...base, budgetUsd: 4, totalUsd: 2, activeDurationMs: 0 };
+    expect(checkLimits(cost, config, { taskId: task.id, steps: "plan" }).ok).toBe(true);
+    expect(checkLimits(cost, config, { taskId: task.id, steps: "build" })).toEqual({
+      ok: false,
+      note: "Budget reserve: the next step (build) needs about $3.00 and $2.00 is left. Nothing done so far is lost. Run: apptoria resume T-0007 --add-budget 1.00",
+      reserve: { reserveUsd: 3, remainingUsd: 2, addUsd: 1 },
+    });
+    const reviewers = checkLimits(cost, config, {
+      taskId: task.id,
+      steps: ["reviewer", "reviewer", "reviewer", "reviewer", "reviewer", "reviewer"],
+    });
+    expect(reviewers.ok).toBe(false);
+    expect(reviewers.ok ? "" : reviewers.note).toContain(
+      "the next step (6 reviewer steps) needs about $2.10",
+    );
+    // An exhausted budget keeps its words and gets the command.
+    const spentAll = { ...base, budgetUsd: 2, totalUsd: 2, activeDurationMs: 0 };
+    expect(checkLimits(spentAll, config, { taskId: task.id, steps: "risk" })).toMatchObject({
+      ok: false,
+      note: "Budget exhausted: spent $2.00 of $2.00. Nothing done so far is lost. Run: apptoria resume T-0007 --add-budget 0.50",
+    });
+    // Without a reserve the old minimum applies.
+    expect(checkLimits(cost, config).ok).toBe(true);
+  });
+
+  it("writes the reserve and cut-step notes", () => {
+    expect(
+      reserveNote({
+        taskId: "T-0001",
+        steps: ["scope", "approver"],
+        reserveUsd: 0.6,
+        remainingUsd: 0.2,
+      }),
+    ).toBe(
+      "Budget reserve: the next step (scope, approver) needs about $0.60 and $0.20 is left. Nothing done so far is lost. Run: apptoria resume T-0001 --add-budget 0.50",
+    );
+    const cost = {
+      schemaVersion: 1 as const,
+      taskId: "T-0001",
+      supervisorUsd: 0,
+      byMachine: {},
+      budgetUsd: 5,
+      totalUsd: 5,
+      activeDurationMs: 0,
+    };
+    expect(cutStepNote(cost, "T-0001", 3)).toBe(
+      "Budget exhausted: spent $5.00 of $5.00. Work already committed stays. Run: apptoria resume T-0001 --add-budget 3.00",
+    );
+    expect(cutStepNote(cost, "T-0001", undefined)).toBe("Budget exhausted: spent $5.00 of $5.00");
+  });
+
   it("blocks a task before the Supervisor runs when the normalizer used the whole budget", async () => {
     h = await makeHarness({
       handlers: {
@@ -169,7 +262,9 @@ describe("budget", () => {
     });
     const record = await h.orchestrator.run(h.env.tenantId, created.task.id);
     expect(record.state).toBe("blocked");
-    expect(record.note).toBe("Budget exhausted: spent $0.05 of $0.06");
+    expect(record.note).toBe(
+      "Budget exhausted: spent $0.05 of $0.06. Nothing done so far is lost. Run: apptoria resume T-0001 --add-budget 0.50",
+    );
     expect(h.runner.requests.map((r) => r.machine)).toEqual(["normalizer"]);
     const cost = await computeCost(
       h.runLog,

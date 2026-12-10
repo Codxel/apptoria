@@ -49,3 +49,13 @@ export function operatorDecisionsBlock(decisions: readonly OperatorDecisionView[
   });
   return `Operator decisions:\n${OPERATOR_DECISIONS_RULE}\n<operator_decisions>\n${lines.join("\n")}\n</operator_decisions>`;
 }
+
+/** The sentence that comes with the project map (milestone 8 item 19). */
+export const PROJECT_MAP_RULE =
+  "A map of the project, made by the factory from the tracked files at this commit. Use it to find files instead of listing folders.";
+
+/** The project map block of a prompt, or nothing without a map. */
+export function projectMapBlock(map: string | undefined): string[] {
+  if (map === undefined || map.trim() === "") return [];
+  return [`${PROJECT_MAP_RULE}\n<project_map>\n${map}\n</project_map>`];
+}

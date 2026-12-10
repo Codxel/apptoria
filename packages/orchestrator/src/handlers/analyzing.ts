@@ -1,10 +1,13 @@
 import {
+  type Analysis,
   AnalysisSchema,
   InternalQuestionnaireSchema,
   isDecisionPath,
   type RunState,
+  type Spec,
   SpecSchema,
   StepMetaSchema,
+  type SupervisorPlanOutput,
   supportedSensitiveAreas,
   type Workspace,
 } from "@apptoria/core";
@@ -28,12 +31,14 @@ import {
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { frozenIncrements, planReasons } from "../preview/feedback.js";
+import { projectMapFor } from "../project-map.js";
 import { writeClientArtifact } from "../publish.js";
 import { renderPlanClient } from "../render/plan-client.js";
 import { renderPlanInternal } from "../render/plan-internal.js";
 import { toClientQuestionnaire } from "../render/questionnaire.js";
 import { renderSpecMarkdown } from "../render/spec-md.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
+import { lightStep } from "./light.js";
 import { loadHistory, outputOf, requireAnalysis } from "./load.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
@@ -63,6 +68,13 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
   const { ws } = await ensureWorkspace(ctx);
   const { runLog } = ctx.d;
   let state = await requireRunState(runLog, ctx.ref);
+
+  // Milestone 8 item 18: a small task first tries the light analysis and plan.
+  if (state.round === 0 && state.roundStatus === "none" && state.pendingFeedback === undefined) {
+    const light = await lightStep(ctx, ws, state);
+    if (light === "park") return "park";
+    state = await requireRunState(runLog, ctx.ref);
+  }
 
   const startRound =
     state.roundStatus !== "open" &&
@@ -135,7 +147,7 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
 
 /** Runs Supervisor analyze for the open round. Returns false when the task was blocked. */
 async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<boolean> {
-  const allowed = await gate(ctx, "analyzing");
+  const allowed = await gate(ctx, "analyzing", { step: "analysis" });
   if (!allowed.ok) return false;
   const round = state.round;
   const folder = paths.round(round);
@@ -146,10 +158,12 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
     (e) => e.layer === "project" && isDecisionPath(e.path),
   );
   let warnings: string[] = [];
+  const projectMap = await projectMapFor(ctx, ws);
   const call = analyzeCall({
     task: ctx.task,
     round,
     history,
+    ...(projectMap !== undefined ? { projectMap } : {}),
     ...(state.pendingFeedback !== undefined ? { pendingFeedback: state.pendingFeedback } : {}),
     brain: snapshot,
     cwd: ws.path,
@@ -177,7 +191,7 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
     await finishStep(ctx, folder, call, result);
     const note =
       result.reason === "budget_exceeded"
-        ? await budgetLimitNote(ctx, "analyzing")
+        ? await budgetLimitNote(ctx, "analyzing", "analysis")
         : await recordStepFailure(ctx, `Analysis round ${round} failed`, call, result, denials);
     await block(ctx, "analyzing", note);
     return false;
@@ -219,6 +233,70 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
 }
 
 /**
+ * Writes `spec.json` and `output.md` from a plan answer (the plan step and the light path of
+ * milestone 8 item 18). Milestone 8 item 8: only the sensitive areas a touching point or a file
+ * supports are kept.
+ */
+export async function specFromPlan(
+  ctx: Ctx,
+  output: SupervisorPlanOutput,
+  analysis: Pick<Analysis, "points">,
+): Promise<Spec> {
+  const areas = supportedSensitiveAreas({
+    sensitiveAreas: output.sensitiveAreas,
+    affectedFiles: output.affectedFiles,
+    points: analysis.points,
+  });
+  const spec = SpecSchema.parse({
+    ...output,
+    schemaVersion: 1,
+    taskId: ctx.task.id,
+    language: output.language ?? ctx.task.language,
+    sensitiveAreas: areas.kept,
+    ...(areas.dropped.length > 0 ? { droppedSensitiveAreas: areas.dropped } : {}),
+  });
+  if (areas.dropped.length > 0) {
+    await event(ctx, {
+      type: "notice",
+      step: "plan",
+      note: `Plan: ${areas.dropped.map((d) => d.note).join(" ")}`,
+      data: { dropped: areas.dropped.map((d) => d.area) },
+    });
+  }
+  await ctx.d.runLog.writeJson(ctx.ref, paths.spec, spec, "internal");
+  await ctx.d.runLog.writeText(ctx.ref, paths.specMd, renderSpecMarkdown(spec), "internal");
+  return spec;
+}
+
+/**
+ * The plan renderings (`plan.md` for the requester, `plan.internal.md` with the approval reasons
+ * and the cost) of a plan version. The plan step and the bounded adjust (milestone 8 item 20)
+ * both write them.
+ */
+export async function writePlanRenderings(
+  ctx: Ctx,
+  state: RunState,
+  analysis: Analysis,
+  spec: Spec,
+  planVersion: number,
+): Promise<void> {
+  const reasons = await planReasons(ctx, state, analysis, spec);
+  const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
+  await writeClientArtifact(
+    ctx.d,
+    ctx.task,
+    paths.planClient,
+    renderPlanClient({ task: ctx.task, analysis, spec, language: ctx.task.language }),
+  );
+  await ctx.d.runLog.writeText(
+    ctx.ref,
+    paths.planInternal,
+    renderPlanInternal({ task: ctx.task, analysis, spec, planVersion, reasons, cost }),
+    "internal",
+  );
+}
+
+/**
  * Supervisor plan mode for a round without questions, then the plan renderings. Returns the new
  * run state, or undefined when the task was blocked.
  */
@@ -236,10 +314,11 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
     (await runLog.readJson(ctx.ref, paths.spec)) !== undefined;
 
   if (!alreadyPlanned) {
-    const allowed = await gate(ctx, "analyzing");
+    const allowed = await gate(ctx, "analyzing", { step: "plan" });
     if (!allowed.ok) return undefined;
     const roots = brainRoots(ctx, ws);
     const history = await loadHistory(ctx, round);
+    const projectMap = await projectMapFor(ctx, ws);
     // Milestone 6 design 9.3: a plan updated by preview feedback keeps the built increments.
     const frozen = await frozenIncrements(ctx, state);
     await runLog.writeJson(
@@ -252,6 +331,8 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
         planVersion,
         analysis: paths.analysis(round),
         ...(frozen ? { builtIncrements: frozen.increments.map((i) => i.id) } : {}),
+        // Milestone 8 item 18: which path made the plan.
+        path: "full",
       },
       "internal",
     );
@@ -265,6 +346,7 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
         factoryBrainDir: ctx.d.factoryBrainDir,
         ...supervisorTools(ctx, ws),
         ...(frozen ? { built: frozen } : {}),
+        ...(projectMap !== undefined ? { projectMap } : {}),
         validate: (output) =>
           validatePlan(output, {
             brainExists: (layer, path) => ctx.d.brain.exists(roots, layer, path),
@@ -282,53 +364,17 @@ async function planStep(ctx: Ctx, ws: Workspace, state: RunState): Promise<RunSt
       await finishStep(ctx, paths.specFolder, call, result);
       const note =
         result.reason === "budget_exceeded"
-          ? await budgetLimitNote(ctx, "analyzing")
+          ? await budgetLimitNote(ctx, "analyzing", "plan")
           : await recordStepFailure(ctx, "Planning failed", call, result, denials);
       await block(ctx, "analyzing", note);
       return undefined;
     }
-    // Milestone 8 item 8: keep only the sensitive areas a touching point or a file supports.
-    const areas = supportedSensitiveAreas({
-      sensitiveAreas: result.output.sensitiveAreas,
-      affectedFiles: result.output.affectedFiles,
-      points: analysis.points,
-    });
-    const spec = SpecSchema.parse({
-      ...result.output,
-      schemaVersion: 1,
-      taskId: ctx.task.id,
-      language: result.output.language ?? ctx.task.language,
-      sensitiveAreas: areas.kept,
-      ...(areas.dropped.length > 0 ? { droppedSensitiveAreas: areas.dropped } : {}),
-    });
-    if (areas.dropped.length > 0) {
-      await event(ctx, {
-        type: "notice",
-        step: "plan",
-        note: `Plan: ${areas.dropped.map((d) => d.note).join(" ")}`,
-        data: { dropped: areas.dropped.map((d) => d.area) },
-      });
-    }
-    await runLog.writeJson(ctx.ref, paths.spec, spec, "internal");
-    await runLog.writeText(ctx.ref, paths.specMd, renderSpecMarkdown(spec), "internal");
+    await specFromPlan(ctx, result.output, analysis);
     await finishStep(ctx, paths.specFolder, call, result);
   }
 
   const spec = SpecSchema.parse(await runLog.readJson(ctx.ref, paths.spec));
-  const reasons = await planReasons(ctx, state, analysis, spec);
-  const cost = await computeCost(runLog, ctx.ref, ctx.task);
-  await writeClientArtifact(
-    ctx.d,
-    ctx.task,
-    paths.planClient,
-    renderPlanClient({ task: ctx.task, analysis, spec, language: ctx.task.language }),
-  );
-  await runLog.writeText(
-    ctx.ref,
-    paths.planInternal,
-    renderPlanInternal({ task: ctx.task, analysis, spec, planVersion, reasons, cost }),
-    "internal",
-  );
+  await writePlanRenderings(ctx, state, analysis, spec, planVersion);
   // Read again: the step may have cleared lastFailure.
   const next: RunState = {
     ...(await requireRunState(runLog, ctx.ref)),

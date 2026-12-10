@@ -1,4 +1,5 @@
 import {
+  applyAdjust,
   applyRefresh,
   type BrainEntry,
   type BrainLayer,
@@ -8,7 +9,9 @@ import {
   normalizePlanPath,
   type ScopeRulingOutput,
   type Spec,
+  type SupervisorAdjustOutput,
   type SupervisorAnalyzeOutput,
+  type SupervisorLightOutput,
   type SupervisorPlanOutput,
   type SupervisorRefreshOutput,
   searchEntries,
@@ -379,6 +382,47 @@ export function validateRefresh(
     ),
   );
   return errors;
+}
+
+/**
+ * Semantic checks on an adjust (milestone 8 item 20). An answer that asks for the full replan is
+ * not checked further. Otherwise: the bounds of `applyAdjust` (at most 2 new increments, built
+ * increments unchanged, the spec rules), valid plan paths, and the leak filter over the new
+ * client-facing texts.
+ */
+export function validateAdjust(
+  output: SupervisorAdjustOutput,
+  input: { spec: Spec; builtCount: number; leakOptions?: LeakOptions },
+): string[] {
+  if (output.needsFullReplan) return [];
+  const applied = applyAdjust(input.spec, output, input.builtCount);
+  const errors = [...applied.problems];
+  errors.push(...affectedFileErrors(output.affectedFiles));
+  const fields: Field[] = [
+    ...[...output.newIncrements, ...output.editedIncrements].flatMap((inc) => [
+      { where: `increment ${inc.id} title`, text: inc.title },
+      { where: `increment ${inc.id} description`, text: inc.description },
+    ]),
+    ...output.newCriteria.map((c) => ({ where: `criterion ${c.id}`, text: c.text })),
+  ];
+  errors.push(...leakErrors(fields, input.leakOptions));
+  return errors;
+}
+
+/**
+ * Semantic checks on a light answer (milestone 8 item 18): the analysis checks of round 1 and
+ * the plan checks, each on its half.
+ */
+export async function validateLight(
+  output: SupervisorLightOutput,
+  input: Parameters<typeof validateAnalysis>[1] & Parameters<typeof validatePlan>[1],
+): Promise<{ errors: string[]; warnings: string[] }> {
+  const analysis = await validateAnalysis(output.analysis, input);
+  const plan = await validatePlan(output.plan, input);
+  return {
+    errors: [...analysis.errors.map((e) => `analysis: ${e}`), ...plan.map((e) => `plan: ${e}`)],
+    warnings: analysis.warnings,
+  };
 }
 
 /**

@@ -22,6 +22,8 @@ import {
   type RunLog,
   type RuntimeEnv,
   type ScreenshotCapturer,
+  STEP_CLASSES,
+  type StepClass,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   type Task,
@@ -34,6 +36,7 @@ import {
   FsLearnedBrain,
   FsProjectLocks,
   FsRunLog,
+  FULL_REPLAN,
   LocalCommandRunner,
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
@@ -86,8 +89,18 @@ export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): Fa
     // Milestone 5 design 15: brain changes wait in the harness, so earlier tests keep their end
     // state; tests of milestone 5 turn applying on.
     learning: { autoApply: false },
+    // Milestone 8 items 15 and 18: the harness keeps the old minimum step budget and the full
+    // analysis and plan, so earlier tests keep their shape; tests of milestone 8 turn them on.
+    budget: { stepReserveUsd: LEGACY_RESERVES },
+    supervisor: { lightPath: false },
   });
 }
+
+/** Every step class at the old minimum step budget (milestone 8 item 15 off). */
+export const LEGACY_RESERVES = Object.fromEntries(STEP_CLASSES.map((c) => [c, 0.01])) as Record<
+  StepClass,
+  number
+>;
 
 /** `testConfig` with automatic merge on (milestone 4 tests). */
 export function autoMergeConfig(overrides: Partial<FactoryConfig["limits"]> = {}): FactoryConfig {
@@ -147,6 +160,9 @@ export function withDefaultClassifier(handlers: FakeHandlers): FakeHandlers {
     riskClassifier: () => riskReply("low"),
     brainWriter: () => writerReply(),
     previewNote: () => noteReply(),
+    // Milestone 8 item 20: preview feedback goes to the full plan step unless a test scripts an
+    // adjust of its own.
+    "supervisor:adjust": () => ({ ...FULL_REPLAN, costUsd: 0 }),
     ...handlers,
   };
 }

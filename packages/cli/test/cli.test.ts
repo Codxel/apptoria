@@ -458,7 +458,7 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
   it("runs a whole task in one call when the terminal answers", async () => {
     const c = io({ tty: true, input: "a\nalso fine\n" });
     const code = await run(
-      ["task", "add a health endpoint", "--repo", repo, "--budget", "2"],
+      ["task", "add a health endpoint", "--repo", repo, "--budget", "6"],
       c.io,
     );
     expect(c.err).toEqual([]);
@@ -470,9 +470,9 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
     const c = io();
     expect(await run(["status"], c.io)).toBe(0);
     expect(c.text()).toMatch(
-      /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$10\.00 {2}factory\/T-0001-add-a-health-endpoint/,
+      /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$8\.00 {2}factory\/T-0001-add-a-health-endpoint/,
     );
-    expect(c.text()).toContain("$0.08 of $2.00");
+    expect(c.text()).toMatch(/\$0\.\d\d of \$6\.00/);
   });
 
   it("parks without a terminal and cancels with exit code 0", async () => {

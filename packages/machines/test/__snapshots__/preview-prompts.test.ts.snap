@@ -111,7 +111,7 @@ This task has previews: the requester tries the app after verified increments. M
 - \`PREVIEW.md\` at the repository root lists the test users and what the sample data contains.
 - A preview does not read \`.env\` files. Settings come from the environment and from defaults in the code.
 If these already exist, keep them working.",
-  "promptVersion": "e02e2550ba3d",
+  "promptVersion": "5e4101b91f58",
 }
 `;
 
@@ -265,6 +265,6 @@ These increments are already built and verified. Return them first and unchanged
 </built_increments>
 
 Write the client-facing fields in English.",
-  "promptVersion": "91875d95fc0e",
+  "promptVersion": "166010bd2b3f",
 }
 `;

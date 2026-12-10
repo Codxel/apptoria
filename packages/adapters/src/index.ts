@@ -54,6 +54,7 @@ export {
   type FakeHandlers,
   type FakeResult,
   type FakeToolCall,
+  FULL_REPLAN,
   fakeMcpCall,
   fakeToolCalls,
 } from "./fake/fake-agent-runner.js";
@@ -154,6 +155,13 @@ export {
   scrubbedEnv,
 } from "./process/local-command-runner.js";
 export { beforeBoot, bootTime, isAlive, localLiveness } from "./process/pid.js";
+export {
+  type AgentSpawnOptions,
+  descendantsOf,
+  parsePsTable,
+  spawnAgentProcess,
+  stopProcessTree,
+} from "./process/stop-tree.js";
 export {
   appendCapped,
   type DevServer,

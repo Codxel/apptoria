@@ -413,3 +413,12 @@ export function assessRiskByRulesSafe(input: RiskRulesInput): RiskRulesResult {
     ]);
   }
 }
+
+/**
+ * A dependency manifest or lock file by its name (package.json, a lock file, or another
+ * manifest M3 knows). Used by the review scope rules of milestone 8 item 17.
+ */
+export function isDependencyFile(path: string): boolean {
+  const name = baseName(normalize(path));
+  return isPackageJson(name) || isLockFile(name) || DEPENDENCY_MANIFESTS.some((p) => p.test(name));
+}

@@ -51,7 +51,7 @@ corepack pnpm apptoria runner logs --notices --lines 5
 ```
 
 Expected:
-- `Created T-0001: An order list in three steps (new_project, en, project preview-app, budget $10, previews: per_milestone)`, then `T-0001 is plan_review: new_project` (a new project's plan always waits for you).
+- `Created T-0001: An order list in three steps (new_project, en, project preview-app, budget $25, previews: per_milestone)`, then `T-0001 is plan_review: new_project` (a new project's plan always waits for you).
 - After the approval the task builds I1 and I2, records a preview of each, and ends `T-0001 is blocked: CI failed 3 times: ...` at I3 (the script makes it fail on purpose). The build never waited for a preview.
 - `preview T-0001` prints `Previews of T-0001 (per_milestone): 2 running` and two lines like `P1  I1  running  http://localhost:4300  <commit>  <date time>  Order list` and `P2  I2  running  http://localhost:4301  ...  Order details`, the path of the note of P2, `Feedback: 0 waiting, 0 used`, and the commands to open and comment. If a line still says `requested` or `starting`, wait a few seconds and run it again.
 - The notices come from the runner, one JSON line each; the sentence is in its text: `Preview P1 of T-0001 is ready: http://localhost:4300 (I1: Order list). What to test: Open the order page; Check order list. Note: ...` and the same for P2.
@@ -127,7 +127,7 @@ Without the variables, in the factory folder:
 ```powershell
 corepack pnpm apptoria runner start
 corepack pnpm apptoria new preview-real --stack web --dir ..\testing-ground\preview-real
-corepack pnpm apptoria task "a to-do list: first show a list with sample items, then add items, then mark them done" --repo ..\testing-ground\preview-real --kind new_project --budget 8
+corepack pnpm apptoria task "a to-do list: first show a list with sample items, then add items, then mark them done" --repo ..\testing-ground\preview-real --kind new_project --budget 12
 ```
 
 Approve the plan when asked (`corepack pnpm apptoria plan T-NNNN --approve`). Expected: one notice per increment with a URL (`corepack pnpm apptoria runner logs --notices`); each opens with `--open`, shows the banner and sample items, and the note reads like instructions for a person. Report: the time from "increment green" to the ready notice (the install), the size of one preview worktree, whether `next dev -H 127.0.0.1` passed the loopback check (a failed one shows `failed (not_loopback)`), the cost of `previewNote` in `corepack pnpm apptoria cost --by machine --period today`, and whether a comment given on P1 changed what was built next.

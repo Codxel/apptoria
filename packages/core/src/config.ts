@@ -17,6 +17,32 @@ export const MACHINES = [
 export const MachineSchema = z.enum(MACHINES);
 export type Machine = z.infer<typeof MachineSchema>;
 
+/**
+ * Step classes with a budget reserve (milestone 8 item 15, decision 0028): a step starts only when
+ * the task has at least the reserve of its class left.
+ */
+export const STEP_CLASSES = [
+  "analysis",
+  "plan",
+  "light",
+  "refresh",
+  "adjust",
+  "build",
+  "fix",
+  "reviewer",
+  "approver",
+  "scope",
+  "risk",
+  "learning",
+  "previewNote",
+  "answer",
+] as const;
+export const StepClassSchema = z.enum(STEP_CLASSES);
+export type StepClass = z.infer<typeof StepClassSchema>;
+
+/** Task kinds, repeated here so the config does not import the task module. */
+const BUDGET_KINDS = ["feature", "bugfix", "chore", "new_project", "brain"] as const;
+
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 
 /** Provider name, for example `anthropic`. `fake` is reserved for the scripted test engine. */
@@ -72,6 +98,25 @@ export const FactoryConfigSchema = z
        */
       dailyBudgetUsd: z.number().positive().optional(),
     }),
+    /**
+     * Task budgets (milestone 8 items 15 and 23, decision 0028). `stepReserveUsd` overrides the
+     * reserve of a step class (`STEP_RESERVE_USD` in the orchestrator); `defaultByKind` overrides
+     * the default budget of a task kind (`DEFAULT_BUDGET_BY_KIND`). `limits.taskBudgetUsd` stays
+     * the fallback for a kind neither lists.
+     */
+    budget: z
+      .strictObject({
+        stepReserveUsd: z.partialRecord(StepClassSchema, z.number().min(0)).optional(),
+        defaultByKind: z.partialRecord(z.enum(BUDGET_KINDS), z.number().positive()).optional(),
+      })
+      .optional(),
+    /** Supervisor settings (milestone 8 item 18). */
+    supervisor: z
+      .strictObject({
+        /** Small tasks take the light analysis and plan (default true). */
+        lightPath: z.boolean().optional(),
+      })
+      .optional(),
     /** Background runner settings (milestone 3 design 3.3); defaults in `RUNNER_DEFAULTS`. */
     runner: z
       .strictObject({

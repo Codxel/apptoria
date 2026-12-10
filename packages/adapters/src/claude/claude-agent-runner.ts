@@ -16,6 +16,7 @@ import {
   type AgentToolServer,
   mcpToolName,
 } from "@apptoria/core";
+import { spawnAgentProcess, stopProcessTree } from "../process/stop-tree.js";
 import { CLAUDE_ENGINE } from "./descriptor.js";
 import {
   ClaudeResultMapper,
@@ -294,17 +295,34 @@ export class ClaudeAgentRunner implements AgentEngine {
       requestedModel: request.model,
       ...(request.fallbackModel !== undefined ? { fallbackModel: request.fallbackModel } : {}),
     });
+    // Milestone 8 item 22: the agent process leads its own process group, so the factory can stop
+    // it and everything it started (a dev server left running) when the session ends.
+    const stop = request.stopProcessesOnEnd === true;
+    let agentPid: number | undefined;
+    if (stop) {
+      options.spawnClaudeCodeProcess = (spawnOptions) => {
+        const child = spawnAgentProcess(spawnOptions);
+        agentPid = child.pid;
+        return child;
+      };
+    }
     const started = Date.now();
     try {
       for await (const message of sdk.query({ prompt: request.prompt, options })) {
         request.onMessage?.(redact(JSON.stringify(message), apiKey));
         mapper.handle(message);
+        // The first valid result is the result: stop the session before anything wakes it up.
+        if (stop && mapper.hasValidResult()) {
+          await stopProcessTree(agentPid);
+          break;
+        }
       }
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       mapper.fail(redact(text, apiKey));
     } finally {
       request.signal?.removeEventListener("abort", onAbort);
+      if (stop) await stopProcessTree(agentPid);
     }
     const result = mapper.finish({ deniedToolCalls: denials, elapsedMs: Date.now() - started });
     return { ...result, errors: result.errors.map((e) => redact(e, apiKey)) };

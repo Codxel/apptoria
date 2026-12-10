@@ -89,7 +89,7 @@ Files both sides changed:
 
 Files with conflicts:
 - src/cart.ts",
-  "promptVersion": "e02e2550ba3d",
+  "promptVersion": "5e4101b91f58",
   "system": "<rules>
 - Output only the structured result. Your final answer must match the output schema exactly; nothing outside it is read.
 - Before proposing a technology, pattern, or structure, check the brain. If you contradict an accepted decision, say so in the output instead of continuing as if it did not exist.
@@ -106,6 +106,7 @@ Files with conflicts:
 - Commit your work on the current branch before you finish, using Conventional Commits that include the task id, for example \`feat(T-0001): add order list\`. Leave the working tree clean: nothing uncommitted.
 - Never push, rebase, start a merge, switch or create branches, or touch the default branch. The factory started the merge in this worktree; when one is in progress, you conclude it with git commit, which is allowed. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.
 - The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with \`git commit -m "<subject>"\` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.
+- Never leave a server or any other process running. When you need one to check your work, start it, check, and stop it before you go on. Report the result as your last message.
 - The factory will run these exact commands after you finish. Run them yourself first and make them pass:
   - test: \`pnpm test\`
 - Report the result in the output schema: status, a summary of how you integrated the two changes, the tests you added, which tests cover each criterion you touched, and any scope questions.
@@ -180,6 +181,6 @@ This change was approved at review round 1. The default branch was merged in sin
 diff --git a/src/cart.ts b/src/cart.ts
 +x
 </diff>",
-  "promptVersion": "50d45a2574c0",
+  "promptVersion": "4e9e142fc7a4",
 }
 `;

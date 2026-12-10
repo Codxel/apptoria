@@ -25,10 +25,7 @@ export const refreshFolder = (n: number) => `01-spec/refresh/v${n}`;
 const refreshRecordPath = (n: number) => `${refreshFolder(n)}/refresh.json`;
 const specBeforePath = (n: number) => `${refreshFolder(n)}/spec-before.json`;
 
-/**
- * Supplies the project map of milestone 8 item 19 for a refresh. Not built yet; when it is, the
- * caller passes it and the supervisor gets the map with the changed files.
- */
+/** Supplies the project map of milestone 8 item 19 for a refresh (`projectMapFor`). */
 export type ProjectMapSource = (ws: Workspace) => Promise<string | undefined>;
 
 export type RefreshResult =
@@ -118,8 +115,8 @@ export async function refreshPlanAtBuildStart(
     return { kind: "build" } as const;
   };
 
-  // Budget: the existing task and daily checks (milestone 8 item 15 adds a class for it).
-  const allowed = await gate(ctx, "building", { onTaskLimit: "report" });
+  // Budget: the task and daily checks with the refresh reserve (milestone 8 item 15).
+  const allowed = await gate(ctx, "building", { onTaskLimit: "report", step: "refresh" });
   if (!allowed.ok) {
     if (allowed.limit === undefined) return { kind: "stop", outcome: "park" };
     return keepOld("skipped_budget", allowed.limit);

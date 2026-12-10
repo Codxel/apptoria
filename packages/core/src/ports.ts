@@ -335,6 +335,12 @@ export interface ProjectHost {
   removeSnapshot(project: Project, name: string): Promise<boolean>;
   /** Tracked files of a workspace, with forward slashes (`git ls-files`). */
   listFiles(ws: Workspace): Promise<string[]>;
+  /**
+   * Lines of every tracked text file at a commit of the workspace, by path with forward slashes
+   * (milestone 8 item 19, the project map). Binary files are left out. Optional: without it the
+   * map has no list of large files.
+   */
+  lineCounts?(ws: Workspace, sha: string): Promise<Record<string, number>>;
 
   // Milestone 7 (design 8.2).
 

@@ -398,7 +398,7 @@ async function classifyWithModel(
       truncated: false,
     };
   }
-  const allowed = await gate(ctx, "risk", { onTaskLimit: "report" });
+  const allowed = await gate(ctx, "risk", { onTaskLimit: "report", step: "risk" });
   if (!allowed.ok) {
     if (allowed.limit === undefined) return undefined;
     return { model: { status: "skipped_budget", reasons: [allowed.limit] }, truncated: false };

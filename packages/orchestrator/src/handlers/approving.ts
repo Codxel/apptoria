@@ -150,7 +150,7 @@ async function scopeRuling(
 
   const backlog: { note: BacklogNote }[] = [];
   if (toSupervisor.length > 0) {
-    const allowed = await gate(ctx, "approving");
+    const allowed = await gate(ctx, "approving", { step: "scope" });
     if (!allowed.ok) return undefined;
     const brain = brainTools(ctx, ws);
     const policy = supervisorPolicy({
@@ -291,7 +291,7 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
     return verdict;
   }
 
-  const allowed = await gate(ctx, "approving");
+  const allowed = await gate(ctx, "approving", { step: "approver" });
   if (!allowed.ok) return undefined;
   const previousVerdicts: Verdict[] = [];
   for (let n = 1; n < round; n++) {
@@ -343,7 +343,7 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
     await finishStep(ctx, folder, call, result);
     const note =
       result.reason === "budget_exceeded"
-        ? await budgetLimitNote(ctx, "approving")
+        ? await budgetLimitNote(ctx, "approving", "approver")
         : await recordStepFailure(ctx, "Approver step failed", call, result, denials);
     await block(ctx, "approving", note);
     return undefined;

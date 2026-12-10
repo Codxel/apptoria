@@ -245,9 +245,15 @@ describe("end-to-end accept and Operator decisions (milestone 8 items 3 to 5)", 
     expect(report.noChangeReason).toContain("settled by the Operator decision");
     expect(report.checks.find((c) => c.name === "commit")?.status).toBe("passed");
 
+    // Milestone 8 item 17: the verdict named CODE-1, so code reviews again; security carries.
     const round2 = h.runner.requests.filter(
-      (r) => r.machine === "securityReviewer" && r.prompt.includes("review round 2"),
+      (r) => r.machine === "codeReviewer" && r.prompt.includes("review round 2"),
     );
+    expect(
+      h.runner.requests.filter(
+        (r) => r.machine === "securityReviewer" && r.prompt.includes("review round 2"),
+      ),
+    ).toHaveLength(0);
     expect(round2).toHaveLength(1);
     expect(round2[0]?.prompt).toContain("<operator_decisions>");
     expect(round2[0]?.prompt).toContain(instruction);

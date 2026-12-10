@@ -6,6 +6,7 @@ import type {
   ToolGuard,
 } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
+import type { FormatLimit } from "../limits.js";
 import { fill, jsonBlock, RULES_BLOCK } from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
@@ -67,6 +68,19 @@ export const PROMPT_VERSION = promptVersion(
  * guard from `brainWriterPolicy`, and the bounded learning input of 6.2. It proposes entries; code
  * validates, deduplicates, and applies them.
  */
+/**
+ * Format limits of a proposed entry (milestone 8 item 21): the bounds of `ProposedEntrySchema`,
+ * trimmed instead of rejected. The title's minimum and the tag pattern still reject.
+ */
+export const BRAIN_WRITER_LIMITS: readonly FormatLimit[] = [
+  { path: "entries[].title", maxChars: 100 },
+  { path: "entries[].tags", maxItems: 5 },
+  { path: "entries[].context", maxChars: 1200 },
+  { path: "entries[].statement", maxChars: 1200 },
+  { path: "entries[].consequences", maxChars: 1200 },
+  { path: "entries[].evidence", maxItems: 6 },
+];
+
 export function brainWriterCall(input: {
   task: Task;
   learning: LearningInput;
@@ -118,5 +132,6 @@ export function brainWriterCall(input: {
     wireSchema: WIRE_SCHEMAS.brainWriter,
     schema: BrainWriterOutputSchema,
     validate: input.validate,
+    limits: BRAIN_WRITER_LIMITS,
   };
 }

@@ -232,6 +232,8 @@ describe.skipIf(bin === undefined)(
       supervisorPlan: supervisor("plan"),
       supervisorScope: supervisor("scope"),
       supervisorRefresh: supervisor("refresh"),
+      supervisorLight: supervisor("light"),
+      supervisorAdjust: supervisor("adjust"),
       builder: {
         machine: "builder",
         tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash"],
@@ -303,6 +305,16 @@ describe.skipIf(bin === undefined)(
         expect(parsed.error?.issues ?? []).toEqual([]);
       },
     );
+
+    // Milestone 8 item 22: the builder's agent runs in its own process group and is stopped when
+    // its first valid result arrives; the result stands.
+    it("keeps the builder's first valid result when the factory stops its processes", async () => {
+      api.script([{ toolUse: { name: "StructuredOutput", input: ENGINE_SAMPLES.builder } }]);
+      const result = await runner().run(request("builder", { stopProcessesOnEnd: true }));
+      expect(result.errors).toEqual([]);
+      expect(result.outcome).toBe("success");
+      expect(WIRE_SCHEMAS.builder.safeParse(result.structuredOutput).success).toBe(true);
+    });
 
     // E3 for a reviewer and the approver.
     it.each(["reviewer", "approver"] as const)(

@@ -7,6 +7,7 @@ What the script does for the task "add a health endpoint":
 1. The normalizer names the task `Add a health endpoint`.
 2. Analysis round 1 asks one question: what the health check returns (press Enter to take the suggested answer).
 3. Analysis round 2 has no questions, so the plan is written. It needs no approval, so it is approved automatically.
+   The demo repo has no code yet, so the task takes the full analysis and plan, not the light path (milestone 8). In a product with code, a script without `supervisor:light` entries gets a light answer made from its next `supervisor:analyze` and `supervisor:plan` entries (used up only when the light answer stands), and a script without `supervisor:adjust` entries asks for the full replan on preview feedback, so older scripts drive the same steps.
 4. The fake builder writes `src/health.mjs` and `test/health.test.mjs` and commits them on the task branch.
 5. Verification runs the tests and review round 1 starts. The security and code reviewers find nothing; the UI and UX reviews are skipped by rule because the change has no UI. With no finding of medium severity or above, the verdict is `approve` by rule (no approver call).
 6. The risk classification runs: `src/health.mjs` is a backend file, so the rules say medium (rule M5); the scripted classifier answers low, and the higher level wins. A medium-risk change is never merged on its own, so the task stops at `human_review`, waiting for your review.

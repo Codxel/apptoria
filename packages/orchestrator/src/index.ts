@@ -1,11 +1,14 @@
 export { planApprovalReasons, SENSITIVE_PATH_PATTERNS } from "./approval-rules.js";
 export {
   activeDurationMs,
+  addBudgetCommand,
+  addBudgetUsd,
   backfillSpend,
   budgetNote,
   capFor,
   checkLimits,
   computeCost,
+  cutStepNote,
   dailyCapNote,
   dailyCapUsd,
   dailyGate,
@@ -14,8 +17,12 @@ export {
   nextLocalMidnight,
   readMetas,
   remaining,
+  reserveFor,
+  reserveNote,
+  STEP_RESERVE_USD,
   spent,
   startOfLocalDay,
+  stepReserve,
   toSpendEntry,
   writeCost,
 } from "./budget.js";

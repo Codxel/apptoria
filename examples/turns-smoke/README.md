@@ -80,7 +80,7 @@ corepack pnpm apptoria status
 ```
 
 Expected:
-- `Created T-0001: Add a line to the guide (chore, en, project turns-app, budget $10)` and `T-0001 is queued for the runner (0 of 3 slots in use)`.
+- `Created T-0001: Add a line to the guide (chore, en, project turns-app, budget $5)` and `T-0001 is queued for the runner (0 of 3 slots in use)`.
 - `status` lists `building (1)` with `T-0001  turns-app  Add a line to the guide  ...  [running]  [plan approved automatically]`. If it still says `analyzing` or `queued`, wait a few seconds and run `status` again. Its builder now waits 25 seconds.
 
 While T-0001 builds, create the second task and look at the line:
@@ -243,7 +243,7 @@ corepack pnpm apptoria status
 ```
 
 Expected:
-- `The runner stopped.`, `Runner started (pid <n>). ...`, `Created T-0005: Add the left package (feature, en, project turns-app, budget $10)` and `T-0005 is queued for the runner ...`.
+- `The runner stopped.`, `Runner started (pid <n>). ...`, `Created T-0005: Add the left package (feature, en, project turns-app, budget $8)` and `T-0005 is queued for the runner ...`.
 - The second task runs here while the runner builds T-0005 (its builder waits 10 seconds): `Created T-0006: Add the right package ...`, then `T-0006 is human_review: Risk medium: The change touches dependencies: package-lock.json, package.json. Waiting for your review. ...`. It never waited for a turn: both plans name `package.json`, but it is a shared file, so it does not count.
 - `status` lists both under `human_review` with `[Risk medium: ...]`, and both in `Waiting for you` with `[risk medium]`. If T-0005 still shows `building`, wait a few seconds and run it again.
 

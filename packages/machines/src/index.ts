@@ -38,6 +38,12 @@ export {
 } from "./builder/prompt.js";
 export { type BuilderOutput, BuilderOutputSchema } from "./builder/schema.js";
 export {
+  applyFormatLimits,
+  type FormatLimit,
+  type TrimmedField,
+  trimText,
+} from "./limits.js";
+export {
   normalizerCall,
   PROMPT_VERSION as NORMALIZER_PROMPT_VERSION,
 } from "./normalizer/prompt.js";
@@ -103,6 +109,8 @@ export {
   wireJsonSchema,
   withRetryFeedback,
 } from "./run-machine.js";
+export { ADJUST_PROMPT_VERSION, adjustCall } from "./supervisor/adjust-prompt.js";
+export { LIGHT_PROMPT_VERSION, lightCall } from "./supervisor/light-prompt.js";
 export {
   ANALYZE_PROMPT_VERSION,
   analyzeCall,
@@ -128,7 +136,9 @@ export { type ScopeRulingOutput, ScopeRulingOutputSchema } from "./supervisor/sc
 export {
   SETTLED_MIN_SCORE,
   settledWarnings,
+  validateAdjust,
   validateAnalysis,
+  validateLight,
   validatePlan,
   validateRefresh,
   validateScopeRuling,

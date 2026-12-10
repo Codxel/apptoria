@@ -613,7 +613,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     const detail = status.text();
     expect(detail).toContain(`${id}  demo-app  Add a health endpoint`);
     expect(detail).toContain("State: blocked: ");
-    expect(detail).toMatch(/Spent: \$0\.\d\d of \$10\.00 \(normalizer \$0\.01/);
+    expect(detail).toMatch(/Spent: \$0\.\d\d of \$8\.00 \(normalizer \$0\.01/);
     expect(detail).toContain("Denied tool calls: none");
     expect(detail).toContain(`Run: corepack pnpm apptoria resume ${id} to retry`);
 

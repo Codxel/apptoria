@@ -101,7 +101,7 @@ The `previewNote` machine (Sonnet 5.5, effort low, at most $0.25 per note) write
 ## Feedback
 
 - `apptoria preview T-0042 --feedback "<text>" [--on P2]` (or `--feedback-file <path>`, at most 4,000 characters) records a comment on the newest preview, or on the one named. It is recorded even when the preview is not running.
-- It is taken when the next increment is verified: a new analysis round with the comments, then an updated plan. The built increments are kept as they are; a plan that changes them is rejected. A plan whose scope changed waits for `apptoria plan T-0042 --approve`; otherwise the build goes on with the next increment.
+- It is taken when the next increment is verified. First the Supervisor tries a bounded adjust (milestone 8, `adjust` mode): one call that gets the plan, the built increments, and the comments, and may add at most 2 increments with their criteria or edit increments not built yet, and nothing else. An adjusted plan becomes the next plan version (`Feedback P1/F1 on a preview: plan adjusted (v2)`). When the comments need more (a new area, a change of scope, a change of something built), the answer says so, or fails the checks twice, and the full path runs as before: a new analysis round with the comments, then an updated plan. `01-spec/adjust/v<N>/adjust.json` records which way it went. Either way the built increments are kept as they are; a plan that changes them is rejected. A plan whose scope changed waits for `apptoria plan T-0042 --approve`; otherwise the build goes on with the next increment.
 - **Late feedback**, given after the last increment was verified, is not analyzed. It blocks automatic merge with the gate reason `feedback_pending` (`feedback on a preview has not been used`), so the task waits at `human_review`. `apptoria review T-0042` lists it and prints `apptoria reject T-0042 --comments-file <path>` to send it to the builder; `apptoria approve T-0042` says the feedback was not used and merges as asked.
 
 ## Lifetime and cleanup
@@ -134,7 +134,7 @@ The `previewNote` machine (Sonnet 5.5, effort low, at most $0.25 per note) write
 
 ## Cost
 
-One model call per preview, the note, under its own $0.25 cap, the task budget, and the daily cap; expected well under $0.10. Feedback costs one analysis round and one plan step, like a plan refinement. Everything else is code.
+One model call per preview, the note, under its own $0.25 cap, the task budget, and the daily cap; expected well under $0.10. Feedback costs one bounded adjust call (reserve $0.60) when it fits, otherwise one analysis round and one plan step, like a plan refinement. Everything else is code.
 
 ## Artifacts it leaves
 

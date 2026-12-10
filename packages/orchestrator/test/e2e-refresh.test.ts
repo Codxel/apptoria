@@ -85,8 +85,10 @@ describe("plan refresh at build start (milestone 8 item 12)", { timeout: 300_000
       startBaseSha: turn.startBaseSha,
       changedInPlan: ["docs/guide.md"],
       edits: { affectedFiles: true, captures: false, increments: ["I1"], routes: [] },
-      projectMap: false,
+      // Milestone 8 item 19: the project map is part of the input.
+      projectMap: true,
     });
+    expect(calls[0]?.prompt).toContain("<project_map>");
     const spec = SpecSchema.parse(await readJson(h, t2, "01-spec/spec.json"));
     expect(spec.affectedFiles).toEqual(["docs/guide.md", "docs/usage.md"]);
     expect(spec.increments[0]?.description).toBe("Extend the guide that the other task started.");

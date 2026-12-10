@@ -357,6 +357,77 @@ describe("planReviewers", () => {
     expect(actions(changed)).toMatchObject({ ux: "run", ui: "run" });
   });
 
+  describe("milestone 8 item 17: security and code rerun only when their scope changed", () => {
+    const previous = {
+      security: review("security", 1, "h1"),
+      code: review("code", 1, "h1"),
+      ux: review("ux", 1, "h1"),
+      ui: review("ui", 1, "h1"),
+    };
+    const round2 = (changed: string[], previousVerdict?: Verdict) =>
+      actions(
+        planReviewers({
+          ...base,
+          round: 2,
+          headSha: "h2",
+          previous,
+          changedSinceLastReview: changed,
+          ...(previousVerdict ? { previousVerdict } : {}),
+        }),
+      );
+
+    it("carries security for a UI-only fix and runs code", () => {
+      expect(round2(["src/components/Button.tsx", "src/styles/app.css"])).toEqual({
+        security: "carry",
+        ux: "run",
+        ui: "run",
+        code: "run",
+      });
+    });
+
+    it("carries security and code when only tests and docs changed, but runs one", () => {
+      expect(round2(["test/a.test.ts", "README.md"])).toEqual({
+        security: "carry",
+        ux: "carry",
+        ui: "carry",
+        code: "run",
+      });
+    });
+
+    it("runs security for a server, manifest, config, or sensitive file", () => {
+      for (const file of ["src/api/users.ts", "package.json", ".env.example", "src/lib/auth.ts"]) {
+        expect(round2([file]).security).toBe("run");
+      }
+    });
+
+    it("runs security when the verdict named a security finding", () => {
+      const verdict: Verdict = {
+        schemaVersion: 1,
+        taskId: "T-0001",
+        round: 1,
+        headSha: "h1",
+        decision: "changes_requested",
+        decidedBy: "approver",
+        changes: [{ findingId: "SEC-1", instruction: "Fix it." }],
+        waived: [],
+        outOfScope: [],
+        reasoning: "r",
+      };
+      expect(round2(["src/components/Button.tsx"], verdict).security).toBe("run");
+    });
+
+    it("carries everything when nothing changed (the same head)", () => {
+      expect(round2([])).toEqual({ security: "carry", ux: "carry", ui: "carry", code: "carry" });
+    });
+
+    it("still runs security and code in round 1", () => {
+      expect(actions(planReviewers({ ...base, previous }))).toMatchObject({
+        security: "run",
+        code: "run",
+      });
+    });
+  });
+
   it("runs a reviewer whose previous review was skipped once a UI appears", () => {
     const skipped: Review = {
       ...review("ui", 1, "h1"),

@@ -259,7 +259,9 @@ describe("failure records (milestone 5 O14, O15)", { timeout: 180_000 }, () => {
     expect(found.map((r) => [r.kind, r.step, r.class, r.classRule])).toEqual([
       ["limit", "building", "environment", "E3"],
     ]);
-    expect(found[0]?.summary).toBe("Budget exhausted: spent $0.53 of $0.53");
+    expect(found[0]?.summary).toBe(
+      "Budget exhausted: spent $0.53 of $0.53. Nothing done so far is lost. Run: apptoria resume T-0001 --add-budget 0.50",
+    );
   });
 
   it("a refused automatic merge is a merge_refused record", async () => {

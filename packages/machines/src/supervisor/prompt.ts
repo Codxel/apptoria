@@ -9,7 +9,14 @@ import type {
 } from "@apptoria/core";
 import { MAX_CAPTURES_PER_ROUND } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
-import { fill, jsonBlock, LANGUAGE_NAMES, RULES_BLOCK } from "../prompt-common.js";
+import {
+  fill,
+  jsonBlock,
+  LANGUAGE_NAMES,
+  PROJECT_MAP_RULE,
+  projectMapBlock,
+  RULES_BLOCK,
+} from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
@@ -46,7 +53,7 @@ function brainBlock(brain: BrainSnapshot, toolServers: AgentToolServer[] | undef
     : renderBrainContext(brain);
 }
 
-function standardsBlock(): string {
+export function standardsBlock(): string {
   return [
     "<standards>",
     "Factory standards. Cite them by name in a standard source.",
@@ -55,10 +62,10 @@ function standardsBlock(): string {
   ].join("\n");
 }
 
-const CLIENT_SAFE_RULE =
+export const CLIENT_SAFE_RULE =
   "are client-facing: write them in {language} (the task language) as project decisions, and never mention the brain, file paths, decision numbers, sources, model or machine names, or how the factory works. Internal remarks go only in";
 
-const ASK_CONDITIONS = [
+export const ASK_CONDITIONS = [
   "Ask a question only if all three conditions hold:",
   "   a. The requester, the brain, and the factory standards do not resolve it. Before you write a question, search the brain for its subject. When an accepted decision of the product answers it, resolve the point with a brain source and do not ask.",
   "   b. The answer changes what gets built (data, screens, permissions, integrations, cost, or timeline).",
@@ -91,7 +98,7 @@ function analyzeInstructions(round: number, language: string): string {
   );
 }
 
-function taskJson(task: Task): Record<string, unknown> {
+export function taskJson(task: Task): Record<string, unknown> {
   return {
     id: task.id,
     kind: task.kind,
@@ -158,6 +165,7 @@ export const ANALYZE_PROMPT_VERSION = promptVersion(
     analyzeInstructions(3, "{language}"),
     JSON.stringify(ANALYZE_USER),
     SUPERVISOR_BRAIN_TOOLS,
+    PROJECT_MAP_RULE,
   ].join("\n"),
 );
 
@@ -174,6 +182,8 @@ export function analyzeCall(input: {
   /** The brain tool server. With it, the brain block points at the brain tools. */
   toolServers?: AgentToolServer[];
   validate: (output: SupervisorAnalyzeOutput) => Promise<string[]>;
+  /** The project map of milestone 8 item 19. */
+  projectMap?: string;
 }): MachineCall<SupervisorAnalyzeOutput> {
   const language = LANGUAGE_NAMES[input.task.language];
   const system = [
@@ -189,6 +199,7 @@ export function analyzeCall(input: {
   const prompt = [
     fill(ANALYZE_USER.intro, { round: String(input.round) }),
     jsonBlock("task", taskJson(input.task)),
+    ...projectMapBlock(input.projectMap),
     earlier.length > 0
       ? `${ANALYZE_USER.earlier}\n${jsonBlock("earlier_rounds", historyJson(earlier))}`
       : ANALYZE_USER.noEarlier,
@@ -220,8 +231,17 @@ export function analyzeCall(input: {
   };
 }
 
-function planInstructions(language: string): string {
-  const items = [
+export function planInstructions(language: string): string {
+  return [
+    "<instructions>",
+    ...planInstructionItems(language).map((text, i) => `${i + 1}. ${text}`),
+    "</instructions>",
+  ].join("\n");
+}
+
+/** The numbered items of the plan instructions, shared with the light mode (milestone 8 item 18). */
+export function planInstructionItems(language: string): string[] {
+  return [
     "Write the spec from the analysis points and nothing else. Do not add scope the points do not support.",
     "Choose the stack with a client-safe reason: the existing codebase first, then the product brain, then the default web stack.",
     "Write verifiable acceptance criteria (ids AC1, AC2, ...), each with checkedBy and the pointIds it covers.",
@@ -233,13 +253,10 @@ function planInstructions(language: string): string {
     `goal, stack, scope, outOfScope, criterion texts, and increment titles and descriptions ${fill(CLIENT_SAFE_RULE, { language })} your own reasoning, which is not part of the output.`,
     "Set language to the task language.",
   ];
-  return ["<instructions>", ...items.map((text, i) => `${i + 1}. ${text}`), "</instructions>"].join(
-    "\n",
-  );
 }
 
 /** Static text of the plan user prompt; placeholders in braces. */
-const PLAN_USER = {
+export const PLAN_USER = {
   intro: "Write the spec for this task from its final analysis, which has no open questions.",
   earlier: "Earlier analysis rounds, for context only:",
   language: "Write the client-facing fields in {language}.",
@@ -258,6 +275,7 @@ export const PLAN_PROMPT_VERSION = promptVersion(
     planInstructions("{language}"),
     JSON.stringify(PLAN_USER),
     SUPERVISOR_BRAIN_TOOLS,
+    PROJECT_MAP_RULE,
   ].join("\n"),
 );
 
@@ -278,6 +296,8 @@ export function planCall(input: {
    * with the acceptance criteria they list.
    */
   built?: { increments: Spec["increments"]; criteria: Spec["acceptanceCriteria"] };
+  /** The project map of milestone 8 item 19. */
+  projectMap?: string;
 }): MachineCall<SupervisorPlanOutput> {
   const language = LANGUAGE_NAMES[input.task.language];
   const built = input.built && input.built.increments.length > 0 ? input.built : undefined;
@@ -291,6 +311,7 @@ export function planCall(input: {
     PLAN_USER.intro,
     jsonBlock("task", taskJson(input.task)),
     jsonBlock("analysis", input.analysis),
+    ...projectMapBlock(input.projectMap),
     ...(input.history.length > 0
       ? [`${PLAN_USER.earlier}\n${jsonBlock("earlier_rounds", historyJson(input.history))}`]
       : []),

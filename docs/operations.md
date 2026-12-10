@@ -68,7 +68,14 @@ A runner started before an update keeps running the old build; `apptoria status`
 
 ## 4. Spend
 
-- **Per task:** `--budget <usd>` on `apptoria task` (default `limits.taskBudgetUsd`, $10). A task that runs out is blocked; `corepack pnpm apptoria resume T-NNNN --add-budget 3` raises its budget by $3 and continues it.
+- **Per task:** `--budget <usd>` on `apptoria task`. Without it the budget depends on the task kind (milestone 8, decision 0028): feature $8, bugfix $5, chore $5, new product $25. `budget.defaultByKind` in `factory.config.ts` overrides a kind (for example `budget: { defaultByKind: { feature: 12 } }`); `limits.taskBudgetUsd` is only used for a kind with no default. `apptoria task` prints the budget and where it came from (`Budget: $8.00 (default for feature)`), and `intake/input.json` records it as `budgetSource`.
+- **A reserve before each step.** A step starts only when the task has at least the typical cost of that step left: analysis $1.50, plan $2.00, light analysis and plan $0.60, plan refresh $0.40, bounded adjust $0.60, build $3.00, fix $1.50, each reviewer $0.35 (the reviewers that run together reserve the sum), approver $0.30, scope ruling $0.30, risk classifier $0.20, learning $0.40, preview note $0.15. `budget.stepReserveUsd` in `factory.config.ts` overrides a class (for example `budget: { stepReserveUsd: { build: 4 } }`). When the reserve does not fit, the task is blocked before the step starts, so no step is cut halfway and nothing done so far is lost. The note gives the exact command, with the missing amount rounded up to the next $0.50:
+
+  ```text
+  Budget reserve: the next step (build) needs about $3.00 and $2.47 is left. Nothing done so far is lost. Run: apptoria resume T-0042 --add-budget 1.00
+  ```
+
+  `corepack pnpm apptoria resume T-NNNN --add-budget <usd>` raises the budget and continues the task. A step the engine still cuts at the budget keeps what it committed, and its note gives the same command. The daily cap below works as before.
 - **Per day, all tasks together:** `limits.dailyBudgetUsd` in `factory.config.ts` ($30). `APPTORIA_DAILY_BUDGET_USD` overrides it; `0` or `off` disables it. At the cap a task is not blocked: it waits until local midnight with the note `Daily spend cap reached`, and the runner continues it then by itself (a terminal run prints the reason; resume it after midnight or raise the cap). The runner starts no new task while over the cap.
 - **It is a soft cap.** Steps already running when the cap is reached finish, so the overshoot is bounded by the per-step caps of the steps in flight (each step's cap is the smallest of the machine's `maxBudgetUsd`, the task's remainder, and the day's remainder). The monthly spend limit on the API key stays the hard stop.
 - **Where the money went:**

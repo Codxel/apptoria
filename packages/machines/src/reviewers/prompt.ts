@@ -19,6 +19,8 @@ import {
   OPERATOR_DECISIONS_RULE,
   type OperatorDecisionView,
   operatorDecisionsBlock,
+  PROJECT_MAP_RULE,
+  projectMapBlock,
   RULES_BLOCK,
 } from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
@@ -81,6 +83,9 @@ const USER = {
     "This change was approved at review round {reviewedRound}. The default branch was merged in since then, and only the files in <changed_files> changed: {files}. Review these files and how they fit the rest of the change. Do not report on files outside the list unless a listed file breaks them. The rest of the change is unchanged since round {reviewedRound} and is in the working directory; read any file you need.",
 };
 
+/** Longest finding title (the bound of `FindingSchema`). */
+export const MAX_FINDING_TITLE_CHARS = 200;
+
 export const PROMPT_VERSION = promptVersion(
   [
     JSON.stringify(REVIEWER_PROFILES),
@@ -88,6 +93,7 @@ export const PROMPT_VERSION = promptVersion(
     JSON.stringify(INSTRUCTIONS),
     JSON.stringify(USER),
     OPERATOR_DECISIONS_RULE,
+    PROJECT_MAP_RULE,
   ].join("\n"),
 );
 
@@ -132,6 +138,8 @@ export function reviewerCall(input: {
   tools: string[];
   guard: ToolGuard;
   toolServers: AgentToolServer[];
+  /** The project map of milestone 8 item 19. */
+  projectMap?: string;
 }): MachineCall<ReviewerOutput> {
   const { kind, bundle } = input;
   const profile = REVIEWER_PROFILES[kind];
@@ -185,6 +193,7 @@ export function reviewerCall(input: {
       ? [operatorDecisionsBlock(input.operatorDecisions)]
       : []),
     `<diff>\n${input.diff}\n</diff>`,
+    ...projectMapBlock(input.projectMap),
   ];
   if (visual) {
     if (shots) {
@@ -226,5 +235,7 @@ export function reviewerCall(input: {
     wireSchema: WIRE_SCHEMAS.reviewer,
     schema: ReviewerOutputSchema,
     validate: (output) => validateReview(output, { kind, screenshotFiles }),
+    // Milestone 8 item 21: an over-long finding title is trimmed, never rejected.
+    limits: [{ path: "findings[].title", maxChars: MAX_FINDING_TITLE_CHARS }],
   };
 }

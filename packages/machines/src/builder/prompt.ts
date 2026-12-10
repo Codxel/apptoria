@@ -9,7 +9,13 @@ import type {
   ToolGuard,
 } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
-import { fill, jsonBlock, RULES_BLOCK } from "../prompt-common.js";
+import {
+  fill,
+  jsonBlock,
+  PROJECT_MAP_RULE,
+  projectMapBlock,
+  RULES_BLOCK,
+} from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
@@ -88,6 +94,8 @@ const APPEND = {
     "Never push, merge, rebase, switch or create branches, or touch the default branch. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.",
   shell:
     'The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with `git commit -m "<subject>"` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.',
+  servers:
+    "Never leave a server or any other process running. When you need one to check your work, start it, check, and stop it before you go on. Report the result as your last message.",
   commands:
     "The factory will run these exact commands after you finish. Run them yourself first and make them pass:",
   output:
@@ -178,6 +186,7 @@ export const PROMPT_VERSION = promptVersion(
     JSON.stringify(SYNC_APPEND),
     JSON.stringify(USER),
     PREVIEW_CONVENTION,
+    PROJECT_MAP_RULE,
   ].join("\n"),
 );
 
@@ -203,6 +212,8 @@ export function builderCall(input: {
   /** The brain tool server. With it, the brain block points at the brain tools. */
   toolServers?: AgentToolServer[];
   env?: Record<string, string>;
+  /** The project map of milestone 8 item 19. */
+  projectMap?: string;
 }): MachineCall<BuilderOutput> {
   const unit = input.unit;
   const increment = unit.kind === "increment" ? input.spec.increments[unit.index] : undefined;
@@ -252,6 +263,7 @@ export function builderCall(input: {
     `- ${fill(APPEND.commit, { taskId: input.task.id })}`,
     `- ${sync ? SYNC_APPEND.never : APPEND.never}`,
     `- ${APPEND.shell}`,
+    `- ${APPEND.servers}`,
     `- ${APPEND.commands}`,
     ...commands.map((c) => `  ${c}`),
     `- ${unit.kind === "increment" ? APPEND.output : sync ? SYNC_APPEND.output : FIX_APPEND.output}`,
@@ -343,6 +355,7 @@ export function builderCall(input: {
 
   const prompt = [
     ...unitBlocks,
+    ...projectMapBlock(input.projectMap),
     ...(input.operatorInstructions
       ? [
           `${USER.operator}\n<operator_instructions>\n${input.operatorInstructions}\n</operator_instructions>`,
@@ -369,5 +382,7 @@ export function builderCall(input: {
     wireSchema: WIRE_SCHEMAS.builder,
     schema: BuilderOutputSchema,
     ...(input.env !== undefined ? { env: input.env } : {}),
+    // Milestone 8 item 22: what the builder started is stopped when its session ends.
+    stopProcessesOnEnd: true,
   };
 }

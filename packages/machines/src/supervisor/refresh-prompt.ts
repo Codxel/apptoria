@@ -8,7 +8,13 @@ import type {
 } from "@apptoria/core";
 import { MAX_CAPTURES_PER_ROUND, SupervisorRefreshOutputSchema } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
-import { fill, jsonBlock, LANGUAGE_NAMES, RULES_BLOCK } from "../prompt-common.js";
+import {
+  fill,
+  jsonBlock,
+  LANGUAGE_NAMES,
+  PROJECT_MAP_RULE,
+  RULES_BLOCK,
+} from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
@@ -32,7 +38,7 @@ const REFRESH_USER = {
   changed:
     "Files changed on the default branch since the plan was written ({count} in all; the list may be cut). Paths marked in_plan are paths the plan names:",
   merged: "Tasks merged in between:",
-  map: "A map of the project as it is now:",
+  map: PROJECT_MAP_RULE,
   noMap: "There is no project map; inspect the repository with Read, Glob, and Grep.",
 };
 

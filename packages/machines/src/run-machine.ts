@@ -16,6 +16,7 @@ import type {
 } from "@apptoria/core";
 import { NON_RETRYABLE } from "@apptoria/core";
 import { z } from "zod";
+import { applyFormatLimits, type FormatLimit, type TrimmedField } from "./limits.js";
 
 export type MachineContext = {
   runner: AgentRunner;
@@ -52,10 +53,24 @@ export type MachineCall<T> = {
   /** Semantic checks after zod. An empty list means valid. */
   validate?: (output: T) => Promise<string[]> | string[];
   env?: Record<string, string>;
+  /**
+   * Format limits (milestone 8 item 21): fields over their limit are trimmed before the schema
+   * check and reported in `trimmed`, never rejected.
+   */
+  limits?: readonly FormatLimit[];
+  /** The engine stops every process the agent started when the session ends (milestone 8 item 22). */
+  stopProcessesOnEnd?: boolean;
 };
 
 export type MachineResult<T> =
-  | { ok: true; output: T; metas: StepMeta[]; costUsd: number }
+  | {
+      ok: true;
+      output: T;
+      metas: StepMeta[];
+      costUsd: number;
+      /** Fields trimmed to their format limit (milestone 8 item 21). */
+      trimmed?: TrimmedField[];
+    }
   | {
       ok: false;
       reason: StepResult | "validation";
@@ -119,7 +134,7 @@ export function wireJsonSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 type Attempt =
-  | { kind: "ok"; output: unknown }
+  | { kind: "ok"; output: unknown; trimmed: TrimmedField[] }
   | { kind: "invalid"; reason: "invalid_output" | "validation"; errors: string[] }
   | { kind: "failed"; reason: Exclude<StepResult, "success" | "invalid_output">; errors: string[] };
 
@@ -196,6 +211,7 @@ export async function runMachine<T>(
       guard: call.guard,
       outputSchema,
       ...(call.env !== undefined ? { env: call.env } : {}),
+      ...(call.stopProcessesOnEnd ? { stopProcessesOnEnd: true } : {}),
       ...(ctx.onMessage !== undefined ? { onMessage: ctx.onMessage } : {}),
     };
 
@@ -255,7 +271,13 @@ export async function runMachine<T>(
     });
 
     if (attempt.kind === "ok") {
-      return { ok: true, output: attempt.output as T, metas, costUsd: spent };
+      return {
+        ok: true,
+        output: attempt.output as T,
+        metas,
+        costUsd: spent,
+        ...(attempt.trimmed.length > 0 ? { trimmed: attempt.trimmed } : {}),
+      };
     }
     const failCause = cause ?? "unknown";
     // Probe mode, a cause no retry can fix, or the run limit: stop here.
@@ -296,7 +318,8 @@ function causeOf(attempt: Exclude<Attempt, { kind: "ok" }>, result: AgentRunResu
 async function evaluate<T>(call: MachineCall<T>, result: AgentRunResult): Promise<Attempt> {
   switch (result.outcome) {
     case "success": {
-      const parsed = call.schema.safeParse(result.structuredOutput);
+      const limited = applyFormatLimits(result.structuredOutput, call.limits ?? []);
+      const parsed = call.schema.safeParse(limited.value);
       if (!parsed.success) {
         return { kind: "invalid", reason: "invalid_output", errors: formatZodIssues(parsed.error) };
       }
@@ -307,7 +330,7 @@ async function evaluate<T>(call: MachineCall<T>, result: AgentRunResult): Promis
         errors = [`validation failed: ${err instanceof Error ? err.message : String(err)}`];
       }
       if (errors.length > 0) return { kind: "invalid", reason: "validation", errors };
-      return { kind: "ok", output: parsed.data };
+      return { kind: "ok", output: parsed.data, trimmed: limited.trimmed };
     }
     case "invalid_output":
       return {

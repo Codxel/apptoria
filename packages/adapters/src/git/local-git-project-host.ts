@@ -915,6 +915,26 @@ export class LocalGitProjectHost implements ProjectHost {
     return splitZ(out.stdout).map((f) => f.replaceAll("\\", "/"));
   }
 
+  /** `git grep -c -I -e ""` at the commit: one line per text file, `<sha>:<path>\0<count>`. */
+  async lineCounts(ws: Workspace, sha: string): Promise<Record<string, number>> {
+    checkRef(sha);
+    const out = await this.git(
+      ["-c", "core.quotePath=false", "grep", "-z", "-c", "-I", "-e", "", sha, "--"],
+      { cwd: ws.path, allowFailure: true },
+    );
+    const counts: Record<string, number> = {};
+    const prefix = `${sha}:`;
+    for (const line of out.stdout.split("\n")) {
+      const nul = line.indexOf("\0");
+      if (nul < 0) continue;
+      const name = line.slice(0, nul);
+      const path = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+      const n = Number(line.slice(nul + 1));
+      if (path !== "" && Number.isFinite(n)) counts[path.replaceAll("\\", "/")] = n;
+    }
+    return counts;
+  }
+
   // Milestone 7 (design 8.2).
 
   /**

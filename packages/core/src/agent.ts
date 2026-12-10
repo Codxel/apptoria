@@ -85,6 +85,11 @@ export type AgentRunRequest = {
   /** Transcript sink, one JSON line per message. */
   onMessage?: (line: string) => void;
   signal?: AbortSignal;
+  /**
+   * Milestone 8 item 22: when the session ends, the engine stops the agent process and every
+   * process it started (a dev server the agent left running). Set for the builder.
+   */
+  stopProcessesOnEnd?: boolean;
 };
 
 export type AgentOutcome =

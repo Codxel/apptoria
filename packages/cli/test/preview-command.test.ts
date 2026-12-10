@@ -246,7 +246,7 @@ describe("apptoria preview (in process, fake engine)", { timeout: 180_000 }, () 
       "--no-input",
     ]);
     expect(created.text).toContain(
-      "Created T-0001: An order list in three steps (new_project, en, project preview-app, budget $10, previews: per_milestone)",
+      "Created T-0001: An order list in three steps (new_project, en, project preview-app, budget $25, previews: per_milestone)",
     );
     expect(created.text).toContain("T-0001 is plan_review");
     const approved = await cli(["plan", "T-0001", "--approve", "--foreground"]);
@@ -427,7 +427,7 @@ describe("apptoria preview (in process, fake engine)", { timeout: 180_000 }, () 
       "--foreground",
       "--no-input",
     ]);
-    expect(off.text).toContain("budget $10)");
+    expect(off.text).toContain("budget $25)");
     expect((await cli(["plan", "T-0002", "--approve", "--foreground"])).code).toBe(2);
     expect((await cli(["preview", "T-0002"])).text).toBe("T-0002 has no previews (mode off).");
     const recorded = await cli(["preview", "T-0002", "--now"]);

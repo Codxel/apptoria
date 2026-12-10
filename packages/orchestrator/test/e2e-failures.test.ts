@@ -378,7 +378,9 @@ describe("end-to-end failures", { timeout: 120_000 }, () => {
     });
     const { id, record } = await startTask(h, "Add a greeting helper", { budgetUsd: 0.53 });
     expect(record.state).toBe("blocked");
-    expect(record.note).toBe("Budget exhausted: spent $0.53 of $0.53");
+    expect(record.note).toBe(
+      "Budget exhausted: spent $0.53 of $0.53. Nothing done so far is lost. Run: apptoria resume T-0001 --add-budget 0.50",
+    );
     expect(h.runner.requests.filter((r) => r.machine === "builder")).toHaveLength(1);
     const run = (await readJson(h, id, "run.json")) as {
       blockedFrom: string;

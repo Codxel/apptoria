@@ -1,11 +1,15 @@
-import { SupervisorRefreshOutputSchema } from "@apptoria/core";
+import {
+  ReviewerOutputWireSchema,
+  SupervisorAdjustOutputSchema,
+  SupervisorLightWireSchema,
+  SupervisorRefreshOutputSchema,
+} from "@apptoria/core";
 import type { z } from "zod";
 import { ApproverOutputSchema } from "./approver/schema.js";
 import { BrainWriterOutputSchema } from "./brain-writer/schema.js";
 import { BuilderOutputSchema } from "./builder/schema.js";
 import { NormalizerOutputSchema } from "./normalizer/schema.js";
 import { PreviewNoteOutputSchema } from "./preview-note/schema.js";
-import { ReviewerOutputSchema } from "./reviewers/schema.js";
 import { RiskClassifierOutputSchema } from "./risk/schema.js";
 import { SupervisorAnalyzeWireSchema, SupervisorPlanOutputSchema } from "./supervisor/schema.js";
 import { ScopeRulingOutputSchema } from "./supervisor/scope-schema.js";
@@ -23,8 +27,13 @@ export const WIRE_SCHEMAS = {
   supervisorScope: ScopeRulingOutputSchema,
   /** The editable parts of the plan at build start (milestone 8 item 12). */
   supervisorRefresh: SupervisorRefreshOutputSchema,
+  /** The analysis and the plan of a small task in one answer (milestone 8 item 18). */
+  supervisorLight: SupervisorLightWireSchema,
+  /** A bounded change of the plan for preview feedback (milestone 8 item 20). */
+  supervisorAdjust: SupervisorAdjustOutputSchema,
   builder: BuilderOutputSchema,
-  reviewer: ReviewerOutputSchema,
+  /** The finding title is trimmed by the factory, so the wire has no bound (milestone 8 item 21). */
+  reviewer: ReviewerOutputWireSchema,
   approver: ApproverOutputSchema,
   /** Strict `{ level, reasons }`. */
   riskClassifier: RiskClassifierOutputSchema,

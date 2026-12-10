@@ -7,6 +7,7 @@ import {
   type Machine,
   type RunLog,
   type SpendEntry,
+  type StepClass,
   type StepMeta,
   StepMetaSchema,
   type Task,
@@ -87,19 +88,128 @@ export async function writeCost(runLog: RunLog, ref: TaskRef, task: Task): Promi
   return cost;
 }
 
-export type GateResult = { ok: true; cost: CostSummary } | { ok: false; note: string };
+export type GateResult =
+  | { ok: true; cost: CostSummary }
+  | {
+      ok: false;
+      note: string;
+      /** Set when the task has less than the step's reserve left (milestone 8 item 15). */
+      reserve?: { reserveUsd: number; remainingUsd: number; addUsd: number };
+    };
 
 /** Minimum budget for an agent step to start (design 5.5). */
 export const MIN_STEP_BUDGET_USD = 0.01;
+
+/**
+ * Typical cost of one step of each class, measured in the first real trial (milestone 8 item 15,
+ * decision 0028). A step starts only when the task has at least this much left; parallel
+ * reviewers reserve the sum of those that will run. `budget.stepReserveUsd` overrides a class.
+ * `adjust` (the bounded replan of item 20) is sized like the light plan; `scope` (the scope
+ * ruling of the approval step) like the approver; `previewNote` from its machine cap.
+ */
+export const STEP_RESERVE_USD: Readonly<Record<StepClass, number>> = {
+  analysis: 1.5,
+  plan: 2.0,
+  light: 0.6,
+  refresh: 0.4,
+  adjust: 0.6,
+  build: 3.0,
+  fix: 1.5,
+  reviewer: 0.35,
+  approver: 0.3,
+  scope: 0.3,
+  risk: 0.2,
+  learning: 0.4,
+  previewNote: 0.15,
+  answer: 0.05,
+};
+
+/** The reserve of one step class: the config override, else `STEP_RESERVE_USD`. */
+export function stepReserve(config: Pick<FactoryConfig, "budget">, step: StepClass): number {
+  return config.budget?.stepReserveUsd?.[step] ?? STEP_RESERVE_USD[step];
+}
+
+/** The reserve of the steps about to run together (several reviewers count one each). */
+export function reserveFor(
+  config: Pick<FactoryConfig, "budget">,
+  steps: StepClass | readonly StepClass[],
+): number {
+  const list: readonly StepClass[] = typeof steps === "string" ? [steps] : steps;
+  return Math.round(list.reduce((sum, s) => sum + stepReserve(config, s), 0) * 100) / 100;
+}
+
+/** What to add so the reserve fits: `reserve - remaining`, rounded up to the next 0.50, at least 0.50. */
+export function addBudgetUsd(reserveUsd: number, remainingUsd: number): number {
+  const missing = reserveUsd - Math.max(0, remainingUsd);
+  // The epsilon keeps 1.5000000001 (a float sum) at 1.50.
+  const halves = Math.ceil(missing * 2 - 1e-9);
+  return Math.max(1, halves) / 2;
+}
+
+/** The exact command that adds budget to a task and continues it. */
+export function addBudgetCommand(taskId: string, usd: number): string {
+  return `apptoria resume ${taskId} --add-budget ${usd.toFixed(2)}`;
+}
+
+/** The block note when the task has less than the next step's reserve left. */
+export function reserveNote(input: {
+  taskId: string;
+  steps: StepClass | readonly StepClass[];
+  reserveUsd: number;
+  remainingUsd: number;
+}): string {
+  const list: readonly StepClass[] = typeof input.steps === "string" ? [input.steps] : input.steps;
+  const counts = new Map<StepClass, number>();
+  for (const s of list) counts.set(s, (counts.get(s) ?? 0) + 1);
+  const what = [...counts.entries()].map(([s, n]) => (n > 1 ? `${n} ${s} steps` : s)).join(", ");
+  const add = addBudgetUsd(input.reserveUsd, input.remainingUsd);
+  return `Budget reserve: the next step (${what}) needs about $${input.reserveUsd.toFixed(2)} and $${Math.max(0, input.remainingUsd).toFixed(2)} is left. Nothing done so far is lost. Run: ${addBudgetCommand(input.taskId, add)}`;
+}
 
 export function budgetNote(cost: CostSummary): string {
   return `Budget exhausted: spent $${cost.totalUsd.toFixed(2)} of $${cost.budgetUsd.toFixed(2)}`;
 }
 
-/** Checks the task budget and the active duration limit before an agent step. */
-export function checkLimits(cost: CostSummary, config: FactoryConfig): GateResult {
-  if (remaining(cost.budgetUsd, cost.totalUsd) < MIN_STEP_BUDGET_USD) {
+/**
+ * The note of a step the engine cut at the task budget (milestone 8 item 15): what it committed
+ * stays, and the command adds what the step's reserve needs.
+ */
+export function cutStepNote(
+  cost: CostSummary,
+  taskId: string,
+  reserveUsd: number | undefined,
+): string {
+  const base = budgetNote(cost);
+  if (reserveUsd === undefined) return base;
+  const left = remaining(cost.budgetUsd, cost.totalUsd);
+  return `${base}. Work already committed stays. Run: ${addBudgetCommand(taskId, addBudgetUsd(reserveUsd, left))}`;
+}
+
+/**
+ * Checks the task budget and the active duration limit before an agent step. With `reserveUsd`
+ * (milestone 8 item 15) the step needs at least that much left; without it, the minimum step
+ * budget, as before.
+ */
+export function checkLimits(
+  cost: CostSummary,
+  config: FactoryConfig,
+  reserve?: { taskId: string; steps: StepClass | readonly StepClass[] },
+): GateResult {
+  const left = remaining(cost.budgetUsd, cost.totalUsd);
+  if (left < MIN_STEP_BUDGET_USD && reserve === undefined) {
     return { ok: false, note: budgetNote(cost) };
+  }
+  if (reserve !== undefined) {
+    const reserveUsd = Math.max(MIN_STEP_BUDGET_USD, reserveFor(config, reserve.steps));
+    if (left < reserveUsd) {
+      const addUsd = addBudgetUsd(reserveUsd, left);
+      // An exhausted budget keeps its words; the command is added either way.
+      const note =
+        left < MIN_STEP_BUDGET_USD
+          ? `${budgetNote(cost)}. Nothing done so far is lost. Run: ${addBudgetCommand(reserve.taskId, addUsd)}`
+          : reserveNote({ ...reserve, reserveUsd, remainingUsd: left });
+      return { ok: false, note, reserve: { reserveUsd, remainingUsd: left, addUsd } };
+    }
   }
   const limitMs = config.limits.maxTaskDurationMinutes * 60_000;
   if (cost.activeDurationMs > limitMs) {

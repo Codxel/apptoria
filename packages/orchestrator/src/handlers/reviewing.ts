@@ -51,6 +51,7 @@ import {
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { operatorDecisionViews } from "../operator.js";
+import { projectMapFor } from "../project-map.js";
 import { splitAllowance } from "../review/allowance.js";
 import { buildReviewBundle, filterDiff, type HostDiff, shapeDiff } from "../review/bundle.js";
 import { planReviewers } from "../review/rerun.js";
@@ -417,7 +418,9 @@ async function runReviewers(
 ): Promise<boolean> {
   const { runLog } = ctx.d;
   const { round, ws } = input;
-  const allowed = await gate(ctx, "reviewing");
+  // Milestone 8 item 15: the reviewers that will run reserve the sum of their reserves.
+  const reserve = input.pending.map(() => "reviewer" as const);
+  const allowed = await gate(ctx, "reviewing", { step: reserve });
   if (!allowed.ok) return false;
   const split = splitAllowance(
     input.pending.map((k) => REVIEWER_MACHINES[k]),
@@ -425,13 +428,14 @@ async function runReviewers(
     allowed.remainingUsd,
   );
   if (!split.ok) {
-    await block(ctx, "reviewing", await budgetLimitNote(ctx, "reviewing"));
+    await block(ctx, "reviewing", await budgetLimitNote(ctx, "reviewing", reserve));
     return false;
   }
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));
   const brain = brainTools(ctx, ws);
   const snapshot = await taskBrainView(ctx, ws, "securityReviewer");
   const operatorDecisions = await operatorDecisionViews(ctx);
+  const projectMap = await projectMapFor(ctx, ws);
 
   const persist = async (done: Finished, shots: ReviewerScreenshots | undefined) => {
     const folder = paths.reviewer(round, done.kind);
@@ -490,6 +494,7 @@ async function runReviewers(
       previousFindings: input.previous[kind]?.findings ?? [],
       ...(shots ? { screenshots: shots } : {}),
       ...(operatorDecisions.length > 0 ? { operatorDecisions } : {}),
+      ...(projectMap !== undefined ? { projectMap } : {}),
       cwd: ws.path,
       tools: [...policy.tools],
       guard: guardFor(policy),
@@ -531,7 +536,7 @@ async function runReviewers(
   if (failed && !failed.result.ok) {
     const note =
       failed.result.reason === "budget_exceeded"
-        ? await budgetLimitNote(ctx, "reviewing")
+        ? await budgetLimitNote(ctx, "reviewing", reserve)
         : await recordStepFailure(
             ctx,
             `Review step failed: ${failed.call.machine}`,
@@ -577,6 +582,25 @@ export async function handleReviewing(ctx: Ctx): Promise<Outcome> {
     }
   }
   const pending = plans.filter((p) => p.action === "run").map((p) => p.kind);
+  const carried = plans.filter((p) => p.action === "carry").map((p) => p.kind);
+  const reused = plans.filter((p) => p.action === "reuse").map((p) => p.kind);
+  if (carried.length > 0 || reused.length > 0) {
+    // Milestone 8 items 16 and 17: what this round does not pay for again.
+    await event(ctx, {
+      type: "notice",
+      step: "review",
+      note: `Review round ${round}: ${[
+        pending.length > 0 ? `runs ${pending.join(", ")}` : "",
+        carried.length > 0
+          ? `carries ${carried.join(", ")} forward (nothing in scope changed)`
+          : "",
+        reused.length > 0 ? `reuses the finished ${reused.join(", ")}` : "",
+      ]
+        .filter((w) => w !== "")
+        .join("; ")}`,
+      data: { run: pending, carried, reused },
+    });
+  }
   if (pending.length > 0) {
     const ran = await runReviewers(ctx, {
       round,

@@ -7,6 +7,7 @@ import {
   type Project,
   ProjectVerifyConfigSchema,
   resolvePreviewConfig,
+  resolveTaskBudget,
   type Task,
   type TaskKind,
   type TaskPriority,
@@ -84,8 +85,9 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
       `Project ${input.project.projectId} belongs to tenant ${input.project.tenantId}, not ${d.env.tenantId}`,
     );
   }
-  const budgetUsd = input.budgetUsd ?? d.config.limits.taskBudgetUsd;
-  if (!(budgetUsd > 0)) throw new Error("The task budget must be a positive number of USD");
+  if (input.budgetUsd !== undefined && !(input.budgetUsd > 0)) {
+    throw new Error("The task budget must be a positive number of USD");
+  }
   const previewFlag = input.previews ? PreviewConfigSchema.parse(input.previews) : undefined;
   const requestedBy = input.requestedBy ?? d.env.operator;
   const source: TaskSource = input.source ?? "manual";
@@ -93,6 +95,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
 
   // The task id does not exist yet: the normalizer runs under a provisional task.
   const provisionalKind: TaskKind = input.kind ?? "feature";
+  const provisionalBudget = resolveTaskBudget(d.config, provisionalKind, input.budgetUsd).usd;
   const provisional: Task = {
     id: "T-0000",
     tenantId: input.project.tenantId,
@@ -104,7 +107,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     attachments: [],
     priority: "normal",
     requestedBy,
-    budgetUsd,
+    budgetUsd: provisionalBudget,
     previews: defaultPreviewConfig(provisionalKind),
     language: input.language ?? "en",
     createdAt: startedAt.toISOString(),
@@ -119,7 +122,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
       runner: d.agents,
       config: d.config,
       task: provisional,
-      remainingBudgetUsd: budgetUsd,
+      remainingBudgetUsd: provisionalBudget,
       now: d.now,
     },
     call,
@@ -127,6 +130,9 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
   const normalized = result.ok ? result.output : undefined;
   const kind: TaskKind = input.kind ?? normalized?.kind ?? "feature";
   const language: Language = input.language ?? normalized?.language ?? "en";
+  // Milestone 8 item 23: the budget follows the kind the normalizer settled on.
+  const budget = resolveTaskBudget(d.config, kind, input.budgetUsd);
+  const budgetUsd = budget.usd;
 
   const record = await d.store.create({
     tenantId: input.project.tenantId,
@@ -161,6 +167,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
       kind: input.kind ?? null,
       language: input.language ?? null,
       budgetUsd,
+      budgetSource: budget.source,
       requestedBy,
       source,
       ...(input.external

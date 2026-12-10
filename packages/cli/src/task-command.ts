@@ -4,6 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { localLiveness } from "@apptoria/adapters";
 import {
+  budgetSourceText,
   type FactoryConfig,
   type Language,
   leaseIsDead,
@@ -14,6 +15,7 @@ import {
   type RiskLevel,
   RunStateSchema,
   type RuntimeEnv,
+  resolveTaskBudget,
   TASK_ID_PATTERN,
   type TaskKind,
   type TaskPriority,
@@ -284,6 +286,9 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     io.out(
       `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge}${previewMode})`,
     );
+    // Milestone 8 item 23: the budget and where it came from.
+    const budget = resolveTaskBudget(app.config, t.kind, budgetUsd);
+    io.out(`Budget: $${t.budgetUsd.toFixed(2)} (${budgetSourceText(t.kind, budget.source)})`);
     const waitingLine = waitingForTaskLine(
       await waitingRows(env, project.projectId),
       project.projectId,

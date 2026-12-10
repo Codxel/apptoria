@@ -37,6 +37,7 @@ import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { recordFailure } from "../learning/failures.js";
 import { readAccepted } from "../operator.js";
+import { projectMapFor } from "../project-map.js";
 import { requireRunState } from "../run-state.js";
 import { syncRoundOf, writeSyncRecord } from "../sync/carry.js";
 import { dropPendingApproval, ensureSyncMerge } from "../sync/sync.js";
@@ -263,7 +264,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await moveTask(ctx, "building", "verifying", `${unit.id}: nothing to build`);
     return "continue";
   }
-  const allowed = await gate(ctx, "building");
+  const stepClass = unit.kind === "fix" ? "fix" : "build";
+  const allowed = await gate(ctx, "building", { step: stepClass });
   if (!allowed.ok) return "park";
   const opened = await ensureWorkspace(ctx);
   const { project } = opened;
@@ -304,6 +306,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
       ws,
       state: await requireRunState(runLog, ctx.ref),
       spec,
+      projectMap: (w) => projectMapFor(ctx, w),
     });
     if (refreshed.kind !== "build") return refreshed.outcome;
   }
@@ -361,6 +364,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     "internal",
   );
 
+  const projectMap = await projectMapFor(ctx, ws);
   const call = builderCall({
     task: ctx.task,
     spec,
@@ -382,6 +386,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     tools: [...policy.tools],
     ...(brain.toolServers.length > 0 ? { toolServers: brain.toolServers } : {}),
     env: { ...BUILDER_GIT_ENV },
+    ...(projectMap !== undefined ? { projectMap } : {}),
   });
   const { result, denials } = await runStep(ctx, call, {
     folder,
@@ -437,7 +442,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     return "park";
   }
   if (!result.ok && result.reason === "budget_exceeded") {
-    await block(ctx, "building", await budgetLimitNote(ctx, "building"));
+    await block(ctx, "building", await budgetLimitNote(ctx, "building", stepClass));
     return "park";
   }
   if (!result.ok && NON_RETRYABLE.has(result.cause)) {

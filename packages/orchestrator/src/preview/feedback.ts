@@ -23,6 +23,7 @@ import { paths } from "../handlers/paths.js";
 import type { Outcome } from "../handlers/types.js";
 import type { BuildUnit } from "../handlers/unit.js";
 import { readRunState, without, writeRunState } from "../run-state.js";
+import { adjustForFeedback } from "./adjust.js";
 
 /** One feedback entry that the analysis has not taken yet. */
 export type PendingFeedbackEntry = {
@@ -240,14 +241,19 @@ export async function sendFeedbackToAnalysis(
     }
   }
   const builtCount = unit.index + 1;
+  const feedback = renderFeedbackForAnalysis(
+    taken.map((t) => ({ previewId: t.previewId, text: t.entry.text })),
+    previews,
+    spec,
+    builtCount,
+  );
+  // Milestone 8 item 20: a bounded adjust first; the full plan step only when it cannot do it.
+  const adjusted = await adjustForFeedback(ctx, from, { state, spec, builtCount, refs, feedback });
+  if (adjusted.kind === "done") return adjusted.outcome;
+  if (adjusted.kind === "park") return "park";
   await writeRunState(ctx.d.runLog, ctx.ref, {
     ...without(state, "lastCiFailure"),
-    pendingFeedback: renderFeedbackForAnalysis(
-      taken.map((t) => ({ previewId: t.previewId, text: t.entry.text })),
-      previews,
-      spec,
-      builtCount,
-    ),
+    pendingFeedback: feedback,
     feedbackResume: { builtCount },
     consumedFeedback: [...(state.consumedFeedback ?? []), ...refs],
     attempt: 1,

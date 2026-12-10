@@ -151,7 +151,7 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
     expect(text).toContain("    security: completed, no findings");
     expect(text).toContain("    verdict: approve by rule.");
     expect(text).toContain("Backlog: 0 items");
-    expect(text).toMatch(/Spent: \$\d+\.\d\d of \$10\.00/);
+    expect(text).toMatch(/Spent: \$\d+\.\d\d of \$8\.00/);
     expect(text).toContain("Risk: medium\n  Rules: medium\n");
     expect(text).toContain(
       "    M5 The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs",

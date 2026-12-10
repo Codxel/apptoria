@@ -228,12 +228,35 @@ describe("validatePreviewNote (A2)", () => {
     const runner = FakeAgentRunner.fromScript({
       previewNote: [
         { ...okNote, steps: [] },
-        { ...okNote, summary: "x".repeat(401) },
+        { ...okNote, summary: "Open https://example.com to try it." },
       ],
     });
     const result = await runMachine(ctx(runner), noteCall());
     expect(result).toMatchObject({ ok: false, cause: "model_output" });
     expect(runner.requests).toHaveLength(2);
+  });
+
+  it("trims an over-long summary and list instead of rejecting it (milestone 8 item 21)", async () => {
+    const runner = FakeAgentRunner.fromScript({
+      previewNote: [
+        {
+          ...okNote,
+          summary: "word ".repeat(120),
+          limitations: Array.from({ length: 9 }, (_, i) => `Limitation ${i + 1}.`),
+        },
+      ],
+    });
+    const result = await runMachine(ctx(runner), noteCall());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.output.summary.length).toBeLessThanOrEqual(400);
+    expect(result.output.summary.endsWith("...")).toBe(true);
+    expect(result.output.limitations).toHaveLength(6);
+    expect(result.trimmed).toEqual([
+      { field: "limitations", originalLength: 9, limit: 6 },
+      { field: "summary", originalLength: 600, limit: 400 },
+    ]);
+    expect(runner.requests).toHaveLength(1);
   });
 
   it("sends the factory config of the note: no tools", async () => {

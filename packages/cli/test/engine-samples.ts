@@ -51,6 +51,64 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     criterionRoutes: [],
     reason: "The router moved to src/router.ts; the health route now goes beside it.",
   },
+  supervisorLight: {
+    analysis: {
+      summary: "A health endpoint that reports the service is up.",
+      points: [
+        {
+          id: "P1",
+          topic: "integrations",
+          statement: "The service exposes a health endpoint.",
+          resolution: "GET /health returns status ok.",
+          source: { kind: "user", quote: "add a health endpoint" },
+          impact: "low",
+          areas: ["api"],
+          areaEffect: "touches",
+        },
+      ],
+      questions: [],
+      proposeClosing: false,
+    },
+    plan: {
+      goal: "The service reports that it is up.",
+      stack: { name: "Node.js", reason: "The existing codebase uses it." },
+      scope: ["Health endpoint"],
+      outOfScope: [],
+      acceptanceCriteria: [
+        { id: "AC1", text: "GET /health returns status ok.", checkedBy: "test", pointIds: ["P1"] },
+      ],
+      increments: [{ id: "I1", title: "Health endpoint", criteria: ["AC1"], usable: true }],
+      affectedFiles: ["src/server.js"],
+      captures: [],
+      sensitiveAreas: [],
+      contradictsBrain: [],
+      language: "en",
+    },
+  },
+  supervisorAdjust: {
+    needsFullReplan: false,
+    reason: "The requester asked for the uptime too; one new increment adds it.",
+    newIncrements: [
+      {
+        id: "I2",
+        title: "Uptime",
+        description: "Show the uptime with the status.",
+        criteria: ["AC2"],
+      },
+    ],
+    newCriteria: [
+      {
+        id: "AC2",
+        text: "GET /health returns the uptime.",
+        checkedBy: "test",
+        pointIds: [],
+        route: "",
+      },
+    ],
+    editedIncrements: [],
+    affectedFiles: ["src/server.js"],
+    captures: [],
+  },
   supervisorScope: {
     rulings: [
       {

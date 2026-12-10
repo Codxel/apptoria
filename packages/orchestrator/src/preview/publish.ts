@@ -87,7 +87,7 @@ async function noteBudget(
   ctx: Ctx,
 ): Promise<{ ok: true; remainingUsd: number } | { ok: false; reason: string }> {
   const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
-  const check = checkLimits(cost, ctx.d.config);
+  const check = checkLimits(cost, ctx.d.config, { taskId: ctx.task.id, steps: "previewNote" });
   if (!check.ok) return { ok: false, reason: check.note };
   const taskLeft = ctx.task.budgetUsd - cost.totalUsd;
   const cap = dailyCapUsd(ctx.d.config, ctx.d.env);

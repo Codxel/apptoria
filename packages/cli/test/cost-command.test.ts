@@ -194,7 +194,7 @@ describe("apptoria cost, resume --add-budget, and the daily cap (in process)", {
     const task = io();
     expect(await run(["cost", id], task.io)).toBe(0);
     expect(task.out[0]).toBe(`${id}  demo-app  Add a health endpoint`);
-    expect(task.text()).toContain("Budget: $10.00, spent $1.02 ($8.98 left)");
+    expect(task.text()).toContain("Budget: $8.00, spent $1.02 ($6.98 left)");
     expect(task.text()).toMatch(/By machine: builder \$1\.00, (normalizer|supervisor) \$0\.01/);
     expect(task.text()).toContain("build (builder)  (not recorded) old-model  10 in, 2 out");
     expect(task.text()).toMatch(

@@ -92,6 +92,19 @@ export function mergeDenials(
   return merged;
 }
 
+/**
+ * A structurally valid final result (milestone 8 item 22): success, not an error, not a refusal,
+ * with a structured output. The schema check itself is `runMachine`'s.
+ */
+export function isValidFinal(message: SDKResultMessage): boolean {
+  return (
+    message.subtype === "success" &&
+    !message.is_error &&
+    message.stop_reason !== "refusal" &&
+    message.structured_output !== undefined
+  );
+}
+
 export type MapperInput = { requestedModel: string; fallbackModel?: string };
 
 /**
@@ -104,6 +117,9 @@ export class ClaudeResultMapper {
   private fallback: Fallback | undefined;
   private refused = false;
   private result: SDKResultMessage | undefined;
+  private kept = false;
+  private lateResults = 0;
+  private lateCostUsd = 0;
   private readonly extraErrors: string[] = [];
 
   constructor(input: MapperInput) {
@@ -125,10 +141,31 @@ export class ClaudeResultMapper {
       }
       return;
     }
-    if (message.type === "result") this.result = message;
+    if (message.type !== "result") return;
+    if (this.kept) {
+      // Milestone 8 item 22: the session woke up after its final result (a server the agent left
+      // running, for example). The first valid result stands; a later message only adds its cost.
+      this.lateResults += 1;
+      this.lateCostUsd = Math.max(this.lateCostUsd, message.total_cost_usd ?? 0);
+      return;
+    }
+    this.result = message;
+    if (isValidFinal(message) && !this.refused) this.kept = true;
+  }
+
+  /** True once a structurally valid final result was seen; later results do not replace it. */
+  hasValidResult(): boolean {
+    return this.kept;
+  }
+
+  /** Results that came after the kept one (recorded in the transcript, not used). */
+  lateResultCount(): number {
+    return this.lateResults;
   }
 
   fail(error: string): void {
+    // An error after the kept result (the process ended or was stopped) does not undo it.
+    if (this.kept) return;
     this.extraErrors.push(error);
   }
 
@@ -212,7 +249,8 @@ export class ClaudeResultMapper {
       outcome,
       ...(outcome === "success" ? { structuredOutput } : {}),
       ...(text !== undefined && text.length > 0 ? { text } : {}),
-      costUsd: r.total_cost_usd ?? 0,
+      // `total_cost_usd` is the session total, so a later result's figure includes the kept one.
+      costUsd: Math.max(r.total_cost_usd ?? 0, this.lateCostUsd),
       tokens: tokensFromModelUsage(modelUsage),
       requestedModel: this.requestedModel,
       modelsUsed,
