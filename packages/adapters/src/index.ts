@@ -196,6 +196,12 @@ export { SqliteIntakeLedger } from "./sqlite/sqlite-intake-ledger.js";
 export { SqlitePreviewStore } from "./sqlite/sqlite-preview-store.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
+export {
+  PruneRefusedError,
+  type PruneResult,
+  pruneTaskRows,
+  TASK_TABLES,
+} from "./sqlite/sqlite-task-prune.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
 export {
   TOAST_SCRIPT,

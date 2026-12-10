@@ -16,7 +16,7 @@ Roadmap:
 - [Previews](docs/previews.md): usable mini versions during development.
 - [Brain](docs/brain.md): persistent memory of decisions.
 - [Task lifecycle](docs/task-lifecycle.md): states, risk, limits, and audit.
-- [Operations](docs/operations.md): the background runner, logs, updating, spend, backup and restore, publishing, autostart, and the automatic merge with its hooks.
+- [Operations](docs/operations.md): the background runner, logs, updating, spend, backup and restore, removing old task records, publishing, autostart, and the automatic merge with its hooks.
 - [Build plan](docs/build-plan.md): milestones for the minimum version.
 - [brain/](brain/): the factory's own brain.
 
@@ -103,6 +103,7 @@ corepack pnpm apptoria cost                          # spend today, this week, t
 corepack pnpm apptoria resume T-NNNN --add-budget 3  # raise a blocked task's budget and continue
 corepack pnpm apptoria resume T-NNNN --reduce-scope "<what to leave out>"  # make a blocked task's approved plan smaller, then continue
 corepack pnpm apptoria backup                        # database, run folders, and product repos (also daily)
+corepack pnpm apptoria prune T-0001 T-0007          # list finished tasks to remove; --yes backs up first, then removes them
 corepack pnpm apptoria projects                      # products, remotes, last publication
 corepack pnpm apptoria publish <project> --dry-run   # what would be pushed to GitHub; then without --dry-run
 corepack pnpm apptoria hooks status                  # the merge hooks of each product repo

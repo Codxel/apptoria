@@ -86,18 +86,24 @@ export async function backupCommand(argv: string[], io: Io): Promise<number> {
   if (values.to !== undefined && values["no-mirror"]) {
     throw new UsageError("Use --to or --no-mirror, not both");
   }
-  return createCommand(env, io, {
+  const { code } = await takeBackup(env, io, {
     trigger: values.scheduled ? "daily" : "manual",
     ...(values.to !== undefined ? { to: values.to } : {}),
     noMirror: Boolean(values["no-mirror"]),
   });
+  return code;
 }
 
-async function createCommand(
+/**
+ * Takes one backup, prints its summary, applies retention, and copies it off the machine when a
+ * target is set. `code` is the exit code of `apptoria backup`; `dir` is the local backup folder,
+ * set whenever the database and the run folders were written (complete or partial).
+ */
+export async function takeBackup(
   env: RuntimeEnv,
   io: Io,
   options: { trigger: "manual" | "daily"; to?: string; noMirror: boolean },
-): Promise<number> {
+): Promise<{ code: number; dir?: string }> {
   const settings = await backupSettings(env);
   const scrub = makeScrubber(io.env);
   const notifier: Notifier = new FileNotifier(runnerPaths(env).notices);
@@ -107,7 +113,7 @@ async function createCommand(
   } catch (error) {
     if (error instanceof BackupLockedError) {
       io.err(error.message);
-      return EXIT.error;
+      return { code: EXIT.error };
     }
     throw error;
   }
@@ -141,7 +147,7 @@ async function createCommand(
       const message = scrub(`Backup failed: ${(error as Error).message}`);
       io.err(message);
       await notifier.notify({ taskId: "backup", level: "warn", message }).catch(() => {});
-      return EXIT.error;
+      return { code: EXIT.error };
     }
     const { manifest } = result;
     const bundled = manifest.projects.filter((p) => p.status === "bundled").length;
@@ -199,7 +205,7 @@ async function createCommand(
         code = EXIT.blocked;
       }
     }
-    return code;
+    return { code, dir: result.dir };
   } finally {
     await lock.release();
   }

@@ -139,6 +139,25 @@ corepack pnpm apptoria backup --verify <id>   # check every file against its has
 
 `APPTORIA_HOME` must be on a local disk: SQLite in WAL mode does not work on a network share, and a cloud-synced folder can corrupt a live database. `apptoria doctor` warns about a network path. A synced folder is fine as the backup target.
 
+### Removing old task records
+
+`apptoria prune <T-first> <T-last>` removes the records of finished tasks in an inclusive id range, for example the trial tasks of the first days:
+
+```powershell
+corepack pnpm apptoria runner stop
+corepack pnpm apptoria prune T-0001 T-0007          # lists id, state, spend, and title; removes nothing
+corepack pnpm apptoria prune T-0001 T-0007 --yes    # backup first, then removes them
+corepack pnpm apptoria runner start
+```
+
+- **Listing first.** Without `--yes` it only lists the tasks of the range and says what it would refuse. Ids in the range that do not exist are skipped.
+- **Refusals.** It removes nothing while the runner is running, or while any task of the range is not `done` or `cancelled` (it names each one with `apptoria cancel T-NNNN`), or is held by another process. There is no option to force it.
+- **Backup first.** With `--yes` it takes a normal backup (the same as `apptoria backup`, copied to `APPTORIA_BACKUP_DIR` when set), verifies it, and prints its folder. If the backup fails or does not verify, nothing is removed. To get the tasks back, restore that backup into a new folder (section 5).
+- **What goes.** Every database row of those tasks, in one transaction: the task, its events, leases, spend, failure records, brain entries, intake items, previews, and file turns. After the transaction commits, their files inside `APPTORIA_HOME`: `runs/T-NNNN/`, the runner's task logs, and any leftover worktree folder of the task or of its previews under `worktrees/`. Product repositories and their branches are never touched, and nothing outside `APPTORIA_HOME` is. A product repository may still list a removed worktree; `git -C <repo> worktree prune` clears that, and a task branch that stays can be deleted by hand.
+- **Spend totals.** The spend of the removed tasks drops out of `apptoria cost` and of the daily cap: the totals are what the database still holds. The command prints how much spend history it removed; the backup keeps it.
+- **Ids.** A removed id is never given again: the next task gets the number after the last one ever handed out, and the command prints it.
+- **Exit codes:** 0 removed or only listed, 2 refused (nothing removed) or a file could not be removed (the rows are gone; delete the named files by hand once nothing uses them), 1 the backup failed (nothing removed).
+
 ## 6. Publishing a product
 
 Nothing goes to GitHub on its own. `apptoria publish <project>` is the only code path that pushes, only you run it, and the runner, workers, and agents never do.
