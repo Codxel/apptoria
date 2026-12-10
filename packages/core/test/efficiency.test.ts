@@ -286,10 +286,12 @@ describe("light path (milestone 8 item 18)", () => {
 
   it("falls back on questions, sensitive areas, contradictions, and size", () => {
     expect(lightFallbackReasons(light())).toEqual([]);
-    expect(lightFallbackReasons(light({ increments: 2 }))).toEqual([]);
-    expect(lightFallbackReasons(light({ increments: 3 }))).toEqual(["3 increments (at most 2)"]);
-    const nine = Array.from({ length: 9 }, (_, i) => `src/f${i}.ts`);
-    expect(lightFallbackReasons(light({ files: nine }))).toEqual(["9 affected files (at most 8)"]);
+    expect(lightFallbackReasons(light({ increments: 3 }))).toEqual([]);
+    expect(lightFallbackReasons(light({ increments: 4 }))).toEqual(["4 increments (at most 3)"]);
+    const many = Array.from({ length: 21 }, (_, i) => `src/f${i}.ts`);
+    expect(lightFallbackReasons(light({ files: many }))).toEqual([
+      "21 affected files (at most 20)",
+    ]);
     expect(
       lightFallbackReasons(
         light({ points: [point("P1", { areas: ["auth"], areaEffect: "touches" })] }),

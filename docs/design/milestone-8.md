@@ -270,8 +270,9 @@ instructions. The handlers write the same files as the full path (`analysis`, `s
 everything downstream is unchanged.
 
 The light path falls back to the full path, before any build, when the result has a question
-for the requester, a `touches` point in a sensitive area, a brain contradiction, more than 2
-increments, or more than 8 affected files. `new_project` never takes it. Config
+for the requester, a `touches` point in a sensitive area, a brain contradiction, more than 3
+increments, or more than 20 affected files (raised from 2 and 8 during the repeat trial: a small
+UI feature named 13 files and the light answer was thrown away). `new_project` never takes it. Config
 `supervisor.lightPath` (default `true`). The plan record says which path ran.
 
 ### Item 19. A project map made by code

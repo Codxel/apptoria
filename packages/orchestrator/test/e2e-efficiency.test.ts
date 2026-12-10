@@ -233,7 +233,7 @@ describe("milestone 8 efficiency (work package 3)", { timeout: 300_000 }, () => 
     expect(requestsOf(h, "supervisor", "plan")).toHaveLength(1);
     const light = LightRecordSchema.parse(await readJson(h, id, "01-spec/light/light.json"));
     expect(light.status).toBe("fallback");
-    expect(light.reasons).toEqual(["1 question for the requester", "3 increments (at most 2)"]);
+    expect(light.reasons).toEqual(["1 question for the requester"]);
     // The full path's plan (one increment) is the one built.
     expect(requestsOf(h, "builder")).toHaveLength(1);
   });

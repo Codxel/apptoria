@@ -12,9 +12,9 @@ import type { Task } from "./task.js";
 /** A feature description under this many characters, with no attachment, counts as small. */
 export const LIGHT_MAX_DESCRIPTION_CHARS = 600;
 /** More increments than this falls back to the full path. */
-export const LIGHT_MAX_INCREMENTS = 2;
+export const LIGHT_MAX_INCREMENTS = 3;
 /** More affected files than this falls back to the full path. */
-export const LIGHT_MAX_AFFECTED_FILES = 8;
+export const LIGHT_MAX_AFFECTED_FILES = 20;
 
 /** What the supervisor returns in light mode (wire schema): the two existing ones, nested. */
 export const SupervisorLightWireSchema = z.strictObject({
