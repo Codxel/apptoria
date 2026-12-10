@@ -95,7 +95,7 @@ const APPEND = {
   never:
     "Never push, merge, rebase, switch or create branches, or touch the default branch. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.",
   shell:
-    'The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with `git commit -m "<subject>"` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.',
+    'The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with `git commit -m "<subject>"` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form. To run one test file, use `npx --no-install vitest run <file>` (or the product\'s test script with a path, such as `npm test -- <file>`); never install anything to run a test, and `npx` without `--no-install` is always refused. `PORT=<number>` may go before a command that starts a dev or preview server.',
   servers:
     "Never leave a server or any other process running. When you need one to check your work, start it, check, and stop it before you go on. Report the result as your last message.",
   commands:

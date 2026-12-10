@@ -89,7 +89,7 @@ Files both sides changed:
 
 Files with conflicts:
 - src/cart.ts",
-  "promptVersion": "a4c5530fc215",
+  "promptVersion": "62b8659d50e8",
   "system": "<rules>
 - Output only the structured result. Your final answer must match the output schema exactly; nothing outside it is read.
 - Before proposing a technology, pattern, or structure, check the brain. If you contradict an accepted decision, say so in the output instead of continuing as if it did not exist.
@@ -106,7 +106,7 @@ Files with conflicts:
 - Commit your work on the current branch before you finish, using Conventional Commits, for example \`feat: add order list\`. Commit messages carry no trailers (no Co-Authored-By, Generated with, or session lines) and never mention the task id, tools, agents, or the factory; the factory rewords any that do. Leave the working tree clean: nothing uncommitted.
 - Product files never carry the task id (such as T-0042) or the factory name (apptoria): not in test names, comments, docs, or PREVIEW.md. The factory checks every line you add and sends each hit back to you to fix.
 - Never push, rebase, start a merge, switch or create branches, or touch the default branch. The factory started the merge in this worktree; when one is in progress, you conclude it with git commit, which is allowed. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.
-- The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with \`git commit -m "<subject>"\` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.
+- The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with \`git commit -m "<subject>"\` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form. To run one test file, use \`npx --no-install vitest run <file>\` (or the product's test script with a path, such as \`npm test -- <file>\`); never install anything to run a test, and \`npx\` without \`--no-install\` is always refused. \`PORT=<number>\` may go before a command that starts a dev or preview server.
 - Never leave a server or any other process running. When you need one to check your work, start it, check, and stop it before you go on. Report the result as your last message.
 - The factory will run these exact commands after you finish. Run them yourself first and make them pass:
   - test: \`pnpm test\`

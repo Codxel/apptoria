@@ -40,9 +40,17 @@ describe("Task", () => {
     ).toBe(true);
   });
 
-  it("defaults previews by kind", () => {
-    expect(defaultPreviewConfig("new_project")).toEqual({ mode: "per_milestone" });
-    expect(defaultPreviewConfig("bugfix")).toEqual({ mode: "off" });
+  it("defaults previews to auto for every kind (milestone 8 item 35)", () => {
+    for (const kind of ["new_project", "feature", "bugfix", "chore"] as const) {
+      expect(defaultPreviewConfig(kind)).toEqual({ mode: "auto" });
+    }
+    expect(TaskSchema.shape.previews.parse({ mode: "auto" })).toEqual({ mode: "auto" });
+  });
+
+  it("keeps the milestone 6 rule with by_kind, and takes another default mode", () => {
+    expect(defaultPreviewConfig("new_project", "by_kind")).toEqual({ mode: "per_milestone" });
+    expect(defaultPreviewConfig("bugfix", "by_kind")).toEqual({ mode: "off" });
+    expect(defaultPreviewConfig("feature", "daily")).toEqual({ mode: "daily" });
   });
 });
 

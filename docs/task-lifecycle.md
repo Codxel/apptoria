@@ -17,7 +17,7 @@ type Task = {
   priority: "low" | "normal" | "urgent";
   requestedBy: string;      // who asked for it (for audit and permissions)
   budgetUsd: number;        // spend cap for the whole task
-  previews: PreviewConfig;  // see previews.md; default depends on kind
+  previews: PreviewConfig;  // see previews.md; default "auto" for every kind (milestone 8)
   language: "es" | "en";    // requester's language for questionnaires and client plans (default "en")
   createdAt: string;
 };
@@ -169,7 +169,7 @@ Waiting entries are records in the run folder, not branches, so nothing in the p
 
 ## Previews
 
-From milestone 6 the `previewing` state has a handler. When an increment is verified, code checks whether a preview is due (the task's mode: `per_milestone` for a usable increment, `daily` at most once a local day, `every_n_tasks` at the last increment of every nth task of the product, `on_demand` and `off` only on request, and in every mode after `apptoria preview T-NNNN --now`).
+From milestone 6 the `previewing` state has a handler. When an increment is verified, code checks whether a preview is due (the task's mode: `auto`, the default since milestone 8, after every second part of the plan and after the last part when the task changes UI, with an intermediate preview moved to the next usable part; `per_milestone` for a usable increment, `daily` at most once a local day, `every_n_tasks` at the last increment of every nth task of the product, `on_demand` and `off` only on request, and in every mode after `apptoria preview T-NNNN --now`).
 
 1. **Due:** `verifying -> previewing` (`increment I2 green; preview due (per_milestone)`). The handler records the preview pinned at the verified commit (`ci-report.json` `headSha`), writes the "what to test" note (the `previewNote` machine, or code when the machine fails or no budget is left), and moves on in the same run. Any error becomes a notice; the handler never blocks and never waits for the preview to start.
 2. **Then, as after any green increment** (`advance`): with feedback waiting, the task goes to `analyzing` with the note `Feedback P2/F1 on a preview: keep refining`; with increments left, to `building`; after the last increment, to `reviewing`. A verified fix round goes to `reviewing` and never takes feedback.

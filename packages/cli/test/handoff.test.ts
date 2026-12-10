@@ -180,7 +180,7 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
       ),
     ).toBe(0);
     const id = createdId(c.text());
-    expect(c.text()).toContain("priority urgent)");
+    expect(c.text()).toContain("priority urgent, previews: auto)");
     expect(c.out).toContain(`${id} is queued for the runner (0 of 3 slots in use)`);
     expect(c.out).toContain(
       "The runner is not running. Start it with: corepack pnpm apptoria runner start",

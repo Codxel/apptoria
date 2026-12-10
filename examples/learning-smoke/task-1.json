@@ -259,5 +259,19 @@
       "covered": [],
       "summary": "The Operator settled where notes are stored."
     }
+  ],
+  "previewNote": [
+    {
+      "summary": "This preview adds the notes list.",
+      "steps": [
+        {
+          "title": "Open the notes page",
+          "action": "Open the app.",
+          "expected": "You see the banner and the list of notes.",
+          "criteria": ["AC1"]
+        }
+      ],
+      "limitations": ["Notes cannot be deleted yet."]
+    }
   ]
 }

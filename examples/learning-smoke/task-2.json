@@ -157,5 +157,19 @@
       "covered": [],
       "summary": "Nothing new."
     }
+  ],
+  "previewNote": [
+    {
+      "summary": "This preview adds a delete button to each note.",
+      "steps": [
+        {
+          "title": "Delete a note",
+          "action": "Press the delete button of a note.",
+          "expected": "The note leaves the list.",
+          "criteria": ["AC1"]
+        }
+      ],
+      "limitations": ["There is no undo yet."]
+    }
   ]
 }

@@ -259,7 +259,7 @@ corepack pnpm apptoria failures                    # defects by signature, then 
 
 ## 12. Local previews
 
-A task with previews on (`per_milestone` by default for `new_project`) gets a preview of each usable increment: the app at that increment's verified commit, served on `localhost` by the background runner, with a "what to test" note (details: [previews.md](previews.md); decision 0025, proposed). The browser never opens on its own.
+A task gets previews by the size of its plan (mode `auto`, the default for every task kind since milestone 8, decision 0029): when the task changes UI, a preview after every second part of the plan and after the last part, so a plan of one or two parts gets one preview at the end and a plan of three parts gets two. A task with no UI gets none. A preview is the app at that part's verified commit, served on `localhost` by the background runner, with a "what to test" note (details: [previews.md](previews.md); decision 0025, proposed). The browser never opens on its own. `--previews <mode>` chooses another mode for one task, `preview.mode` in a product's `brain/factory.json` sets the product's default, and `previews.defaultMode` in `factory.config.ts` sets the factory's (`by_kind` keeps the old rule: `per_milestone` for `new_project`, `off` otherwise). `apptoria status T-NNNN` and `apptoria plan T-NNNN --show` print what the plan implies, for example `previews: after part 2 and at the end`.
 
 ```powershell
 corepack pnpm apptoria preview                            # every preview, by task: Previews: 2 running of 3
@@ -268,7 +268,7 @@ corepack pnpm apptoria preview T-0042 --open P2           # open it (a stopped o
 corepack pnpm apptoria preview T-0042 --stop              # stop every running preview of the task (or name one: --stop P2)
 corepack pnpm apptoria preview T-0042 --now               # a preview of the newest verified commit, in any mode
 corepack pnpm apptoria preview T-0042 --feedback "Orders need a delivery date" --on P2
-corepack pnpm apptoria task "<text>" --repo <path> --previews on_demand   # off, per_milestone, every_n_tasks --every <n>, daily, on_demand
+corepack pnpm apptoria task "<text>" --repo <path> --previews on_demand   # auto, off, per_milestone, every_n_tasks --every <n>, daily, on_demand
 ```
 
 - **Only the background runner serves previews.** Preview servers are its child processes. A task run with `--foreground` while no runner runs records its previews and their notes; they start when `runner start` runs (`apptoria preview` shows `waiting for the runner`). The ready notice with the URL comes from the runner: `apptoria runner logs --notices`.
@@ -279,7 +279,7 @@ corepack pnpm apptoria task "<text>" --repo <path> --previews on_demand   # off,
 - **Cleanup.** Previews are removed when the task merges or is cancelled, and after 14 days (`previews.maxAgeDays`). The preview of the last increment lives only until the merge; give the task `--no-auto-merge` to keep it until you approve. A merge or cancel while no runner runs removes what it can; the next runner removes the rest.
 - **Feedback.** A comment is taken when the next increment is verified: a new analysis round, an updated plan that keeps the built increments, and your approval only when the scope changed. Feedback given after the last increment was verified blocks automatic merge with `feedback_pending`: the task waits at `human_review`, `apptoria review` lists the comments with a `reject --comments-file` command, and `apptoria approve` merges as asked and says the feedback was not used.
 - **What runs.** The product's own `preview`, `seed:preview`, and install commands (or those of `brain/factory.json`), with a scrubbed environment (no key, no token, no `APPTORIA_*` variable), in a fresh worktree without the product's `.env` files, after the code checks for secret files and secret values. There is no model security review before a preview in phase 1; the security reviewer still reviews the whole change before any merge.
-- **Switches.** `previews.enabled: false` in the factory config, or `APPTORIA_PREVIEWS=off` for one session, turns previews off: nothing is recorded or started (previews that run keep running until the runner stops). `apptoria config` shows the `previews` block and the provider and model of `previewNote`; `apptoria cost --by machine` shows the notes as `previewNote` (well under $0.10 each).
+- **Switches.** `previews.enabled: false` in the factory config, or `APPTORIA_PREVIEWS=off` for one session, turns previews off whatever the mode of the task: nothing is recorded or started (previews that run keep running until the runner stops). `apptoria config` shows the `previews` block and the provider and model of `previewNote`; `apptoria cost --by machine` shows the notes as `previewNote` (well under $0.10 each).
 
 ## 13. File turns and syncing
 

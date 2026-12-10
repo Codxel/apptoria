@@ -180,7 +180,8 @@ export type TaskDetail = {
   /** The task's failure records (`failures.jsonl`) by class, as recorded. */
   failureClasses?: Partial<Record<FailureClass, number>>;
   /** The preview mode, one line per preview, and the feedback line (milestone 6 design 11.2). */
-  previews?: { mode: string; lines: string[]; feedback: string };
+  /** `planned`: milestone 8 item 35, for example `previews: after part 2 and at the end`. */
+  previews?: { mode: string; lines: string[]; feedback: string; planned?: string };
   /** Expected files, the turn, the build start, syncs (milestone 7 design 9.2), after `Branch:`. */
   turnLines?: string[];
 };
@@ -274,6 +275,7 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   if (detail.previews) {
     const p = detail.previews;
     lines.push(`Previews: ${p.mode}${p.lines.length === 0 ? ", none yet" : ""}`);
+    if (p.planned) lines.push(`  ${p.planned}`);
     lines.push(...p.lines);
     if (p.lines.length > 0) lines.push(p.feedback);
   }

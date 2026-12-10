@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CommitAuthorSchema } from "./commit-author.js";
+import { PREVIEW_DEFAULT_MODES } from "./task.js";
 
 /** Every machine that runs a model. See section 4 of docs/architecture.md. */
 export const MACHINES = [
@@ -194,6 +195,11 @@ export const FactoryConfigSchema = z
     previews: z
       .strictObject({
         enabled: z.boolean().optional(),
+        /**
+         * Default mode of a new task when neither `--previews` nor the product sets one
+         * (milestone 8 item 35, default `auto`); `by_kind` is the milestone 6 rule.
+         */
+        defaultMode: z.enum(PREVIEW_DEFAULT_MODES).optional(),
         /** Previews running at once (default 3). */
         maxRunning: z.number().int().min(1).optional(),
         /** Ports the previews listen on, `[from, to]` (default 4300 to 4399). */

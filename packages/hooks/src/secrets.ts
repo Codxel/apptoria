@@ -118,7 +118,6 @@ export function globSegmentToRegExp(segment: string): RegExp | null {
       i = end;
     } else if (c === "{") {
       braceDepth++;
-      if (braceDepth > 1) return null;
       out += "(?:";
     } else if (c === "}" && braceDepth > 0) {
       braceDepth--;
@@ -162,6 +161,50 @@ export function isSecretGlob(pattern: string): boolean {
     const re = globSegmentToRegExp(segment);
     if (re === null) return true;
     if (SECRET_SAMPLES.some((sample) => re.test(sample))) return true;
+  }
+  return false;
+}
+
+/**
+ * Ordinary file names of the kinds secret files also have. A search pattern whose wildcard
+ * segment matches one of these is a general search (`*.json`, `*.{ts,json}`), not one aimed at a
+ * secret (milestone 8 item 33). `.env.example` is left out on purpose: `.env*` stays refused.
+ */
+const ORDINARY_SAMPLES = [
+  "package.json",
+  "tsconfig.json",
+  "index.ts",
+  "index.js",
+  "app.tsx",
+  "index.html",
+  "styles.css",
+  "README.md",
+  "config.yaml",
+  "data.yml",
+  "notes.txt",
+  ".gitignore",
+];
+
+/**
+ * True when the pattern of a file-name search (the Glob tool's `pattern`) is aimed at secret
+ * files (rule G2, milestone 8 item 33). A literal secret name still counts, and so does a
+ * wildcard segment that matches a secret name and no ordinary file name (`*.pem`, `.env*`,
+ * `id_*`). A wildcard segment that also matches ordinary files (`*.json`, `*.{ts,json}`) is a
+ * general search and is allowed; reading a secret file it lists is still refused by Read.
+ */
+export function isSecretSearchGlob(pattern: string): boolean {
+  const segments = splitSegments(pattern);
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i] ?? "";
+    if (!GLOB_CHARS.test(segment)) {
+      if (isSecretName(segment) || isGcloudConfig(segments, i)) return true;
+      continue;
+    }
+    if (/^\*+$/.test(segment)) continue;
+    const re = globSegmentToRegExp(segment);
+    if (re === null) return true;
+    if (!SECRET_SAMPLES.some((sample) => re.test(sample))) continue;
+    if (!ORDINARY_SAMPLES.some((sample) => re.test(sample))) return true;
   }
   return false;
 }

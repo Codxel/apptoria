@@ -91,7 +91,9 @@ export const ProjectVerifyConfigSchema = z.strictObject({
   preview: z
     .strictObject({
       /** Default mode for tasks of this product. */
-      mode: z.enum(["off", "per_milestone", "every_n_tasks", "daily", "on_demand"]).optional(),
+      mode: z
+        .enum(["auto", "off", "per_milestone", "every_n_tasks", "daily", "on_demand"])
+        .optional(),
       n: z.number().int().min(1).optional(),
       /** For example "npm run preview". */
       start: z.string().min(1).optional(),

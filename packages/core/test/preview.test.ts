@@ -7,6 +7,7 @@ import { classifyFailureRecord, type FailureRecord } from "../src/failure-record
 import { assertClientSafe, findLeaks } from "../src/leak-filter.js";
 import { type ApprovalReason, ApprovalReasonSchema, feedbackPlanReasons } from "../src/plan.js";
 import {
+  autoPreviewParts,
   checkPreviewSource,
   PREVIEW_DEFAULTS,
   type PreviewDueInput,
@@ -14,6 +15,7 @@ import {
   PreviewRequestSchema,
   PreviewSchema,
   pickPort,
+  plannedPreviewsText,
   previewDue,
   previewEnv,
   previewLabel,
@@ -88,6 +90,98 @@ describe("previewDue (K1)", () => {
       trigger: "every_n_tasks",
     });
     expect(due({ ...every, unit: { ...last, isLast: false }, projectCount: 5 }).due).toBe(false);
+  });
+});
+
+describe("previewDue in mode auto (milestone 8 item 35)", () => {
+  const base: PreviewDueInput = {
+    enabled: true,
+    config: { mode: "auto" },
+    unit: { kind: "increment", usable: true, isLast: false },
+    hasUi: true,
+    requested: false,
+    startOfToday: "2026-12-08T00:00:00.000Z",
+  };
+  const part = (index: number, total: number, usable = true) =>
+    ({ kind: "increment", usable, isLast: index === total, index, total }) as const;
+  /** Walks a plan as the orchestrator does: each due part becomes the newest preview. */
+  const walk = (total: number, unusable: number[] = [], hasUi = true): number[] => {
+    const parts: number[] = [];
+    for (let index = 1; index <= total; index++) {
+      const result = previewDue({
+        ...base,
+        hasUi,
+        unit: part(index, total, !unusable.includes(index)),
+        ...(parts.length > 0 ? { lastPreviewPart: parts.at(-1) as number } : {}),
+      });
+      if (result.due) {
+        expect(result.trigger).toBe("auto");
+        parts.push(index);
+      }
+    }
+    return parts;
+  };
+
+  it("previews after every second part and after the last, once for a part that is both", () => {
+    expect(walk(1)).toEqual([1]);
+    expect(walk(2)).toEqual([2]);
+    expect(walk(3)).toEqual([2, 3]);
+    expect(walk(4)).toEqual([2, 4]);
+    expect(walk(5)).toEqual([2, 4, 5]);
+    expect(walk(6)).toEqual([2, 4, 6]);
+  });
+
+  it("gives no preview to a task without UI, and treats an unknown UI as none", () => {
+    expect(walk(3, [], false)).toEqual([]);
+    const { hasUi: _hasUi, ...noUi } = base;
+    expect(previewDue({ ...noUi, unit: part(1, 1) }).due).toBe(false);
+  });
+
+  it("moves an intermediate preview to the next usable part; the last part is always due", () => {
+    expect(walk(3, [2])).toEqual([3]);
+    expect(walk(5, [2])).toEqual([3, 4, 5]);
+    expect(walk(6, [2, 3])).toEqual([4, 6]);
+    expect(walk(2, [2])).toEqual([2]);
+    expect(walk(1, [1])).toEqual([1]);
+  });
+
+  it("does not repeat a slot an earlier preview covered", () => {
+    expect(previewDue({ ...base, unit: part(2, 5), lastPreviewPart: 2 }).due).toBe(false);
+    expect(previewDue({ ...base, unit: part(3, 5), lastPreviewPart: 2 }).due).toBe(false);
+    expect(previewDue({ ...base, unit: part(4, 5), lastPreviewPart: 2 }).due).toBe(true);
+  });
+
+  it("keeps the earlier rules: off globally, a request, a fix round", () => {
+    expect(previewDue({ ...base, enabled: false, unit: part(1, 1) }).due).toBe(false);
+    expect(previewDue({ ...base, hasUi: false, requested: true })).toMatchObject({
+      due: true,
+      trigger: "on_demand",
+    });
+    expect(previewDue({ ...base, unit: { kind: "fix", usable: true, isLast: true } }).due).toBe(
+      false,
+    );
+  });
+
+  it("lists the parts a plan implies, and says it in words", () => {
+    expect(autoPreviewParts(1)).toEqual([1]);
+    expect(autoPreviewParts(2)).toEqual([2]);
+    expect(autoPreviewParts(5)).toEqual([2, 4, 5]);
+    expect(plannedPreviewsText({ mode: "auto" }, 3, true)).toBe("after part 2 and at the end");
+    expect(plannedPreviewsText({ mode: "auto" }, 5, true)).toBe("after parts 2, 4, and at the end");
+    expect(plannedPreviewsText({ mode: "auto" }, 2, true)).toBe("at the end");
+    expect(plannedPreviewsText({ mode: "auto" }, 3)).toBe(
+      "if the task changes UI: after part 2 and at the end",
+    );
+    expect(plannedPreviewsText({ mode: "auto" }, 3, false)).toBe("none (the task changes no UI)");
+    expect(plannedPreviewsText({ mode: "per_milestone" }, 3, true)).toBeUndefined();
+  });
+
+  it("is the default mode of the preview settings and can be configured", () => {
+    expect(previewSettings().defaultMode).toBe("auto");
+    expect(previewSettings({ previews: { defaultMode: "by_kind" } }).defaultMode).toBe("by_kind");
+    expect(
+      FactoryConfigSchema.safeParse({ ...factoryConfig, previews: { defaultMode: "x" } }).success,
+    ).toBe(false);
   });
 });
 
@@ -188,10 +282,15 @@ describe("preview configuration (K3)", () => {
       mode: "every_n_tasks",
       n: 3,
     });
-    expect(resolvePreviewConfig(undefined, undefined, "new_project")).toEqual({
+    expect(resolvePreviewConfig(undefined, undefined, "new_project")).toEqual({ mode: "auto" });
+    expect(resolvePreviewConfig(undefined, {}, "feature")).toEqual({ mode: "auto" });
+    expect(resolvePreviewConfig(undefined, {}, "feature", "by_kind")).toEqual({ mode: "off" });
+    expect(resolvePreviewConfig(undefined, undefined, "new_project", "by_kind")).toEqual({
       mode: "per_milestone",
     });
-    expect(resolvePreviewConfig(undefined, {}, "feature")).toEqual({ mode: "off" });
+    expect(resolvePreviewConfig(undefined, { mode: "auto" }, "feature", "off")).toEqual({
+      mode: "auto",
+    });
     expect(() => resolvePreviewConfig(undefined, { mode: "every_n_tasks" }, "feature")).toThrow(
       /needs n/,
     );

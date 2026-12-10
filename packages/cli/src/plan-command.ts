@@ -8,6 +8,7 @@ import {
 import type { Composed } from "./compose.js";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
+import { plannedPreviewsLine } from "./preview-view.js";
 import {
   continueAndReport,
   FOREGROUND_OPTION,
@@ -92,6 +93,12 @@ export async function planCommand(argv: string[], io: Io): Promise<number> {
       if (reasons === undefined) io.out("Approval reasons: unknown (analysis or spec missing)");
       else if (reasons.length === 0) io.out("Approval reasons: none (approved automatically)");
       else io.out(`Approval reasons: ${reasons.join(", ")}`);
+      const planned = await plannedPreviewsLine(
+        app.runLog,
+        { tenantId: env.tenantId, taskId: id },
+        record,
+      );
+      if (planned) io.out(planned);
       if (record.state === "plan_review") {
         io.out(`Approve: ${prefix} plan ${id} --approve`);
         io.out(

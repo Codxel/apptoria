@@ -40,6 +40,7 @@ export {
   isSecretGlob,
   isSecretName,
   isSecretPath,
+  isSecretSearchGlob,
   splitSegments,
 } from "./secrets.js";
 export {

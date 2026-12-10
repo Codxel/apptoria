@@ -51,6 +51,8 @@ export const TaskPrioritySchema = z.enum(["low", "normal", "urgent"]);
 /** Preview frequency chosen by the requester. See docs/previews.md. */
 export const PreviewConfigSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("off") }),
+  /** Milestone 8 item 35 (decision 0029): by plan size, only when the task changes UI. */
+  z.object({ mode: z.literal("auto") }),
   z.object({ mode: z.literal("per_milestone") }),
   z.object({ mode: z.literal("every_n_tasks"), n: z.number().int().min(1) }),
   z.object({ mode: z.literal("daily") }),
@@ -58,9 +60,43 @@ export const PreviewConfigSchema = z.discriminatedUnion("mode", [
 ]);
 export type PreviewConfig = z.infer<typeof PreviewConfigSchema>;
 
-/** Default previews: `per_milestone` for new projects, `off` for everything else. */
-export function defaultPreviewConfig(kind: TaskKind): PreviewConfig {
-  return kind === "new_project" ? { mode: "per_milestone" } : { mode: "off" };
+/** Every preview mode, in the order help texts list them. */
+export const PREVIEW_MODES = [
+  "auto",
+  "off",
+  "per_milestone",
+  "every_n_tasks",
+  "daily",
+  "on_demand",
+] as const satisfies readonly PreviewConfig["mode"][];
+
+/**
+ * The factory's default preview mode (`previews.defaultMode` in the config): a mode without a
+ * count, or `by_kind` for the milestone 6 rule (`per_milestone` for new projects, `off` for
+ * everything else).
+ */
+export const PREVIEW_DEFAULT_MODES = [
+  "auto",
+  "off",
+  "per_milestone",
+  "daily",
+  "on_demand",
+  "by_kind",
+] as const;
+export type PreviewDefaultMode = (typeof PREVIEW_DEFAULT_MODES)[number];
+
+/**
+ * Default previews (milestone 8 item 35, decision 0029): `auto` for every task kind. A factory
+ * config may choose another default; `by_kind` keeps the milestone 6 rule.
+ */
+export function defaultPreviewConfig(
+  kind: TaskKind,
+  defaultMode: PreviewDefaultMode = "auto",
+): PreviewConfig {
+  if (defaultMode === "by_kind") {
+    return kind === "new_project" ? { mode: "per_milestone" } : { mode: "off" };
+  }
+  return { mode: defaultMode };
 }
 
 /** The product default of `brain/factory.json` (`preview.mode` and `preview.n`). */
@@ -71,12 +107,13 @@ export type ProductPreviewDefault = {
 
 /**
  * Pure (milestone 6 design 3.6). The `--previews` flag, else the product's `preview.mode`, else
- * `defaultPreviewConfig(kind)`. Throws when `every_n_tasks` has no `n`.
+ * `defaultPreviewConfig(kind, defaultMode)`. Throws when `every_n_tasks` has no `n`.
  */
 export function resolvePreviewConfig(
   flag: PreviewConfig | undefined,
   product: ProductPreviewDefault | undefined,
   kind: TaskKind,
+  defaultMode?: PreviewDefaultMode,
 ): PreviewConfig {
   if (flag) return PreviewConfigSchema.parse(flag);
   if (product?.mode) {
@@ -89,7 +126,7 @@ export function resolvePreviewConfig(
       throw new Error("previews mode every_n_tasks needs n (a whole number, 1 or more)");
     return parsed.data;
   }
-  return defaultPreviewConfig(kind);
+  return defaultPreviewConfig(kind, defaultMode);
 }
 
 export const TaskSchema = z.object({

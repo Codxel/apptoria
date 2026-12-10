@@ -68,6 +68,7 @@ import {
   feedbackLine,
   feedbackState,
   isServed,
+  plannedPreviewsLine,
   previewModeText,
   previewStatusLines,
 } from "./preview-view.js";
@@ -119,10 +120,11 @@ Commands:
       --foreground                              Run it in this terminal, even when a runner runs
       --priority low|normal|urgent              Order in the runner's queue (default normal)
       --no-auto-merge                           Never merge it on its own, even when low risk
-      --previews off|per_milestone|every_n_tasks|daily|on_demand
+      --previews auto|off|per_milestone|every_n_tasks|daily|on_demand
                                                 When to make a local preview (default: the
-                                                product's brain/factory.json, else per_milestone
-                                                for new_project and off otherwise)
+                                                product's brain/factory.json, else auto: for a
+                                                task that changes UI, after every second part
+                                                of the plan and after the last one)
       --every <n>                               With every_n_tasks: preview every nth task
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
@@ -502,6 +504,7 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
     });
     const shownRows = previewRows.filter((r) => r.status !== "removed");
     const showPreviews = record.task.previews.mode !== "off" || previewRows.length > 0;
+    const planned = await plannedPreviewsLine(runLog, ref, record);
     const brainWaiting = proposal.success
       ? proposal.data.entries.some(
           (e) => e.status === "pending_approval" || e.status === "pending_apply",
@@ -531,6 +534,7 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
                   mode: previewModeText(record),
                   lines: previewStatusLines(shownRows, liveRunnerId),
                   feedback: feedbackLine(await feedbackState(runLog, ref)),
+                  ...(planned ? { planned } : {}),
                 },
               }
             : {}),

@@ -155,7 +155,9 @@ describe("apptoria review, approve, status, and task with risk (fake engine)", {
     expect(
       await run(["task", "change the welcome text", "--repo", repo, "--no-auto-merge"], c.io),
     ).toBe(0);
-    expect(c.text()).toContain("project manual-app, budget $5, no automatic merge)");
+    expect(c.text()).toContain(
+      "project manual-app, budget $5, no automatic merge, previews: auto)",
+    );
     expect(c.text()).toContain("Budget: $5.00 (default for chore)");
     expect(c.text()).toContain(
       "T-0002 is human_review: Risk low, not merged automatically: automatic merge is off. Waiting for your review. Branch factory/T-0002-change-the-welcome-text",

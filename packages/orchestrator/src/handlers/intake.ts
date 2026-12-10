@@ -6,6 +6,7 @@ import {
   type ProductPreviewDefault,
   type Project,
   ProjectVerifyConfigSchema,
+  previewSettings,
   resolvePreviewConfig,
   resolveTaskBudget,
   type Task,
@@ -108,7 +109,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
     priority: "normal",
     requestedBy,
     budgetUsd: provisionalBudget,
-    previews: defaultPreviewConfig(provisionalKind),
+    previews: defaultPreviewConfig(provisionalKind, previewSettings(d.config).defaultMode),
     language: input.language ?? "en",
     createdAt: startedAt.toISOString(),
   };
@@ -149,6 +150,7 @@ export async function createTaskImpl(d: Resolved, input: CreateTaskInput): Promi
       previewFlag,
       previewFlag ? undefined : await productPreviewDefault(d, input.project),
       kind,
+      previewSettings(d.config).defaultMode,
     ),
     language,
   });

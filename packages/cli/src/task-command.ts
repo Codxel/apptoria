@@ -10,6 +10,7 @@ import {
   leaseIsDead,
   loadRuntimeEnv,
   NON_RETRYABLE,
+  PREVIEW_MODES,
   type PreviewConfig,
   PreviewConfigSchema,
   type RiskLevel,
@@ -145,14 +146,6 @@ export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
   return !noInput && Boolean(io.isTTY ?? false);
 }
 
-const PREVIEW_MODES: readonly PreviewConfig["mode"][] = [
-  "off",
-  "per_milestone",
-  "every_n_tasks",
-  "daily",
-  "on_demand",
-];
-
 /**
  * `--previews <mode> [--every <n>]` (milestone 6 design 11.2): `--every` is required with
  * `every_n_tasks` and refused otherwise. Undefined without `--previews`.
@@ -279,10 +272,8 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     const t = created.task;
     const urgency = t.priority === "normal" ? "" : `, priority ${t.priority}`;
     const manualMerge = values["no-auto-merge"] ? ", no automatic merge" : "";
-    const previewMode =
-      t.previews.mode === "off"
-        ? ""
-        : `, previews: ${t.previews.mode}${t.previews.mode === "every_n_tasks" ? ` every ${t.previews.n}` : ""}`;
+    // Milestone 8 item 35: the mode is always printed.
+    const previewMode = `, previews: ${t.previews.mode}${t.previews.mode === "every_n_tasks" ? ` every ${t.previews.n}` : ""}`;
     io.out(
       `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge}${previewMode})`,
     );

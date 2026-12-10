@@ -242,6 +242,9 @@ describe("apptoria preview (in process, fake engine)", { timeout: 180_000 }, () 
       repo,
       "--kind",
       "new_project",
+      // Milestone 8 item 35: the default is auto now; this suite is about per_milestone.
+      "--previews",
+      "per_milestone",
       "--foreground",
       "--no-input",
     ]);
@@ -427,7 +430,7 @@ describe("apptoria preview (in process, fake engine)", { timeout: 180_000 }, () 
       "--foreground",
       "--no-input",
     ]);
-    expect(off.text).toContain("budget $25)");
+    expect(off.text).toContain("budget $25, previews: off)");
     expect((await cli(["plan", "T-0002", "--approve", "--foreground"])).code).toBe(2);
     expect((await cli(["preview", "T-0002"])).text).toBe("T-0002 has no previews (mode off).");
     const recorded = await cli(["preview", "T-0002", "--now"]);
@@ -552,7 +555,7 @@ describe("apptoria preview (in process, fake engine)", { timeout: 180_000 }, () 
   it("prints the previews block of config and the preview lines of doctor", async () => {
     const config = await cli(["config"]);
     expect(config.text).toContain(
-      'previews: {"enabled":true,"maxRunning":3,"portRange":[4350,4359]',
+      'previews: {"enabled":true,"defaultMode":"auto","maxRunning":3,"portRange":[4350,4359]',
     );
     expect(config.text).toContain("preview note: anthropic/claude-opus-5-5, max $1 per note");
     const off = await cli(["config"], { APPTORIA_PREVIEWS: "off" });

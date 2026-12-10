@@ -2,7 +2,7 @@
 
 ## What they're for
 
-A preview is a usable mini version of the app that the Operator can try in a browser while the factory keeps building. It lets the requester try the progress, catch misunderstandings early, and give feedback before the work is finished. It is optional and the requester chooses the frequency. Decision 0025 (proposed) records how phase 1 does it; this page describes what is built.
+A preview is a usable mini version of the app that the Operator can try in a browser while the factory keeps building. It lets the requester try the progress, catch misunderstandings early, and give feedback before the work is finished. By default the number of previews follows the size of the plan (`auto`, below); the requester can choose another frequency or none. Decision 0025 (proposed) records how phase 1 does it; this page describes what is built.
 
 ## Configuration
 
@@ -10,8 +10,9 @@ Each task has a preview mode, stored with the task:
 
 ```ts
 type PreviewConfig =
-  | { mode: "off" }              // no previews (default for feature, bugfix, and chore)
-  | { mode: "per_milestone" }    // one per usable increment of the plan (default for new_project)
+  | { mode: "auto" }             // by plan size, only when the task changes UI (default for every kind)
+  | { mode: "off" }              // no previews
+  | { mode: "per_milestone" }    // one per usable increment of the plan
   | { mode: "every_n_tasks"; n: number } // the last increment of every nth task of the product
   | { mode: "daily" }            // at most one per local day and task, when an increment is verified
   | { mode: "on_demand" };       // only when asked: apptoria preview T-0042 --now
@@ -25,11 +26,24 @@ The mode comes from, in this order:
    { "preview": { "mode": "per_milestone", "start": "npm run preview", "seed": "npm run seed:preview", "path": "/" } }
    ```
    `start`, `seed`, `install`, `path` (the page `--open` opens), `readyTimeoutMs`, and `publicEnvPrefixes` (for example `["NEXT_PUBLIC_"]`) are optional; the commands are read at the preview's commit. No agent can write `brain/factory.json`.
-3. `per_milestone` for a `new_project` task, `off` otherwise.
+3. `previews.defaultMode` in `factory.config.ts`: `auto` when it is not set (milestone 8, decision 0029). `by_kind` keeps the rule of milestone 6 (`per_milestone` for a `new_project` task, `off` otherwise); `off`, `per_milestone`, `daily`, and `on_demand` are also accepted.
 
-`apptoria preview T-0042 --now` asks for a preview in any mode, `off` included. `previews.enabled: false` in `factory.config.ts`, or `APPTORIA_PREVIEWS=off` for one session, turns previews off: nothing is recorded or started.
+`apptoria task` prints the mode of the new task.
 
-Factory settings (`previews` in `factory.config.ts`, defaults shown): `maxRunning: 3`, `portRange: [4300, 4399]`, `maxAgeDays: 14`, `maxWorktrees: 6`, `readyTimeoutMs: 120000`, `installTimeoutMs: 600000`, `seedTimeoutMs: 120000`, `openWaitMs: 180000`, `requireLoopback: true`, `noteMaxSteps: 8`.
+### Automatic previews (`auto`)
+
+The number of previews follows the size of the plan (decision 0029). The plan's increments are its "parts", numbered from 1.
+
+- Only a task that changes UI gets previews. The test is the one the UI and UX reviewers use: `ui.enabled` in `brain/factory.json` decides when set, a `ui.start` means yes, otherwise a changed UI file (`.html`, `.css`, `.tsx`, `.vue`, and similar) on the task branch or a criterion checked by screenshot. A task with no UI gets none.
+- A preview is due after every second part (2, 4, 6, ...) and after the last part. A part that is both gives one preview. So a plan of 1 or 2 parts gives one preview, at the end; 3 parts give two (after part 2 and at the end); 5 parts give three (after 2, after 4, and at the end).
+- An intermediate preview needs a usable increment. When part 2 is not usable, the preview moves to the next usable part. The preview after the last part is always due.
+- Fix rounds never get one, as in the other modes (only `--now` makes one).
+
+`apptoria status T-0042` and `apptoria plan T-0042 --show` say what the plan implies, for example `previews: after part 2 and at the end`. Before the task has changed a file, the line starts with `if the task changes UI:` unless a criterion is checked by screenshot.
+
+`apptoria preview T-0042 --now` asks for a preview in any mode, `off` included. `previews.enabled: false` in `factory.config.ts`, or `APPTORIA_PREVIEWS=off` for one session, turns previews off whatever the mode of the task: nothing is recorded or started.
+
+Factory settings (`previews` in `factory.config.ts`, defaults shown): `defaultMode: "auto"`, `maxRunning: 3`, `portRange: [4300, 4399]`, `maxAgeDays: 14`, `maxWorktrees: 6`, `readyTimeoutMs: 120000`, `installTimeoutMs: 600000`, `seedTimeoutMs: 120000`, `openWaitMs: 180000`, `requireLoopback: true`, `noteMaxSteps: 8`.
 
 ## How it fits the flow
 
@@ -120,7 +134,7 @@ The `previewNote` machine (Sonnet 5.5, effort low, at most $0.25 per note) write
 | `apptoria preview T-0042 --stop [P2]` | Stops one preview, or every running one of the task |
 | `apptoria preview T-0042 --now` | A preview of the newest verified commit, in any mode |
 | `apptoria preview T-0042 --feedback "<text>" [--on P2]` | A comment for the next analysis (or `--feedback-file <path>`) |
-| `apptoria task ... --previews <mode> [--every <n>]` | The mode of a new task |
+| `apptoria task ... --previews <mode> [--every <n>]` | The mode of a new task (`auto`, `off`, `per_milestone`, `every_n_tasks`, `daily`, `on_demand`) |
 
 `apptoria status` lists the previews that run, `apptoria runner status` shows their ports, `apptoria doctor` checks the port range and the browser command, and `apptoria config` shows the `previews` settings.
 

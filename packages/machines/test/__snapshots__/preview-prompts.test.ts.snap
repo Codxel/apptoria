@@ -111,7 +111,7 @@ This task has previews: the requester tries the app after verified increments. M
 - \`PREVIEW.md\` at the repository root lists the test users and what the sample data contains.
 - A preview does not read \`.env\` files. Settings come from the environment and from defaults in the code.
 If these already exist, keep them working.",
-  "promptVersion": "a4c5530fc215",
+  "promptVersion": "62b8659d50e8",
 }
 `;
 

@@ -5,7 +5,7 @@ import { findLeaks, type LeakOptions } from "./leak-filter.js";
 import type { ProjectVerifyConfig } from "./project.js";
 import { SECRET_PATTERNS } from "./secret-patterns.js";
 import type { Spec } from "./spec.js";
-import type { PreviewConfig } from "./task.js";
+import type { PreviewConfig, PreviewDefaultMode } from "./task.js";
 
 /**
  * Local previews (milestone 6). Schemas of the preview record, the feedback and request files,
@@ -24,7 +24,13 @@ export const PREVIEW_STATUSES = [
   "removed",
 ] as const;
 export const PREVIEW_DESIRED = ["running", "stopped", "removed"] as const;
-export const PREVIEW_TRIGGERS = ["per_milestone", "every_n_tasks", "daily", "on_demand"] as const;
+export const PREVIEW_TRIGGERS = [
+  "per_milestone",
+  "every_n_tasks",
+  "daily",
+  "on_demand",
+  "auto",
+] as const;
 export const PREVIEW_STOP_REASONS = ["operator", "evicted", "runner_stopped", "exited"] as const;
 export const PREVIEW_REMOVE_REASONS = ["merged", "cancelled", "expired"] as const;
 export const PREVIEW_FAILURE_REASONS = [
@@ -212,6 +218,7 @@ export type PreviewPatch = Partial<
 /** Preview settings (design 3.6). `previews` in the factory config overrides them. */
 export const PREVIEW_DEFAULTS = {
   enabled: true,
+  defaultMode: "auto" as PreviewDefaultMode,
   maxRunning: 3,
   portRange: [4300, 4399] as readonly [number, number],
   maxAgeDays: 14,
@@ -228,6 +235,7 @@ export const PREVIEW_DEFAULTS = {
 
 export type PreviewSettings = {
   enabled: boolean;
+  defaultMode: PreviewDefaultMode;
   maxRunning: number;
   portRange: [number, number];
   maxAgeDays: number;
@@ -261,7 +269,24 @@ export type PreviewDueInput = {
   enabled: boolean;
   /** `task.previews`. */
   config: PreviewConfig;
-  unit: { kind: "increment" | "fix"; usable: boolean; isLast: boolean };
+  /**
+   * The verified unit. `index` and `total` count the plan's increments ("parts") from 1; they
+   * matter only to `auto` (milestone 8 item 35).
+   */
+  unit: {
+    kind: "increment" | "fix";
+    usable: boolean;
+    isLast: boolean;
+    index?: number;
+    total?: number;
+  };
+  /** `auto`: the task changes UI (the reviewers' detection). Undefined counts as false. */
+  hasUi?: boolean;
+  /**
+   * `auto`: the highest part number (from 1) of an earlier preview of this task, or undefined
+   * when there is none.
+   */
+  lastPreviewPart?: number;
   /** `previews/request.json` exists. */
   requested: boolean;
   /** When the newest preview of this task was requested. */
@@ -284,6 +309,8 @@ export function previewDue(input: PreviewDueInput): PreviewDue {
     case "off":
     case "on_demand":
       return { due: false, why: `mode ${config.mode}` };
+    case "auto":
+      return autoPreviewDue(input);
     case "per_milestone":
       return unit.usable
         ? { due: true, trigger: "per_milestone", why: "per_milestone" }
@@ -303,6 +330,64 @@ export function previewDue(input: PreviewDueInput): PreviewDue {
         : { due: false, why: `every_n_tasks (${count} of ${config.n})` };
     }
   }
+}
+
+/**
+ * Milestone 8 item 35 (decision 0029). Only a task that changes UI. A preview after every second
+ * part (2, 4, 6, ...) and after the last part; a part that is both gives one. An intermediate
+ * preview needs a usable part: a missed slot moves to the next usable part. The last part is
+ * always due.
+ */
+function autoPreviewDue(input: PreviewDueInput): PreviewDue {
+  const { unit } = input;
+  if (input.hasUi !== true) return { due: false, why: "auto: the task changes no UI" };
+  if (unit.isLast) return { due: true, trigger: "auto", why: "auto: the last part" };
+  const part = unit.index ?? 1;
+  // The newest slot (an even part) reached so far, and whether a preview already covered it.
+  const slot = part - (part % 2);
+  if (slot === 0 || slot <= (input.lastPreviewPart ?? 0)) {
+    return { due: false, why: `auto: no preview after part ${part}` };
+  }
+  if (!unit.usable) {
+    return { due: false, why: `auto: part ${part} is not usable; the preview moves on` };
+  }
+  return {
+    due: true,
+    trigger: "auto",
+    why:
+      slot === part ? `auto: after part ${part}` : `auto: after part ${part} (moved from ${slot})`,
+  };
+}
+
+/**
+ * Pure. The parts after which `auto` plans a preview for a plan of `total` parts, assuming every
+ * part is usable: every even part and the last one.
+ */
+export function autoPreviewParts(total: number): number[] {
+  const parts: number[] = [];
+  for (let part = 2; part < total; part += 2) parts.push(part);
+  if (total >= 1) parts.push(total);
+  return parts;
+}
+
+/**
+ * Pure. What `status` and `plan --show` say about the previews a plan implies, for example
+ * `after part 2 and at the end`. Undefined for modes other than `auto`.
+ */
+export function plannedPreviewsText(
+  config: PreviewConfig,
+  total: number,
+  hasUi?: boolean,
+): string | undefined {
+  if (config.mode !== "auto") return undefined;
+  if (hasUi === false) return "none (the task changes no UI)";
+  if (total === 0) return undefined;
+  const parts = autoPreviewParts(total).filter((p) => p !== total);
+  const end = "at the end";
+  const prefix = hasUi === undefined ? "if the task changes UI: " : "";
+  if (parts.length === 0) return `${prefix}${end}`;
+  if (parts.length === 1) return `${prefix}after part ${parts[0]} and ${end}`;
+  return `${prefix}after parts ${parts.join(", ")}, and ${end}`;
 }
 
 // Commands (design 7.1).

@@ -142,5 +142,19 @@
       "covered": [],
       "summary": "Nothing new."
     }
+  ],
+  "previewNote": [
+    {
+      "summary": "This preview changes the welcome text.",
+      "steps": [
+        {
+          "title": "Read the welcome text",
+          "action": "Open the app.",
+          "expected": "You see the new welcome heading.",
+          "criteria": ["AC1"]
+        }
+      ],
+      "limitations": ["Only the heading changed."]
+    }
   ]
 }
