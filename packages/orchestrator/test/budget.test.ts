@@ -201,8 +201,8 @@ describe("budget", () => {
     expect(checkLimits(cost, config, { taskId: task.id, steps: "plan" }).ok).toBe(true);
     expect(checkLimits(cost, config, { taskId: task.id, steps: "build" })).toEqual({
       ok: false,
-      note: "Budget reserve: the next step (build) needs about $3.00 and $2.00 is left. Nothing done so far is lost. Run: apptoria resume T-0007 --add-budget 1.00",
-      reserve: { reserveUsd: 3, remainingUsd: 2, addUsd: 1 },
+      note: "Budget reserve: the next step (build) needs about $3.00 and $2.00 is left. Nothing done so far is lost. Run: apptoria resume T-0007 --add-budget 3.50 (about what the rest of the task needs)",
+      reserve: { reserveUsd: 3, remainingUsd: 2, addUsd: 3.5 },
     });
     const reviewers = checkLimits(cost, config, {
       taskId: task.id,
@@ -216,7 +216,7 @@ describe("budget", () => {
     const spentAll = { ...base, budgetUsd: 2, totalUsd: 2, activeDurationMs: 0 };
     expect(checkLimits(spentAll, config, { taskId: task.id, steps: "risk" })).toMatchObject({
       ok: false,
-      note: "Budget exhausted: spent $2.00 of $2.00. Nothing done so far is lost. Run: apptoria resume T-0007 --add-budget 0.50",
+      note: "Budget exhausted: spent $2.00 of $2.00. Nothing done so far is lost. Run: apptoria resume T-0007 --add-budget 1.00",
     });
     // Without a reserve the old minimum applies.
     expect(checkLimits(cost, config).ok).toBe(true);

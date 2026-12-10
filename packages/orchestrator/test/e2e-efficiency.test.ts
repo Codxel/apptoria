@@ -80,7 +80,7 @@ describe("milestone 8 efficiency (work package 3)", { timeout: 300_000 }, () => 
     const { id, record } = await startTask(h, "Add a greeting helper", { budgetUsd: 2.5 });
     expect(record.state).toBe("blocked");
     expect(record.note).toMatch(
-      /^Budget reserve: the next step \(build\) needs about \$3\.00 and \$2\.\d\d is left\. Nothing done so far is lost\. Run: apptoria resume T-0001 --add-budget 1\.00$/,
+      /^Budget reserve: the next step \(build\) needs about \$3\.00 and \$2\.\d\d is left\. Nothing done so far is lost\. Run: apptoria resume T-0001 --add-budget 3\.00 \(about what the rest of the task needs\)$/,
     );
     // The block came before the step: no builder call, the plan stays.
     expect(requestsOf(h, "builder")).toHaveLength(0);
@@ -110,7 +110,7 @@ describe("milestone 8 efficiency (work package 3)", { timeout: 300_000 }, () => 
     const { record } = await startTask(h, "Add a greeting helper", { budgetUsd: 1.2 });
     expect(record.state).toBe("blocked");
     expect(record.note).toContain("the next step (4 reviewer steps) needs about $1.40");
-    expect(record.note).toContain("apptoria resume T-0001 --add-budget 0.50");
+    expect(record.note).toContain("apptoria resume T-0001 --add-budget 1.50");
     expect(requestsOf(h, "securityReviewer")).toHaveLength(0);
   });
 

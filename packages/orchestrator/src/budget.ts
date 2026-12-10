@@ -138,6 +138,48 @@ export function reserveFor(
   return Math.round(list.reduce((sum, s) => sum + stepReserve(config, s), 0) * 100) / 100;
 }
 
+/**
+ * The steps that usually still follow a step of each class before the task is done (repeat trial
+ * of milestone 8): the suggested amount covers them too, so the Operator is not asked again at
+ * the next step. An estimate: a fix round or another increment is not counted.
+ */
+const AFTER_BUILD: readonly StepClass[] = [
+  "reviewer",
+  "reviewer",
+  "reviewer",
+  "reviewer",
+  "approver",
+  "risk",
+  "learning",
+];
+const BUILD_ON: readonly StepClass[] = ["build", ...AFTER_BUILD];
+const TAIL_STEPS: Readonly<Record<StepClass, readonly StepClass[]>> = {
+  analysis: ["plan", ...BUILD_ON],
+  plan: BUILD_ON,
+  light: BUILD_ON,
+  refresh: BUILD_ON,
+  adjust: BUILD_ON,
+  build: AFTER_BUILD,
+  fix: ["reviewer", "reviewer", "approver", "risk", "learning"],
+  reviewer: ["approver", "risk", "learning"],
+  approver: ["risk", "learning"],
+  scope: ["risk", "learning"],
+  risk: ["learning"],
+  learning: [],
+  previewNote: [],
+  answer: [],
+};
+
+/** The reserve of what usually follows `steps` until the task is done (see `TAIL_STEPS`). */
+export function tailReserve(
+  config: Pick<FactoryConfig, "budget">,
+  steps: StepClass | readonly StepClass[],
+): number {
+  const list: readonly StepClass[] = typeof steps === "string" ? [steps] : steps;
+  const first = list[0];
+  return first === undefined ? 0 : reserveFor(config, TAIL_STEPS[first]);
+}
+
 /** What to add so the reserve fits: `reserve - remaining`, rounded up to the next 0.50, at least 0.50. */
 export function addBudgetUsd(reserveUsd: number, remainingUsd: number): number {
   const missing = reserveUsd - Math.max(0, remainingUsd);
@@ -157,13 +199,16 @@ export function reserveNote(input: {
   steps: StepClass | readonly StepClass[];
   reserveUsd: number;
   remainingUsd: number;
+  /** The reserve of the steps that usually follow (`tailReserve`); the command covers it too. */
+  tailUsd?: number;
 }): string {
   const list: readonly StepClass[] = typeof input.steps === "string" ? [input.steps] : input.steps;
   const counts = new Map<StepClass, number>();
   for (const s of list) counts.set(s, (counts.get(s) ?? 0) + 1);
   const what = [...counts.entries()].map(([s, n]) => (n > 1 ? `${n} ${s} steps` : s)).join(", ");
-  const add = addBudgetUsd(input.reserveUsd, input.remainingUsd);
-  return `Budget reserve: the next step (${what}) needs about $${input.reserveUsd.toFixed(2)} and $${Math.max(0, input.remainingUsd).toFixed(2)} is left. Nothing done so far is lost. Run: ${addBudgetCommand(input.taskId, add)}`;
+  const add = addBudgetUsd(input.reserveUsd + (input.tailUsd ?? 0), input.remainingUsd);
+  const rest = (input.tailUsd ?? 0) > 0 ? " (about what the rest of the task needs)" : "";
+  return `Budget reserve: the next step (${what}) needs about $${input.reserveUsd.toFixed(2)} and $${Math.max(0, input.remainingUsd).toFixed(2)} is left. Nothing done so far is lost. Run: ${addBudgetCommand(input.taskId, add)}${rest}`;
 }
 
 export function budgetNote(cost: CostSummary): string {
@@ -202,12 +247,13 @@ export function checkLimits(
   if (reserve !== undefined) {
     const reserveUsd = Math.max(MIN_STEP_BUDGET_USD, reserveFor(config, reserve.steps));
     if (left < reserveUsd) {
-      const addUsd = addBudgetUsd(reserveUsd, left);
+      const tailUsd = tailReserve(config, reserve.steps);
+      const addUsd = addBudgetUsd(reserveUsd + tailUsd, left);
       // An exhausted budget keeps its words; the command is added either way.
       const note =
         left < MIN_STEP_BUDGET_USD
           ? `${budgetNote(cost)}. Nothing done so far is lost. Run: ${addBudgetCommand(reserve.taskId, addUsd)}`
-          : reserveNote({ ...reserve, reserveUsd, remainingUsd: left });
+          : reserveNote({ ...reserve, reserveUsd, remainingUsd: left, tailUsd });
       return { ok: false, note, reserve: { reserveUsd, remainingUsd: left, addUsd } };
     }
   }
