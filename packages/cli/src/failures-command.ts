@@ -13,21 +13,21 @@ import {
   type RuntimeEnv,
   type StoredFailureRecord,
 } from "@apptoria/core";
-import { FAILURES_FILE, failureHistory } from "@apptoria/orchestrator";
+import { FAILURES_FILE, failureHistory, withRecheckedCode } from "@apptoria/orchestrator";
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
 import { parse, UsageError } from "./task-command.js";
 
 /**
- * `apptoria failures [--class defect|guidance|environment|none|all] [--project <id>] [--since
+ * `apptoria failures [--class defect|guidance|environment|none|factory_defect|all] [--project <id>] [--since
  * <date>] [--json] [--report] [--rebuild]` (milestone 5 design 5.3 and section 11): failure
  * records grouped by signature, defects by default. The class is computed again on read (rules
  * D8, D9, and G5 depend on what happened since). Nothing is sent anywhere.
  */
 
 const USAGE =
-  "Usage: apptoria failures [--class defect|guidance|environment|none|all] [--project <id>] [--since <YYYY-MM-DD>] [--json] [--report] [--rebuild]";
+  "Usage: apptoria failures [--class defect|guidance|environment|none|factory_defect|all] [--project <id>] [--since <YYYY-MM-DD>] [--json] [--report] [--rebuild]";
 
 /** Records of one signature. */
 export type FailureGroup = {
@@ -44,6 +44,8 @@ export type FailureGroup = {
   summary: string;
   firstAt: string;
   lastAt: string;
+  /** Milestone 8 item 34: what the records' failed steps cost, when known. */
+  costUsd: number;
 };
 
 /** Groups records (newest first) by signature; each group takes the class of its newest record. */
@@ -68,10 +70,12 @@ export function groupFailures(
         summary: r.summary,
         firstAt: r.at,
         lastAt: r.at,
+        costUsd: 0,
       };
       groups.set(r.signature, g);
     }
     g.count += 1;
+    g.costUsd += r.costUsd ?? 0;
     if (!g.tasks.includes(r.taskId)) g.tasks.push(r.taskId);
     if (!g.projects.includes(r.projectId)) g.projects.push(r.projectId);
     if (r.at < g.firstAt) g.firstAt = r.at;
@@ -83,7 +87,18 @@ export function groupFailures(
     }
   }
   for (const g of groups.values()) g.tasks.sort();
-  return [...groups.values()].sort((a, b) => b.count - a.count || (a.lastAt < b.lastAt ? 1 : -1));
+  // Milestone 8 item 34: grouped by class, factory defects first.
+  const order: readonly FailureClass[] = [
+    "factory_defect",
+    "defect",
+    "guidance",
+    "environment",
+    "none",
+  ];
+  const first = (g: FailureGroup) => order.indexOf(g.class);
+  return [...groups.values()].sort(
+    (a, b) => first(a) - first(b) || b.count - a.count || (a.lastAt < b.lastAt ? 1 : -1),
+  );
 }
 
 /** The lines of one group, for the terminal and the report. */
@@ -93,6 +108,7 @@ export function renderGroup(g: FailureGroup): string[] {
     `${g.signature}  ${g.class} ${g.rule}  ${g.count} record${g.count === 1 ? "" : "s"} in ${g.tasks.length} task${g.tasks.length === 1 ? "" : "s"}  ${where}`,
     `  Tasks: ${g.tasks.join(", ")}  (${g.projects.join(", ")})`,
   ];
+  if (g.costUsd > 0) lines.push(`  Cost: $${g.costUsd.toFixed(2)}`);
   if (g.denied.length > 0) {
     lines.push(
       `  Denied tools: ${g.denied.map((d) => `${d.tool} x${d.count} (${d.ruleId})`).join(", ")}`,
@@ -143,7 +159,8 @@ async function classified(
   const out: StoredFailureRecord[] = [];
   for (const r of records) {
     const history = await failureHistory(store, r, { stored: true });
-    const c = classifyFailureRecord(r, history, { defectRepeatTasks });
+    // Milestone 8 item 34: a refusal the current tool rules allow is a factory defect.
+    const c = classifyFailureRecord(withRecheckedCode(r), history, { defectRepeatTasks });
     out.push({ ...r, class: c.class, classRule: c.rule });
   }
   return out;
@@ -243,6 +260,8 @@ export async function failuresCommand(argv: string[], io: Io): Promise<number> {
       number
     >;
     for (const r of records) counts[r.class] += 1;
+    const factory = records.filter((r) => r.class === "factory_defect");
+    const factoryCost = factory.reduce((sum, r) => sum + (r.costUsd ?? 0), 0);
     const shown = records.filter((r) => wanted === "all" || r.class === wanted);
     const groups = groupFailures(shown);
     let reportPath: string | undefined;
@@ -257,13 +276,23 @@ export async function failuresCommand(argv: string[], io: Io): Promise<number> {
     if (values.json) {
       io.out(
         JSON.stringify(
-          { class: wanted, groups, counts, ...(reportPath ? { report: reportPath } : {}) },
+          {
+            class: wanted,
+            groups,
+            counts,
+            factoryDefects: { count: factory.length, costUsd: Number(factoryCost.toFixed(4)) },
+            ...(reportPath ? { report: reportPath } : {}),
+          },
           null,
           2,
         ),
       );
       return 0;
     }
+    // Milestone 8 item 34: the factory defect count and cost come first.
+    io.out(
+      `Factory defects: ${factory.length} record${factory.length === 1 ? "" : "s"}, $${factoryCost.toFixed(2)}`,
+    );
     if (groups.length === 0) {
       io.out(
         wanted === "all"

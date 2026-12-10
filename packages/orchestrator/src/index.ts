@@ -116,6 +116,13 @@ export {
 } from "./learning/intake.js";
 export { answerQuotes, buildProposal, evidenceNotes } from "./learning/proposal.js";
 export {
+  OUTSIDE_PATH,
+  refusalAllowedNow,
+  scrubRefusedCall,
+  WORKTREE_TOKEN,
+  withRecheckedCode,
+} from "./learning/recheck.js";
+export {
   operatorDecisionViews,
   readAccepted,
   readInstructions,

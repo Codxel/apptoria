@@ -112,8 +112,17 @@ export type AgentRunResult = {
   fallback?: Fallback;
   durationMs: number;
   numTurns: number;
-  deniedToolCalls: { tool: string; ruleId: string; reason: string }[];
+  /**
+   * Refused tool calls. `input` (milestone 8 item 34) is the refused call's input, so the
+   * refusal can be checked again against later tool rules; engines may leave it out.
+   */
+  deniedToolCalls: { tool: string; ruleId: string; reason: string; input?: unknown }[];
   errors: string[];
+  /**
+   * Milestone 8 item 34: the agent produced a structurally valid final result in this run. With
+   * an outcome other than success it means the factory lost a good result (a factory defect).
+   */
+  validResultSeen?: boolean;
   /** Set by the adapter whenever `outcome !== "success"`; `runMachine` decides retries from it. */
   cause?: FailureCause;
 };

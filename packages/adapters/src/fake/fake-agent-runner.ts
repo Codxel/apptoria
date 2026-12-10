@@ -60,7 +60,12 @@ export async function fakeToolCalls(
         cwd: request.cwd,
       });
       if (decision.decision === "deny") {
-        denial = { tool: call.tool, ruleId: decision.ruleId, reason: decision.reason };
+        denial = {
+          tool: call.tool,
+          ruleId: decision.ruleId,
+          reason: decision.reason,
+          input: call.input,
+        };
       }
     } catch (error) {
       denial = {

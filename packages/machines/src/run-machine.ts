@@ -79,6 +79,11 @@ export type MachineResult<T> =
       cause: FailureCause;
       metas: StepMeta[];
       costUsd: number;
+      /**
+       * Milestone 8 item 34: an engine run ended without success although its agent had
+       * produced a valid result.
+       */
+      validResultSeen?: true;
     };
 
 /** Below this the step does not start (design section 5.5). */
@@ -159,6 +164,7 @@ export async function runMachine<T>(
   let errorRetried = false;
   let onFallback = false;
   let feedback: string[] | undefined;
+  let validResultLost = false;
 
   const fail = (
     reason: StepResult | "validation",
@@ -171,6 +177,7 @@ export async function runMachine<T>(
     cause,
     metas,
     costUsd: spent,
+    ...(validResultLost ? { validResultSeen: true as const } : {}),
   });
 
   for (;;) {
@@ -224,6 +231,7 @@ export async function runMachine<T>(
     }
     const finishedAt = now();
     spent += result.costUsd;
+    if (result.validResultSeen === true && result.outcome !== "success") validResultLost = true;
 
     const attempt = await evaluate(call, result);
     const fallback: Fallback | undefined =

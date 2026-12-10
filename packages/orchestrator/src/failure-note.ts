@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type AgentRunResult,
   type FailureCause,
+  factoryDefectCode,
   failureHint,
   type Machine,
   type RunState,
@@ -107,12 +108,22 @@ export async function recordStepFailure(
       costUsd: result.costUsd,
     }),
   }));
+  // Milestone 8 item 34: a lost valid result or a plan rejected for a path rule is the factory's.
+  const code = factoryDefectCode({
+    kind: "step_failed",
+    machine: call.machine,
+    result: result.reason,
+    errors: result.errors,
+    ...(result.validResultSeen ? { validResultSeen: true } : {}),
+  });
   await recordFailure(ctx, {
     kind: "step_failed",
     step: call.step,
     machine: call.machine,
     cause: result.cause,
     ...(result.reason !== "validation" ? { result: result.reason } : {}),
+    ...(code !== undefined ? { code } : {}),
+    costUsd: result.costUsd,
     denied: denials,
     reason: result.errors[0] ?? result.reason,
     summary: `${prefix} (${result.reason}, cause ${result.cause}): ${result.errors[0] ?? ""}`,

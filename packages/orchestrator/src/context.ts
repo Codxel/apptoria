@@ -384,25 +384,38 @@ export async function gate(
 }
 
 /** A `limit` failure record (milestone 5 design 5.1): a task budget, duration, or daily cap. */
-export async function recordLimit(ctx: Ctx, from: TaskState, note: string): Promise<void> {
-  await recordFailure(ctx, { kind: "limit", step: from, reason: note });
+export async function recordLimit(
+  ctx: Ctx,
+  from: TaskState,
+  note: string,
+  code?: "budget_cut",
+): Promise<void> {
+  await recordFailure(ctx, {
+    kind: "limit",
+    step: from,
+    reason: note,
+    ...(code !== undefined ? { code } : {}),
+  });
 }
 
 /**
  * The note of a step that ran out of task budget, with its `limit` failure record (milestone 5
- * design 5.1). Call it where a `budget_exceeded` result blocks or skips a step.
+ * design 5.1). Call it where a `budget_exceeded` result blocks or skips a step. A step cut while
+ * it ran is a factory defect (milestone 8 item 34: its reserve was too small); `beforeStart`
+ * marks a step that never started.
  */
 export async function budgetLimitNote(
   ctx: Ctx,
   from: TaskState,
   step?: StepClass | readonly StepClass[],
+  options: { beforeStart?: boolean } = {},
 ): Promise<string> {
   const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
   const note =
     step !== undefined
       ? cutStepNote(cost, ctx.task.id, reserveFor(ctx.d.config, step))
       : budgetNote(cost);
-  await recordLimit(ctx, from, note);
+  await recordLimit(ctx, from, note, options.beforeStart ? undefined : "budget_cut");
   return note;
 }
 

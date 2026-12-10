@@ -50,6 +50,7 @@ import {
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
+import { recordFailure } from "../learning/failures.js";
 import { operatorDecisionViews } from "../operator.js";
 import { projectMapFor } from "../project-map.js";
 import { splitAllowance } from "../review/allowance.js";
@@ -174,6 +175,9 @@ function uiState(hasUi: boolean, reason: string, record: ScreenshotRecord | unde
  * a UI, `ui.start` and `ui.url` are set, and the run log is on local disk. Returns undefined when
  * nothing was attempted.
  */
+/** Skip codes of a capture that could not run (milestone 8 item 34). */
+const CAPTURE_DEFECT_CODES: ReadonlySet<string> = new Set(["error", "start_failed"]);
+
 async function screenshotsFor(
   ctx: Ctx,
   input: {
@@ -236,6 +240,16 @@ async function screenshotsFor(
       step: "review",
       note: `UI screenshots skipped: ${capture.reason}`,
     });
+    // Milestone 8 item 34: a capture that could not run is the factory's failure, not the agent's.
+    if (CAPTURE_DEFECT_CODES.has(capture.code)) {
+      await recordFailure(ctx, {
+        kind: "capture_failed",
+        step: "review",
+        code: "capture_failed",
+        reason: `${capture.code}: ${capture.reason}`,
+        summary: `The screenshot capture of review round ${input.round} could not run (${capture.code}): ${capture.reason}`,
+      });
+    }
   } else {
     const shots: ScreenshotRecord["shots"] = [];
     for (const shot of capture.shots.slice(0, MAX_SCREENSHOTS)) {
@@ -428,7 +442,11 @@ async function runReviewers(
     allowed.remainingUsd,
   );
   if (!split.ok) {
-    await block(ctx, "reviewing", await budgetLimitNote(ctx, "reviewing", reserve));
+    await block(
+      ctx,
+      "reviewing",
+      await budgetLimitNote(ctx, "reviewing", reserve, { beforeStart: true }),
+    );
     return false;
   }
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));

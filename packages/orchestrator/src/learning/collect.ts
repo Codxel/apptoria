@@ -27,6 +27,7 @@ import { readAnalysis } from "../handlers/load.js";
 import { paths } from "../handlers/paths.js";
 import { requireRunState } from "../run-state.js";
 import { FAILURES_FILE, failureHistory } from "./failures.js";
+import { withRecheckedCode } from "./recheck.js";
 
 /** Related brain entries given to the writer (design 6.2). */
 export const RELATED_ENTRIES = 8;
@@ -285,7 +286,8 @@ export async function guidanceFailures(
   const out: FailureRecord[] = [];
   for (const record of candidates) {
     const h = history.get(record.signature);
-    const classified = classifyFailureRecord(record, h, {
+    // Milestone 8 item 34: a refusal the current rules allow is a factory defect, never a lesson.
+    const classified = classifyFailureRecord(withRecheckedCode(record), h, {
       defectRepeatTasks: settings.defectRepeatTasks,
     });
     const current = { ...record, class: classified.class, classRule: classified.rule };

@@ -44,7 +44,12 @@ export function makePreToolUseHook(guard: ToolGuard, denials: DeniedToolCall[]):
         : {}),
     });
     if (decision.decision === "allow") return {};
-    denials.push({ tool: input.tool_name, ruleId: decision.ruleId, reason: decision.reason });
+    denials.push({
+      tool: input.tool_name,
+      ruleId: decision.ruleId,
+      reason: decision.reason,
+      input: input.tool_input,
+    });
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -258,6 +263,7 @@ export class ClaudeResultMapper {
       durationMs: r.duration_ms ?? input.elapsedMs ?? 0,
       numTurns: r.num_turns ?? 0,
       deniedToolCalls: denials,
+      ...(this.kept ? { validResultSeen: true } : {}),
       errors,
     };
   }
