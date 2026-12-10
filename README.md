@@ -58,11 +58,11 @@ A task goes through analysis (with questions when something is ambiguous), a pla
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    ```
 
-   It ends with `T-0001 is human_review: Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. ...` (a backend file is never merged on its own). Then `corepack pnpm apptoria review T-0001` and `corepack pnpm apptoria approve T-0001` (before removing the variables) merge it into the demo repo's `main` and end with the task `done`. [examples/risk-smoke](examples/risk-smoke/README.md) shows the other side: a copy change that merges on its own and a schema change that waits for you.
+   It ends with `T-0001 is human_review: Risk medium: The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs. ...` (a backend file is never merged on its own). Then `corepack pnpm apptoria review T-0001` and `corepack pnpm apptoria approve T-0001` (before removing the variables) merge it into the demo repo's `main` and end with the task `done`. [The risk walkthrough](examples/fake-run/README.md#risk-a-copy-change-merges-on-its-own-a-schema-change-waits-for-you) shows the other side: a copy change that merges on its own and a schema change that waits for you.
 
-   [examples/learning-smoke](examples/learning-smoke/README.md) shows learning: a decision settled in one task is approved and the next task does not ask again.
+   [The learning walkthrough](examples/fake-run/README.md#learning-a-decision-settled-in-one-task-is-not-asked-again) shows learning: a decision settled in one task is approved and the next task does not ask again.
 
-2. Then the planted-flaw smoke ([examples/planted-flaw](examples/planted-flaw/README.md)): a scripted builder commits an SQL injection, and real reviewers, the approver, and the builder find and fix it. It costs at most the task budget.
+2. Then the [planted-flaw smoke](examples/fake-run/README.md#planted-flaw-real-reviewers-find-and-fix-an-injection-needs-the-api-key): a scripted builder commits an SQL injection, and real reviewers, the approver, and the builder find and fix it. It costs at most the task budget.
 
 3. Then fully real tasks (the default: with `APPTORIA_AGENT_RUNNER` unset, each machine runs on the provider named in `factory.config.ts`, today `anthropic` for all). Test apps can live anywhere, for example in a `testing-ground` folder next to this one:
 
@@ -86,7 +86,7 @@ Files may be UTF-8 (with or without BOM) or UTF-16 LE, so files saved by Windows
 
 ### The background runner and the daily commands
 
-Start the runner once and tasks keep running while the terminal is closed, up to three at once (details in [docs/operations.md](docs/operations.md); a key-free walkthrough in [examples/runner-smoke](examples/runner-smoke/README.md)):
+Start the runner once and tasks keep running while the terminal is closed, up to three at once (details in [docs/operations.md](docs/operations.md); a key-free walkthrough in [the runner section of examples/fake-run](examples/fake-run/README.md#runner-three-tasks-two-products-the-terminal-closed)):
 
 ```sh
 corepack pnpm apptoria runner start                  # background runner; survives closing the terminal
@@ -116,7 +116,7 @@ corepack pnpm apptoria preview T-NNNN --feedback "<text>"   # a comment for the 
 corepack pnpm apptoria runner stop                   # finish the steps in flight, then stop
 ```
 
-With a runner running, `task`, `resume`, `answer`, `plan`, `approve`, and `reject` hand the run to it; `--foreground` keeps a run in the terminal, and with no runner they run in the terminal as before. Questions, plan approval, and every change that is not low risk always wait for you; a low-risk change is merged locally in the runner. A task waiting for its turn takes no slot either ([examples/turns-smoke](examples/turns-smoke/README.md) is a key-free walkthrough of turns and syncing). Previews are served only while the runner runs: stopping it stops them, and nothing restarts on its own ([examples/preview-smoke](examples/preview-smoke/README.md) is a key-free walkthrough). Nothing reaches GitHub until you run `apptoria publish`.
+With a runner running, `task`, `resume`, `answer`, `plan`, `approve`, and `reject` hand the run to it; `--foreground` keeps a run in the terminal, and with no runner they run in the terminal as before. Questions, plan approval, and every change that is not low risk always wait for you; a low-risk change is merged locally in the runner. A task waiting for its turn takes no slot either ([a key-free walkthrough of turns and syncing](examples/fake-run/README.md#turns-two-tasks-on-one-file-take-turns-a-skipped-turn-is-synced-and-two-dependency-changes-both-land)). Previews are served only while the runner runs: stopping it stops them, and nothing restarts on its own ([a key-free walkthrough](examples/fake-run/README.md#preview-three-previews-of-a-three-increment-task-and-a-comment-that-reaches-the-analysis)). Nothing reaches GitHub until you run `apptoria publish`.
 
 ### Development
 

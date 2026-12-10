@@ -124,8 +124,8 @@ packages/cli/src/
   review-command.ts decision-command.ts status.ts hints.ts doctor.ts run.ts task-command.ts compose.ts   CHANGED
 docs/design/milestone-4.md NEW      this file
 brain/decisions/0022-risk-gate-and-automatic-merge.md   NEW   draft
-examples/risk-smoke/{copy-change.json,schema-change.json,README.md}   NEW
-examples/fake-run/script.json, examples/planted-flaw/script.json     CHANGED  a riskClassifier list
+examples/fake-run/risk/{copy-change.json,schema-change.json}   NEW
+examples/fake-run/script.json, examples/fake-run/planted-flaw/script.json     CHANGED  a riskClassifier list
 factory.config.ts          CHANGED  riskClassifier.maxTurns: 3
 .env.example               CHANGED  APPTORIA_AUTO_MERGE
 ```
@@ -757,11 +757,11 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    ```
    Expected: `doctor` is ready, prints the git version (2.29 or later) and `Automatic merge: on`. Tasks that were at `risk` before the update are still there, marked as waiting for you, and the runner will not touch them.
 2. The test product, once: `..\testing-ground\demo-app` as `examples\fake-run\README.md` describes (a git repo with one commit on `main`). Skip if it exists.
-3. Key-free run of the Done criterion, part one (no cost), following `examples\risk-smoke\README.md`:
+3. Key-free run of the Done criterion, part one (no cost), following `examples\fake-run\README.md` (Risk section):
    ```powershell
    $env:APPTORIA_HOME = ".apptoria\risk-dry"
    $env:APPTORIA_AGENT_RUNNER = "fake"
-   $env:APPTORIA_FAKE_SCRIPT = "examples/risk-smoke/copy-change.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/risk/copy-change.json"
    corepack pnpm apptoria task "change the welcome text" --repo ..\testing-ground\demo-app --foreground
    git -C ..\testing-ground\demo-app log --oneline -3
    corepack pnpm apptoria review T-0001
@@ -770,7 +770,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    Expected: the task ends with `T-0001 is done` and no question to you; the log shows `Merge T-0001: ...` on `main`; `review` shows `Risk: low`, `Gate: success`, and `auto_merged by factory`; `hooks status` shows `demo-app: installed`. Nothing was pushed.
 4. Part two, the schema change:
    ```powershell
-   $env:APPTORIA_FAKE_SCRIPT = "examples/risk-smoke/schema-change.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/risk/schema-change.json"
    corepack pnpm apptoria task "add a notes table" --repo ..\testing-ground\demo-app --foreground
    corepack pnpm apptoria plan T-0002 --approve --foreground
    corepack pnpm apptoria status
@@ -792,7 +792,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    Expected: `Risk: high`, then `T-0002 is merged into main`, then `T-0002 is done`.
 7. Same thing through the runner (optional), then clean up:
    ```powershell
-   $env:APPTORIA_FAKE_SCRIPT = "examples/risk-smoke/copy-change.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/risk/copy-change.json"
    corepack pnpm apptoria runner start
    corepack pnpm apptoria task "change the welcome text again" --repo ..\testing-ground\demo-app
    # close this window, open a new one in the factory folder, set APPTORIA_HOME again, then:
@@ -915,7 +915,7 @@ Gate: O14, the in-process CLI tests for both, X1.
 Gate: the in-process CLI tests, X2, milestone 3 D2 to D5 with the new end state.
 
 **WP9. Docs, examples, decision**
-`docs/task-lifecycle.md` (the handlers, the diagram arrow, the extended rule table, the run folder, the hooks and their limits); `docs/architecture.md` sections 6 and 7; `docs/chain-of-command.md` (the factory merges low risk through the gate); `docs/operations.md` (automatic merge and its switches, `apptoria hooks`, hooks after a restore or a move); `docs/build-plan.md` milestone 4 as delivered and what moved out (branch sync); README; `.env.example`; `examples/risk-smoke/`; draft decision 0022; `brain/security.md` unchanged.
+`docs/task-lifecycle.md` (the handlers, the diagram arrow, the extended rule table, the run folder, the hooks and their limits); `docs/architecture.md` sections 6 and 7; `docs/chain-of-command.md` (the factory merges low risk through the gate); `docs/operations.md` (automatic merge and its switches, `apptoria hooks`, hooks after a restore or a move); `docs/build-plan.md` milestone 4 as delivered and what moved out (branch sync); README; `.env.example`; `examples/fake-run/risk/`; draft decision 0022; `brain/security.md` unchanged.
 Gate: full suite on Linux and Windows CI, image job green, `scripts/check-text.mjs` green, then the Operator's smoke (section 14).
 
 Milestone review before closing: confirm section 17's "no redesign" answers against the merged code, that no client artifact changed, that O16 holds, and that the Done criterion holds on the Operator's PC: a copy change merges on its own into local `main` and a schema change waits for `apptoria approve`.

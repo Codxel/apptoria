@@ -295,7 +295,7 @@ corepack pnpm apptoria task "<text>" --repo <path> --previews on_demand   # auto
 
 ## 13. File turns and syncing
 
-Two tasks of the same product that change the same file used to collide: the second one found the default branch moved and waited for you, sometimes with a merge conflict. From milestone 7 they take turns, and a change whose default branch moved is synced with it before it merges (details: [task-lifecycle.md](task-lifecycle.md#file-turns) and [task-lifecycle.md](task-lifecycle.md#syncing-at-merge-time); decision 0026, proposed; walkthrough: [examples/turns-smoke](../examples/turns-smoke/README.md)).
+Two tasks of the same product that change the same file used to collide: the second one found the default branch moved and waited for you, sometimes with a merge conflict. From milestone 7 they take turns, and a change whose default branch moved is synced with it before it merges (details: [task-lifecycle.md](task-lifecycle.md#file-turns) and [task-lifecycle.md](task-lifecycle.md#syncing-at-merge-time); decision 0026, proposed; walkthrough: [the turns walkthrough](../examples/fake-run/README.md#turns-two-tasks-on-one-file-take-turns-a-skipped-turn-is-synced-and-two-dependency-changes-both-land)).
 
 ```powershell
 corepack pnpm apptoria turn                     # the line of each product with a waiting task, and who holds the files

@@ -134,7 +134,7 @@ packages/cli/test/engine-samples.ts     NEW one valid sample per WIRE_SCHEMAS ke
 factory.config.ts                       provider field, fallback object, reviewer maxTurns
 .env.example, README.md, Dockerfile, tsconfig.json, tsconfig.test.json
 examples/fake-run/{script.json,README.md}        extended to end at `risk`, commands as `corepack pnpm`
-examples/planted-flaw/{script.json,README.md,app/}   NEW smoke
+examples/fake-run/planted-flaw/{script.json,app/}   NEW smoke
 docs/design/milestone-2.md (this file), docs/task-lifecycle.md, docs/brain.md, docs/build-plan.md, docs/architecture.md (section 4.1 table gains the provider)
 brain/decisions/0018-stop-on-non-retryable-failures.md   draft for the Operator
 ```
@@ -847,9 +847,9 @@ Before step 1, flagged for approval: this milestone adds one optional dependency
    Remove-Item Env:APPTORIA_HOME, Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_SCRIPT
    ```
    Expected end: `T-0001 is risk: Approved in round 1. Ready for risk classification and merge (milestone 4). Branch factory/T-0001-add-a-health-endpoint`.
-3. Planted flaw with real reviewers (`examples\planted-flaw\README.md`). Create the test app once:
+3. Planted flaw with real reviewers (`examples\fake-run\README.md` (Planted flaw section)). Create the test app once:
    ```powershell
-   Copy-Item -Recurse examples\planted-flaw\app ..\testing-ground\planted-flaw
+   Copy-Item -Recurse examples\fake-run\planted-flaw\app ..\testing-ground\planted-flaw
    git -C ..\testing-ground\planted-flaw init -b main
    git -C ..\testing-ground\planted-flaw add -A
    git -C ..\testing-ground\planted-flaw commit -m "chore: init"
@@ -858,7 +858,7 @@ Before step 1, flagged for approval: this milestone adds one optional dependency
    ```powershell
    $env:APPTORIA_AGENT_RUNNER = "fake"
    $env:APPTORIA_FAKE_FALLTHROUGH = "1"
-   $env:APPTORIA_FAKE_SCRIPT = "examples/planted-flaw/script.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/planted-flaw/script.json"
    corepack pnpm apptoria task "Add a user search by name" --repo ..\testing-ground\planted-flaw --budget 5
    Remove-Item Env:APPTORIA_AGENT_RUNNER, Env:APPTORIA_FAKE_FALLTHROUGH, Env:APPTORIA_FAKE_SCRIPT
    ```
@@ -955,7 +955,7 @@ Gate: e2e tests 1 (the Done scenario), 2, 3, 4c, 8; M1 e2e expectations now `ris
 Gate: capturer tests with the fake driver on both platforms; lockfile installs with `--frozen-lockfile`; `docker build` and `docker run --rm ... status`. If this package must be cut, ship `NoScreenshotCapturer` only; the Done criterion does not depend on it.
 
 **WP12. CLI wiring, examples, docs**
-`compose.ts` (capturer, fall-through runner), full `status T-NNNN`, new script keys, `examples/fake-run` to `risk`, `examples/planted-flaw`, docs (`task-lifecycle.md` run folder, the `blocked -> reviewing` edge, and the parking note; `brain.md` tool contract; `build-plan.md` milestone 2 and the commands moved from milestone 3; `architecture.md` provider column; README status and commands).
+`compose.ts` (capturer, fall-through runner), full `status T-NNNN`, new script keys, `examples/fake-run` to `risk`, `examples/fake-run/planted-flaw`, docs (`task-lifecycle.md` run folder, the `blocked -> reviewing` edge, and the parking note; `brain.md` tool contract; `build-plan.md` milestone 2 and the commands moved from milestone 3; `architecture.md` provider column; README status and commands).
 Gate: full suite on Linux and Windows CI, image job green, the fake-run example ends at `risk`, then the Operator's smoke (section 11).
 
 Milestone review before closing: confirm section 12's "no redesign" answers against the merged code, and that no client artifact changed.

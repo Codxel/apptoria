@@ -311,7 +311,7 @@ Environment:
                          key-free dry run
   APPTORIA_FAKE_SCRIPT   Script for the fake runner (see examples/fake-run)
   APPTORIA_FAKE_FALLTHROUGH  1: scripted steps first, the real engine after (see
-                         examples/planted-flaw)
+                         examples/fake-run/planted-flaw)
   APPTORIA_DAILY_BUDGET_USD  Factory spend cap per local day, over limits.dailyBudgetUsd
                          (0 or off: no cap)
   APPTORIA_AUTO_MERGE    off (or 0, false): no automatic merge in this session; every change

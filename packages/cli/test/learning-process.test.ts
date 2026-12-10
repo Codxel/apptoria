@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = join(ROOT, "packages", "cli", "dist", "main.js");
 const built = existsSync(MAIN);
-const SMOKE = join(ROOT, "examples", "learning-smoke");
+const SMOKE = join(ROOT, "examples", "fake-run", "learning");
 const DECISION = "brain/decisions/0002-notes-are-stored-in-one-json-file.md";
 
 const MACHINES = [

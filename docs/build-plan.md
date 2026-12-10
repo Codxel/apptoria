@@ -62,7 +62,7 @@ Every milestone closes with a mandatory review: does what we built force a redes
 - Brain MCP server (`brain_search`, `brain_read`) used by every machine that reads the brain.
 - Provider-neutral engine settings per machine (decision 0016), failure causes, and no retries for failures a retry cannot fix (decision 0018).
 - Commands moved here from milestone 3 at the Operator's request, so a task can be driven without a terminal: `apptoria answer`, `apptoria plan`, `apptoria status T-NNNN`, and `apptoria doctor`, plus `apptoria resume --instructions-file` and `--force`.
-- Design: [docs/design/milestone-2.md](design/milestone-2.md). Smoke: [examples/planted-flaw](../examples/planted-flaw/README.md).
+- Design: [docs/design/milestone-2.md](design/milestone-2.md). Smoke: [the planted-flaw walkthrough](../examples/fake-run/README.md#planted-flaw-real-reviewers-find-and-fix-an-injection-needs-the-api-key).
 
 **Done when:** a task with a deliberately planted security flaw is rejected by the reviewer and fixed by the builder.
 
@@ -77,7 +77,7 @@ As built (design: [docs/design/milestone-3.md](design/milestone-3.md); day-to-da
 - Spend: a spend ledger and `apptoria cost` (by task, project, machine, provider, model, day, month), `resume --add-budget`, and a factory daily cap `limits.dailyBudgetUsd` ($30) that defers tasks to the next local midnight instead of blocking them (decision 0021).
 - Housekeeping in the runner: reminders and blocks for stale answer waits, log rotation, and the daily backup.
 - `apptoria backup` (daily from the runner and on demand, mirrored to `APPTORIA_BACKUP_DIR`, with `--list`, `--verify`, and `backup restore --into`) and `apptoria publish <project>` (the default branch only, to a remote that already exists or that `--url` adds, never forced; `GITHUB_TOKEN` optional), plus `apptoria projects` (decision 0020).
-- No new dependency. Smoke: [examples/runner-smoke](../examples/runner-smoke/README.md).
+- No new dependency. Smoke: [the runner walkthrough](../examples/fake-run/README.md#runner-three-tasks-two-products-the-terminal-closed).
 
 **Done when:** you queue three tasks for two local products, close the terminal, come back, and find them finished or waiting for you, with nothing on GitHub until you run `apptoria publish`.
 
@@ -92,7 +92,7 @@ As built (design: [docs/design/milestone-4.md](design/milestone-4.md); day-to-da
 - Switches: `risk.autoMerge` in the config, `APPTORIA_AUTO_MERGE=off`, the product's `brain/factory.json`, and `apptoria task --no-auto-merge`. `review`, `approve`, `status`, `doctor`, and `config` show the risk.
 - Rule fixtures over sample diffs (every migration, auth, payments, and infrastructure case is high), key-free classifier tests with the fake engine, hook tests on Linux and Windows, and a database migration that keeps tasks parked at `risk` by milestone 3 with the Operator.
 - Moved out to later work: syncing or rebasing a task branch when the default branch moved, and verifying the merged result (such a change waits at `human_review`), and waiting on tasks that touch the same files. Posting the check to GitHub and branch protection stay in phase 2.
-- No new dependency. Smoke: [examples/risk-smoke](../examples/risk-smoke/README.md).
+- No new dependency. Smoke: [the risk walkthrough](../examples/fake-run/README.md#risk-a-copy-change-merges-on-its-own-a-schema-change-waits-for-you).
 
 **Done when:** a copy change merges on its own into local `main` and a schema change waits for `apptoria approve`.
 
@@ -108,7 +108,7 @@ As built (design: [docs/design/milestone-5.md](design/milestone-5.md); day-to-da
 - `apptoria brain list|show|approve|apply|reject|revert|learn|promote`, `apptoria failures`, a `Brain entries waiting for you` block in `apptoria status`, and learning lines in `status T-NNNN`, `review`, `doctor`, and `config`.
 - The `web` stack profile (`brain/stacks/web.md`), its template brain (`brain/templates/web/`), and `apptoria new <project> --stack web` (one commit, registered, merge hooks; no model and no application code; `--dir` for a folder outside the data folder).
 - The `IntakeChannel` port with the intake function, the intake ledger (one task per external id), and channel cursors; the runner polls when channels exist, and the list is empty in phase 1.
-- No new dependency. Smoke: [examples/learning-smoke](../examples/learning-smoke/README.md).
+- No new dependency. Smoke: [the learning walkthrough](../examples/fake-run/README.md#learning-a-decision-settled-in-one-task-is-not-asked-again).
 - Moved out to later work: tasks of kind `brain` ("record that ..."; the Operator edits a product's `brain/` by hand), edits by the writer to `product.md`, `architecture.md`, `security.md`, `ui.md`, and `brain/factory.json` (it proposes a decision instead), editing a proposal before approving it, stack profiles other than `web`, the client layer of the brain and a semantic index (phase 2), GitHub issue and Sentry adapters (phase 2), fixing factory defects automatically (not planned), and syncing a task branch when the default branch moved (from milestone 4). Whether `apptoria publish` should keep some brain entries out of a published history is an open question for the Operator ([operations.md](operations.md#6-publishing-a-product)).
 
 **Done when:** a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.
@@ -127,7 +127,7 @@ As built (design: [docs/design/milestone-6.md](design/milestone-6.md); details: 
 - The `previews` table (migration 6), the `PreviewStore`, `PreviewHost`, and `UrlOpener` ports, `LocalPreviewHost`, and `LocalUrlOpener` (the browser opens only with `apptoria preview --open`).
 - `apptoria preview` (list, `--open`, `--no-browser`, `--stop`, `--now`, `--feedback`, `--feedback-file`, `--on`, `--json`), and preview lines in `status`, `status T-NNNN`, `review`, `approve`, `runner status`, `runner stop`, `doctor`, `config`, and the help. `APPTORIA_PREVIEWS=off` and `previews.enabled: false` turn previews off.
 - The web template brain and `brain/stacks/web.md` carry the preview convention (the `preview` script on `127.0.0.1` and `PORT`, the banner from `APP_PREVIEW_LABEL`, `seed:preview`, `PREVIEW.md`); the plan and builder prompts ask for it when a task has previews on.
-- No new dependency. Smoke: [examples/preview-smoke](../examples/preview-smoke/README.md).
+- No new dependency. Smoke: [the preview walkthrough](../examples/fake-run/README.md#preview-three-previews-of-a-three-increment-task-and-a-comment-that-reaches-the-analysis).
 - Moved out to later work: hosted previews for Clients with a password or private link and the model security review (phase 2, a second `PreviewHost`), a new analysis for feedback given after the last increment, a task created from feedback on a merged task, a catch-up preview for `daily` with no verified increment that day, screenshots of the preview in the notice, a preview schedule for fix rounds, and restarting previews on their own after a runner restart (not planned).
 
 **Done when:** a three-increment task with `per_milestone` publishes three usable URLs and a comment on the second one reaches the analysis.
@@ -146,7 +146,7 @@ Added at the Operator's request after milestone 6. It takes over the item deferr
 - A merge lock per product around the last gate check and the merge (the brain revert merge takes it too), at most three syncs per task (then the Operator decides), and a builder tripwire that tells a factory merge from a builder that moved the default branch. `APPTORIA_TURNS=off` and `turns.enabled: false`, and `APPTORIA_SYNC=off` and `sync.enabled: false`, turn each part off, and a product can turn either off in its `brain/factory.json`.
 - The web template's `brain/factory.json` names its stack (`"stack": "web"`), and `brain/stacks/web.md` lists the profile's shared files.
 - The fake engine's builder step gained `append` and a `{{taskId}}` placeholder, so one script gives each task of the runner its own change.
-- The risk rules, the single merge function, the merge hooks, and "nothing is pushed" stay as they are. No new dependency. Smoke: [examples/turns-smoke](../examples/turns-smoke/README.md).
+- The risk rules, the single merge function, the merge hooks, and "nothing is pushed" stay as they are. No new dependency. Smoke: [the turns walkthrough](../examples/fake-run/README.md#turns-two-tasks-on-one-file-take-turns-a-skipped-turn-is-synced-and-two-dependency-changes-both-land).
 - Moved out to later work: globs in `affectedFiles` and in the shared list, combining `package.json` beyond added keys, shared-file rules for other stacks (with those stack profiles), reusing the classifier's answer for a synced head with an identical patch, a parked task giving up its files after a time (open point 2), priorities in the line, syncing a task at `human_review` before the Operator looks at it, verifying the merge result on the default branch after the merge and posting the sync as a pull request update (phase 2). Not planned: rebasing a task branch, overlap by content, turns across products, and merging a lockfile (never).
 
 **Done when:** two tasks of one product that touch the same file finish one after the other (the second waits without using a slot and starts from the updated default branch) with no conflict for the Operator to resolve, and two tasks that each only add a dependency to `package.json` run at the same time and both reach the default branch with the lockfile regenerated and the tests passing.

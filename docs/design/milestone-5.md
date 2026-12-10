@@ -141,8 +141,8 @@ packages/cli/src/
 brain/stacks/web.md        NEW      the stack profile entry (factory layer)
 brain/templates/web/       NEW      stack.json and files/ (section 9)
 brain/decisions/0023-learning-and-brain-writes.md   NEW   draft
-examples/learning-smoke/{task-1.json,task-2.json,README.md}   NEW
-examples/*/script.json and examples/risk-smoke/*.json   CHANGED  a brainWriter list with one empty answer
+examples/fake-run/learning/{task-1.json,task-2.json}   NEW
+examples/*/script.json and examples/fake-run/risk/*.json   CHANGED  a brainWriter list with one empty answer
 factory.config.ts          CHANGED  brainWriter.maxTurns: 12
 .env.example               CHANGED  APPTORIA_LEARNING
 docs/design/milestone-5.md NEW      this file
@@ -1013,7 +1013,7 @@ Helpers: the orchestrator test harness gets a default `brainWriter` handler that
 **cli, in process**: `brain list` (waiting and `--all`, `--json`, `--rebuild`); `brain show` for waiting, applied, and changed-since entries; `brain approve`, `apply`, `reject`, `revert` exit codes and output, including a refused apply; `brain learn` for a failed step and its refusal without budget; `brain promote` writes nothing; `failures` default, `--class`, `--json`, `--report`; `new` creates the repo with one commit, the rendered template, the registration, and the hooks, refuses an existing project, a non-empty target, and an unknown profile, and `--list-stacks`; the `task` hint for waiting entries; the `status` block and the per-task detail; `doctor` and `config` lines; `createTaskImpl` still refuses kind `brain` with the new message.
 
 **cli, child processes** (need `dist`; required when `CI` is set; temp `APPTORIA_HOME`, fake engine)
-- X3 the Done criterion through the real CLI: `apptoria new`, add a `package.json` with a test script by hand, task 1 with `examples/learning-smoke/task-1.json` (`answer --template`, `answer --answers`), `brain show`, `brain approve`, task 2 with `task-2.json`; assert the file in the product repo, no question for task 2, and `Resolved with the brain` in the internal plan. Runs on `windows-latest` too.
+- X3 the Done criterion through the real CLI: `apptoria new`, add a `package.json` with a test script by hand, task 1 with `examples/fake-run/learning/task-1.json` (`answer --template`, `answer --answers`), `brain show`, `brain approve`, task 2 with `task-2.json`; assert the file in the product repo, no question for task 2, and `Resolved with the brain` in the internal plan. Runs on `windows-latest` too.
 - X4 daemon: `runner start`, queue a task whose writer proposes a lesson, poll until `done`, assert the merge commit and the notice, `runner stop`. Milestone 3 and 4 daemon tests keep their end states.
 
 **engine, real binary against the mock API** (`cli/test/engine-mock-api.test.ts`, skipped without the binary, as today)
@@ -1057,7 +1057,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    (Use your own path back to the factory folder.)
 3. Task 1 settles a decision:
    ```powershell
-   $env:APPTORIA_FAKE_SCRIPT = "examples/learning-smoke/task-1.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/learning/task-1.json"
    corepack pnpm apptoria task "add notes to the app" --repo ..\testing-ground\learn-app --foreground --no-input
    corepack pnpm apptoria answer T-0001 --template answers.json
    corepack pnpm apptoria answer T-0001 --answers answers.json --foreground
@@ -1074,12 +1074,12 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    Expected: `show` prints the decision file with your answer quoted; `approve` prints the path and `Nothing was pushed`; the log shows `Merge project notes from T-0001`; the file exists with `Status: accepted`.
 5. Task 2 does not ask again:
    ```powershell
-   $env:APPTORIA_FAKE_SCRIPT = "examples/learning-smoke/task-2.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/learning/task-2.json"
    corepack pnpm apptoria task "let me delete a note" --repo ..\testing-ground\learn-app --foreground --no-input
    corepack pnpm apptoria plan T-0002 --show
    ```
    Expected: no question; the plan's sources table has a line `Resolved with the brain` with `brain/decisions/0002-notes-are-stored-in-one-json-file.md`. This is the Done criterion.
-6. A lesson from a failure, and undoing it (optional): `examples\learning-smoke\README.md` has a third script whose builder is refused a command twice; the task ends with `recorded 1 lesson`, `git log` shows the merge, `corepack pnpm apptoria brain list learn-app --all` shows it applied, and `corepack pnpm apptoria brain revert T-0003` retires it.
+6. A lesson from a failure, and undoing it (optional): `examples\fake-run\README.md` (Learning section) has a third script whose builder is refused a command twice; the task ends with `recorded 1 lesson`, `git log` shows the merge, `corepack pnpm apptoria brain list learn-app --all` shows it applied, and `corepack pnpm apptoria brain revert T-0003` retires it.
 7. Failures and clean up:
    ```powershell
    corepack pnpm apptoria failures --class all
@@ -1214,7 +1214,7 @@ Gate: O19, K10 (intake parts).
 Gate: the in-process CLI tests, X3, X4.
 
 **WP11. Docs, examples, decision**
-`docs/brain.md` (who writes, the levels, lessons format, the capped block, the learned folder), `docs/task-lifecycle.md` (the `learning` step, the run folder, failure records), `docs/architecture.md` (the writer's row and requirements, the ports table with `IntakeChannel`), `docs/chain-of-command.md` (the writer proposes, code writes, the Operator approves decisions), `docs/intake-questionnaire.md` (answers become decisions after approval; the not-asked-again rule), `docs/operations.md` (`apptoria brain`, `apptoria failures`, `apptoria new`, the switches), `docs/build-plan.md` milestone 5 as delivered and what moved out, `brain/README.md` (the rule now names lessons and the learned folder), README, `.env.example`, `examples/learning-smoke/`, draft decision 0023.
+`docs/brain.md` (who writes, the levels, lessons format, the capped block, the learned folder), `docs/task-lifecycle.md` (the `learning` step, the run folder, failure records), `docs/architecture.md` (the writer's row and requirements, the ports table with `IntakeChannel`), `docs/chain-of-command.md` (the writer proposes, code writes, the Operator approves decisions), `docs/intake-questionnaire.md` (answers become decisions after approval; the not-asked-again rule), `docs/operations.md` (`apptoria brain`, `apptoria failures`, `apptoria new`, the switches), `docs/build-plan.md` milestone 5 as delivered and what moved out, `brain/README.md` (the rule now names lessons and the learned folder), README, `.env.example`, `examples/fake-run/learning/`, draft decision 0023.
 Gate: full suite on Linux and Windows CI, image job green, `scripts/check-text.mjs` green, then the Operator's smoke (section 16).
 
 Milestone review before closing: confirm section 19's "no redesign" answers against the merged code, that no client artifact changed, that O21 holds, and that the Done criterion holds on the Operator's PC: a decision settled in one task is recorded by the brain writer and respected by the next task without being asked again.

@@ -413,12 +413,15 @@ describe("validateBrainWriterOutput (A2)", () => {
     expect(runner.requests[0]?.toolServers).toEqual([server]);
   });
 
-  it.each(["fake-run", "planted-flaw", "risk-smoke/copy-change", "risk-smoke/schema-change"])(
-    "examples/%s has a brainWriter list with one valid empty answer",
+  it.each(["", "planted-flaw/", "risk/copy-change", "risk/schema-change"])(
+    "examples/fake-run/%s has a brainWriter list with one valid empty answer",
     (name) => {
-      const file = name.includes("/") ? `${name}.json` : `${name}/script.json`;
+      const file = name === "" || name.endsWith("/") ? `${name}script.json` : `${name}.json`;
       const script = JSON.parse(
-        readFileSync(fileURLToPath(new URL(`../../../examples/${file}`, import.meta.url)), "utf8"),
+        readFileSync(
+          fileURLToPath(new URL(`../../../examples/fake-run/${file}`, import.meta.url)),
+          "utf8",
+        ),
       ) as { brainWriter?: unknown[] };
       expect(script.brainWriter).toHaveLength(1);
       const answer = BrainWriterOutputSchema.parse(script.brainWriter?.[0]);

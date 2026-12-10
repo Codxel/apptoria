@@ -140,7 +140,7 @@ packages/cli/src/
 brain/templates/web/files/brain/conventions.md   CHANGED  the "Previews" section (10.2)
 brain/stacks/web.md        CHANGED  the preview scripts
 brain/decisions/0025-local-previews.md   NEW   draft
-examples/preview-smoke/{script-1.json,script-2.json,app/,README.md}   NEW
+examples/fake-run/preview/{script-1.json,script-2.json,app/}   NEW
 .env.example               CHANGED  APPTORIA_PREVIEWS
 docs/design/milestone-6.md NEW      this file
 ```
@@ -890,7 +890,7 @@ As built (WP8):
 - `review` rewrites `previews/feedback-pending.txt` (one paragraph per waiting entry, so `reject` makes one change of each) every time it shows waiting feedback. A `reject` with that file does not mark the entries used, so the fix round waits at `human_review` again and `approve` prints that the feedback was not used; the Operator decides.
 - The feedback notice reads `Feedback P2/F1 goes into the analysis (round 2). ...`: the terminal and the runner already put `T-0042: ` in front of every notice.
 - The ready, failed, and exit notices come from the runner, so they go to its notice file (`apptoria runner logs --notices`), not to the terminal that ran the task.
-- `examples/preview-smoke` (scripts and app) is committed with WP8 because X5 and X6 use it.
+- `examples/fake-run/preview` (scripts and app) is committed with WP8 because X5 and X6 use it.
 
 ---
 
@@ -1011,7 +1011,7 @@ Helpers: the orchestrator test harness gets a default `previewNote` handler (one
 **cli, in process**: `preview` list for no previews, mixed statuses, and a dead runner; `--open` for a running preview, a stopped one (waits for the row), every refusal of 11.1, and `--no-browser`; `--stop` for one and for all; `--now` in the three situations; `--feedback` and `--feedback-file` for each state line, the length limit, and a finished task; `task --previews` and `--every` with their usage errors and the product default from `brain/factory.json`; the `status` block; `review` and `approve` lines for waiting feedback; `doctor` and `config` lines.
 
 **cli, child processes** (need `dist`; required when `CI` is set; temp `APPTORIA_HOME`, fake engine)
-- X5 the Done criterion through the real CLI on both platforms: the steps of the smoke (section 17, steps 2 to 6) with `examples/preview-smoke`, with `--no-browser`; assert three URLs that answer with three different contents and the label, the feedback text in `00-analysis/round-2/input.json`, and that `runner stop` frees the three ports.
+- X5 the Done criterion through the real CLI on both platforms: the steps of the smoke (section 17, steps 2 to 6) with `examples/fake-run/preview`, with `--no-browser`; assert three URLs that answer with three different contents and the label, the feedback text in `00-analysis/round-2/input.json`, and that `runner stop` frees the three ports.
 - X6 restart: after X5's previews run, `runner stop`, `runner start`, the list shows them stopped, and `preview --open P2 --no-browser` prints a URL that answers.
 
 **engine, real binary against the mock API** (skipped without the binary, as today)
@@ -1060,7 +1060,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    ```powershell
    $env:APPTORIA_HOME = ".apptoria\preview-dry"
    $env:APPTORIA_AGENT_RUNNER = "fake"
-   Copy-Item -Recurse examples\preview-smoke\app ..\testing-ground\preview-app
+   Copy-Item -Recurse examples\fake-run\preview\app ..\testing-ground\preview-app
    git -C ..\testing-ground\preview-app init -b main
    git -C ..\testing-ground\preview-app add -A
    git -C ..\testing-ground\preview-app commit -m "chore: start"
@@ -1068,7 +1068,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
    ```
 3. A three-increment task. The first script builds I1 and I2 and makes I3 fail its tests, so the task stops and leaves time to look:
    ```powershell
-   $env:APPTORIA_FAKE_SCRIPT = "examples/preview-smoke/script-1.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/preview/script-1.json"
    corepack pnpm apptoria task "an order list in three steps" --repo ..\testing-ground\preview-app --kind new_project --foreground --no-input
    corepack pnpm apptoria plan T-0001 --approve --foreground
    corepack pnpm apptoria preview T-0001
@@ -1084,7 +1084,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 5. Comment on P2 and let the task go on with the second script:
    ```powershell
    corepack pnpm apptoria preview T-0001 --feedback "Orders need a delivery date" --on P2
-   $env:APPTORIA_FAKE_SCRIPT = "examples/preview-smoke/script-2.json"
+   $env:APPTORIA_FAKE_SCRIPT = "examples/fake-run/preview/script-2.json"
    corepack pnpm apptoria resume T-0001 --foreground --no-input
    corepack pnpm apptoria plan T-0001 --show
    ```
@@ -1113,7 +1113,7 @@ Run from the factory folder in PowerShell. Test apps live in `..\testing-ground`
 
 ---
 
-As built (WP9): `examples/preview-smoke/README.md` is the procedure to run. It differs from the steps above in four places: `APPTORIA_FAKE_SCRIPT` is set before `runner start` (in a fake session every factory process, the runner included, builds the whole factory and refuses to start without a script); the ready notices are read with `runner logs --notices`, because the runner sends them; step 6 adds a late comment and `review` before the restart; and the test repo's merge hooks are removed at the end, as in the other smokes. The scripted task stops at `human_review` (risk medium by the rules), so the cancel, not a merge, removes the previews.
+As built (WP9): `examples/fake-run/README.md` (Preview section) is the procedure to run. It differs from the steps above in four places: `APPTORIA_FAKE_SCRIPT` is set before `runner start` (in a fake session every factory process, the runner included, builds the whole factory and refuses to start without a script); the ready notices are read with `runner logs --notices`, because the runner sends them; step 6 adds a late comment and `review` before the restart; and the test repo's merge hooks are removed at the end, as in the other smokes. The scripted task stops at `human_review` (risk medium by the rules), so the cancel, not a merge, removes the previews.
 
 ## 18. Draft decision record
 
@@ -1199,7 +1199,7 @@ Gate: O7 to O10, then O1. This is the package that meets the Done criterion in t
 Gate: the in-process CLI tests, X5, X6 on both platforms.
 
 **WP9. Docs, template, example, decision**
-`docs/previews.md` (the own worktree, no model review in phase 1, the product default in `brain/factory.json`, the conventions, the limit, the commands; the `notify` field is dropped); `docs/task-lifecycle.md` (the handler, the new arrows, feedback at an increment boundary, the run folder); `docs/architecture.md` (the flow diagram and row 4b: pinned worktree, code checks); `docs/operations.md` (a section "Previews": commands, the runner, ports, disk, cleanup, switches); `docs/build-plan.md` milestone 6 as delivered; README; `.env.example`; the web template convention and `brain/stacks/web.md`; `examples/preview-smoke/`; draft decision 0025.
+`docs/previews.md` (the own worktree, no model review in phase 1, the product default in `brain/factory.json`, the conventions, the limit, the commands; the `notify` field is dropped); `docs/task-lifecycle.md` (the handler, the new arrows, feedback at an increment boundary, the run folder); `docs/architecture.md` (the flow diagram and row 4b: pinned worktree, code checks); `docs/operations.md` (a section "Previews": commands, the runner, ports, disk, cleanup, switches); `docs/build-plan.md` milestone 6 as delivered; README; `.env.example`; the web template convention and `brain/stacks/web.md`; `examples/fake-run/preview/`; draft decision 0025.
 Gate: full suite on Linux and Windows CI, image job green, `scripts/check-text.mjs` green, then the Operator's smoke (section 17).
 
 Milestone review before closing: confirm section 20's "no redesign" answers against the merged code, that `what-to-test.md` is the only new client artifact and passes the filter in every test, that no test or command opens a browser without `--open`, that a stopped runner leaves no listening port of the range, and that the Done criterion holds on the Operator's PC: three previews of a three-increment task open in the browser, and a comment on the second one shows up in the next analysis.
