@@ -80,6 +80,18 @@ export function aheadText(taskId: string, state: TaskState | undefined): string 
 }
 
 /**
+ * Milestone 8 item 31: the one sentence about whom a task waits behind and for which files, used
+ * by every view: `behind T-0041 (human_review, waits for you) for src/a.ts, src/b.ts`. The files
+ * are this task's files that overlap the blocker's claim, from the live line.
+ */
+export function waitsBehindText(
+  blocker: { taskId: string; paths: readonly string[] },
+  state: TaskState | undefined,
+): string {
+  return `behind ${aheadText(blocker.taskId, state)} for ${fewPaths(blocker.paths)}`;
+}
+
+/**
  * The `Waiting for a turn (n)` block of `apptoria status` (design 9.2): one line per waiting task
  * with the first task ahead, the common paths (at most two), and since when. Empty when nothing
  * waits.
@@ -93,10 +105,9 @@ export function renderWaitingForTurn(
   const lines = ["", `Waiting for a turn (${waiting.length})`];
   for (const { claim, blockers } of waiting) {
     const first = blockers[0];
-    const behind = first ? `behind ${aheadText(first.taskId, stateOf(first.taskId))}` : "next";
-    const files = first ? `  ${fewPaths(first.paths)}` : "";
+    const behind = first ? waitsBehindText(first, stateOf(first.taskId)) : "next";
     lines.push(
-      `  ${claim.taskId}  ${claim.projectId}  ${behind}${files}  since ${shortTime(claim.queuedAt, now)}`,
+      `  ${claim.taskId}  ${claim.projectId}  ${behind}  since ${shortTime(claim.queuedAt, now)}`,
     );
   }
   return lines;
@@ -140,11 +151,12 @@ export function turnText(input: {
   blockers: readonly ClaimBlocker[];
   behind: readonly string[];
   now: Date;
+  stateOf?: (taskId: string) => TaskState | undefined;
 }): string {
   const { claim, now } = input;
   if (claim.status === "waiting") {
     const first = input.blockers[0];
-    const behind = first ? `, behind ${first.taskId} (${fewPaths(first.paths)})` : "";
+    const behind = first ? `, ${waitsBehindText(first, input.stateOf?.(first.taskId))}` : "";
     return `waiting, place ${placeInLine(claim, input.open)} in line for ${claim.projectId}${behind}`;
   }
   const held =

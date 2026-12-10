@@ -1,6 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { LearningSchema, type RunLog, RunStateSchema, TERMINAL_STATES } from "@apptoria/core";
+import {
+  LearningSchema,
+  type RunLog,
+  RunStateSchema,
+  shownTitle,
+  TERMINAL_STATES,
+} from "@apptoria/core";
 import {
   type ReviewSummary,
   RUN_PATHS,
@@ -63,7 +69,7 @@ export function renderReview(
   const { record } = summary;
   const id = record.task.id;
   const lines: string[] = [];
-  lines.push(`${id}  ${record.task.title}`);
+  lines.push(`${id}  ${shownTitle(record.task)}`);
   lines.push(`State: ${record.state}${record.note ? `: ${record.note}` : ""}`);
   if (summary.goal) lines.push(`Goal: ${summary.goal}`);
   for (const criterion of summary.acceptanceCriteria) lines.push(`  ${criterion}`);

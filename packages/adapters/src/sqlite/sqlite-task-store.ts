@@ -204,7 +204,7 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
   async patchTask(
     tenantId: string,
     id: string,
-    patch: { budgetUsd?: number; note?: string },
+    patch: { budgetUsd?: number; note?: string; displayTitle?: string },
   ): Promise<TaskRecord> {
     return this.inTransaction(() => {
       const record = this.recordOf(tenantId, id);
@@ -212,6 +212,7 @@ export class SqliteTaskStore implements TaskStore, TaskQueue {
       const task = TaskSchema.parse({
         ...record.task,
         ...(patch.budgetUsd !== undefined ? { budgetUsd: patch.budgetUsd } : {}),
+        ...(patch.displayTitle !== undefined ? { displayTitle: patch.displayTitle } : {}),
       });
       this.db
         .prepare("UPDATE tasks SET payload = ? WHERE tenant_id = ? AND id = ?")

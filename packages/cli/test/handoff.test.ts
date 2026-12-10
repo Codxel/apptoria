@@ -288,7 +288,7 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     expect(await run(["status"], s.io)).toBe(0);
     const text = s.text();
     expect(text).toMatch(
-      /Runner: running \(pid 1, 1 of 3 slots, since \d\d:\d\d, previews: 0 of 3\)/,
+      /Runner: running \(pid 1, 1 of 3 slots, since \d{4}-\d\d-\d\d \d\d:\d\d, previews: 0 of 3\)/,
     );
     expect(text).toMatch(new RegExp(`${runningId} .*\\[running\\]`));
     expect(text).toMatch(

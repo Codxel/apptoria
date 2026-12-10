@@ -15,7 +15,6 @@ import {
   UsageError,
 } from "./task-command.js";
 import {
-  aheadText,
   entryText,
   fewPaths,
   placeInLine,
@@ -24,6 +23,7 @@ import {
   waitedText,
   waitersOf,
   waitingTurns,
+  waitsBehindText,
 } from "./turn-view.js";
 
 const USAGE = "apptoria turn [T-NNNN] [--skip [--foreground]] [--json]";
@@ -89,13 +89,11 @@ async function listLine(app: Composed, io: Io, tenantId: string, json: boolean):
     io.out(`${projectId}: ${mine.length} waiting, ${holders.length} holding files`);
     for (const [i, { claim, blockers }] of mine.entries()) {
       const first = blockers[0];
+      // Milestone 8 item 31: the same turn sentence as status, with the overlapping files.
       const behind = first
-        ? `waits for ${aheadText(first.taskId, await stateOf(first.taskId))}`
-        : "next";
-      const files = claim.entries.map(entryText);
-      io.out(
-        `${i + 1}  ${claim.taskId}  ${behind}  ${fewPaths(files)}  since ${shortTime(claim.queuedAt, now)}`,
-      );
+        ? `waits ${waitsBehindText(first, await stateOf(first.taskId))}`
+        : `next  ${fewPaths(claim.entries.map(entryText))}`;
+      io.out(`${i + 1}  ${claim.taskId}  ${behind}  since ${shortTime(claim.queuedAt, now)}`);
     }
     for (const holder of holders) {
       const n = waitersOf(holder.taskId, mine).length;

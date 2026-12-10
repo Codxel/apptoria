@@ -393,6 +393,8 @@ runs/T-0042/
 - Fix units are named `R<round>` after the verdict they answer and go through the same build and verify loop as increments.
 - `run.json` gains `reviewRound`, `fixRound`, and `lastFailure` (the last failed step, its cause, and how many times it failed in a row).
 - `meta.json` gains the provider, the failure cause, and the refused tool calls.
+- `apptoria status` is read from the live records (milestone 8). A task blocked by its budget shows the exact `resume T-NNNN --add-budget <usd>` command as its first hint. A clarification question is shown in full, wrapped onto further lines. The brain part of a merged task's note counts only entries that still wait for approval, and is dropped when none does. A task waiting for its turn shows one line, built by one function for `status`, `turn`, and the board: `Waits for its turn behind T-0041 (reviewing) for src/cart.ts`. Every time is local time in one format, `YYYY-MM-DD HH:MM`.
+- **Display title (milestone 8).** When the Operator approves a plan (or the plan goes on without a review), the task's display title becomes the plan's goal, with whitespace collapsed and cut to 200 characters. The task title stays as typed. `status`, `review`, and notices show the display title; `apptoria status T-NNNN` also shows `Task title: <as typed>`. The event `Title shown from the plan: ...` records the change. No display title is set when the goal says the same as the title.
 - `apptoria status T-NNNN` shows the review round, each review's finding counts by severity, the last verdict, the backlog count, the refused tool calls per step, and the last failure.
 
 Additions in milestone 3, all `internal`:

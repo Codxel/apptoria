@@ -11,6 +11,7 @@ export {
   cutStepNote,
   dailyCapNote,
   dailyCapUsd,
+  dailyCapWithSource,
   dailyGate,
   isMetaPath,
   MIN_STEP_BUDGET_USD,

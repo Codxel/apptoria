@@ -167,14 +167,14 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
       /Waiting for you \(1\)\n {2}T-0001 {2}human_review .*\[1 task waits for its files\]/,
     );
     expect(status.text).toMatch(
-      /Waiting for a turn \(1\)\n {2}T-0002 {2}turns-app {2}behind T-0001 \(human_review, waits for you\) {2}docs\/guide\.md {2}since \S+/,
+      /Waiting for a turn \(1\)\n {2}T-0002 {2}turns-app {2}behind T-0001 \(human_review, waits for you\) for docs\/guide\.md {2}since \d{4}-\d\d-\d\d \d\d:\d\d/,
     );
 
     const line = await cli(["turn"]);
     expect(line.code).toBe(0);
     expect(line.text).toMatch(/^turns-app: 1 waiting, 1 holding files$/m);
     expect(line.text).toMatch(
-      /^1 {2}T-0002 {2}waits for T-0001 \(human_review, waits for you\) {2}docs\/guide\.md {2}since \S+$/m,
+      /^1 {2}T-0002 {2}waits behind T-0001 \(human_review, waits for you\) for docs\/guide\.md {2}since \d{4}-\d\d-\d\d \d\d:\d\d$/m,
     );
     expect(line.text).toMatch(/^T-0001 {2}human_review {2}holds 1 file {2}1 task waits$/m);
 
@@ -200,7 +200,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
     const detail = await cli(["status", "T-0002"]);
     expect(detail.text).toContain("Expected files (1): docs/guide.md");
     expect(detail.text).toContain(
-      "Turn: waiting, place 1 in line for turns-app, behind T-0001 (docs/guide.md)",
+      "Turn: waiting, place 1 in line for turns-app, behind T-0001 for docs/guide.md",
     );
     const resumed = await cli(["resume", "T-0002"]);
     expect(resumed).toEqual({
@@ -236,7 +236,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
     expect((await cli(["turn", "T-0001"])).text).toBe("T-0001 is cancelled; it holds no files.");
     const detail = await cli(["status", "T-0002"]);
     expect(detail.text).toMatch(
-      /Turn: started \S+ after (less than a minute|\d+ min) behind T-0001; files released \(merged\)/,
+      /Turn: started \d{4}-\d\d-\d\d \d\d:\d\d after (less than a minute|\d+ min) behind T-0001; files released \(merged\)/,
     );
     expect(detail.text).toMatch(
       /Build start: default branch at [0-9a-f]{7}, unchanged since the plan/,
@@ -265,7 +265,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
     expect(skipped.text).toContain("T-0004 is done");
     expect(await cli(["turn", "T-0004", "--skip"])).toEqual({ code: 2, text: "T-0004 is done." });
     expect((await cli(["status", "T-0004"])).text).toMatch(
-      /Turn: skipped by operator at \S+; files released \(merged\)/,
+      /Turn: skipped by operator at \d{4}-\d\d-\d\d \d\d:\d\d; files released \(merged\)/,
     );
 
     const approved = await cli(["approve", "T-0003"]);
@@ -321,7 +321,7 @@ describe("apptoria turn (in process, fake engine)", { timeout: 240_000 }, () => 
       "Sync 1 (round 2): shared files combined (package-lock.json regenerated, package.json: added dependencies: right), tests passed, approval carried",
     );
     expect(detail.text).toMatch(
-      /Decision: approved by operator, risk medium at \S+, approved at [0-9a-f]{12} and carried over the sync, merged into main as /,
+      /Decision: approved by operator, risk medium at \d{4}-\d\d-\d\d \d\d:\d\d, approved at [0-9a-f]{12} and carried over the sync, merged into main as /,
     );
     const pkg = JSON.parse(git(repo, "show", "main:package.json")) as {
       dependencies: Record<string, string>;
@@ -395,7 +395,8 @@ describe("turn views (pure)", () => {
     expect(renderWaitingForTurn(waiting, () => "human_review", now)).toEqual([
       "",
       "Waiting for a turn (1)",
-      "  T-0043  shop  behind T-0041 (human_review, waits for you)  src/cart.ts, src/api/ (+2 more)  since 10:14",
+      // Milestone 8 item 31: one turn sentence and one time format everywhere.
+      "  T-0043  shop  behind T-0041 (human_review, waits for you) for src/cart.ts, src/api/ (+2 more)  since 2026-12-08 10:14",
     ]);
     expect(waitersSuffix("T-0041", waiting)).toBe("  [1 task waits for its files]");
     expect(waitersSuffix("T-0043", waiting)).toBe("");
@@ -424,7 +425,7 @@ describe("turn views (pure)", () => {
     const open = [claim({ seq: 2, taskId: "T-0042" }), claim({})];
     expect(
       turnText({ claim: claim({}), open, blockers: waiting[0]?.blockers ?? [], behind: [], now }),
-    ).toBe("waiting, place 2 in line for shop, behind T-0041 (src/cart.ts, src/api/ (+2 more))");
+    ).toBe("waiting, place 2 in line for shop, behind T-0041 for src/cart.ts, src/api/ (+2 more)");
     expect(
       turnText({
         claim: claim({
@@ -438,7 +439,7 @@ describe("turn views (pure)", () => {
         behind: ["T-0041"],
         now,
       }),
-    ).toBe("skipped by operator at 10:16");
+    ).toBe("skipped by operator at 2026-12-08 10:16");
     expect(
       turnText({
         claim: claim({ status: "holding", turnAt: "2026-12-08T10:20:00" }),
@@ -447,7 +448,7 @@ describe("turn views (pure)", () => {
         behind: ["T-0041"],
         now,
       }),
-    ).toBe("started 10:20 after 6 min behind T-0041");
+    ).toBe("started 2026-12-08 10:20 after 6 min behind T-0041");
     expect(
       turnText({
         claim: claim({ status: "holding", turnAt: "2026-12-08T10:14:00" }),

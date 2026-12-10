@@ -35,6 +35,7 @@ import {
 import {
   backfillSpend,
   dailyCapUsd,
+  dailyCapWithSource,
   every,
   HOUR_MS,
   Housekeeping,
@@ -49,7 +50,7 @@ import {
 } from "@apptoria/orchestrator";
 import { dailyBackupJob, runScheduledBackup } from "./backup-command.js";
 import { compose } from "./compose.js";
-import { loadDailyCap, spentToday, todayLine } from "./cost-command.js";
+import { capLine, loadDailyCap, spentToday, todayLine } from "./cost-command.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import type { Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
@@ -61,6 +62,7 @@ import {
   runnerPaths,
   startDaemon,
 } from "./runner-process.js";
+import { localTime } from "./status.js";
 import { EXIT, parse, UsageError } from "./task-command.js";
 
 const USAGE =
@@ -76,12 +78,6 @@ function positiveInt(value: unknown, flag: string): number | undefined {
   if (!Number.isInteger(n) || n < 1)
     throw new UsageError(`${flag} must be a whole number of 1 or more`);
   return n;
-}
-
-function localTime(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** `apptoria runner <subcommand>` (design 5.7 and 6.1). */
@@ -236,6 +232,13 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
       log(`Could not fill the spend ledger: ${(error as Error).message}`);
     }
     const cap = dailyCapUsd(config, env);
+    // Milestone 8 item 31: status shows the runner's cap and where it came from.
+    const capSource = dailyCapWithSource(config, env);
+    await registry.recordDailyCap(env.tenantId, {
+      runnerId,
+      ...(capSource.capUsd !== undefined ? { capUsd: capSource.capUsd } : {}),
+      source: capSource.source,
+    });
     const clock = new SystemClock();
     const hints = (record: TaskRecord) => nextStepHints(record, commandPrefix(io.env));
     const housekeeping = new Housekeeping(
@@ -577,7 +580,17 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
         `Turns: ${n} task${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} (${products.join(", ")}); details: ${prefix} turn`,
       );
     }
-    io.out(todayLine(view.todayUsd, view.dailyCapUsd));
+    // Milestone 8 item 31: the runner's own cap when it recorded one.
+    const runnerCap = runner ? await registry.dailyCap(env.tenantId, runner.runnerId) : undefined;
+    io.out(
+      runnerCap
+        ? capLine(view.todayUsd, {
+            runner: runnerCap,
+            runnerLive: true,
+            shell: { source: "default" },
+          })
+        : todayLine(view.todayUsd, view.dailyCapUsd),
+    );
     io.out(`Build: ${view.build}${runner ? ` (runner: ${runner.build})` : ""}`);
     if (view.outdated) {
       io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);

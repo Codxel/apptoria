@@ -470,7 +470,8 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
     const c = io();
     expect(await run(["status"], c.io)).toBe(0);
     expect(c.text()).toMatch(
-      /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$8\.00 {2}factory\/T-0001-add-a-health-endpoint/,
+      // Milestone 8 item 32: the title shown follows the approved plan; the branch keeps the task title.
+      /T-0001 {2}demo-app {2}[^\n]+? {2}\$0\.\d\d of \$8\.00 {2}factory\/T-0001-add-a-health-endpoint/,
     );
     expect(c.text()).toMatch(/\$0\.\d\d of \$6\.00/);
   });

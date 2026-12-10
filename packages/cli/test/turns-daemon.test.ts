@@ -204,7 +204,7 @@ describe.skipIf(!built)("file turns and syncing (child processes)", { timeout: 3
     expect(status.out).toMatch(/Runner: running \(pid \d+, 1 of 3 slots/);
     expect(status.out).toContain("awaiting_turn (1)");
     expect(status.out).toMatch(
-      /Waiting for a turn \(1\)\n {2}T-0002 {2}turns-app {2}behind T-0001 \(building\) {2}docs\/guide\.md {2}since /,
+      /Waiting for a turn \(1\)\n {2}T-0002 {2}turns-app {2}behind T-0001 \(building\) for docs\/guide\.md {2}since /,
     );
     const runner = cli(fx, ["runner", "status"]);
     expect(runner.out).toMatch(/Turns: 1 task waits \(turns-app\); details: (\S+ )*apptoria turn/);

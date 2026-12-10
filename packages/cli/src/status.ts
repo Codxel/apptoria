@@ -17,6 +17,7 @@ import {
   type RunState,
   SeveritySchema,
   type StepMeta,
+  shownTitle,
   TASK_STATES,
   type TaskRecord,
   type TaskState,
@@ -24,10 +25,90 @@ import {
 } from "@apptoria/core";
 import { isRunnable } from "@apptoria/orchestrator";
 import { type RiskMark, riskMarker } from "./hints.js";
-import { renderWaitingForTurn, type WaitingTurn, waitersSuffix } from "./turn-view.js";
+import {
+  renderWaitingForTurn,
+  type WaitingTurn,
+  waitersSuffix,
+  waitsBehindText,
+} from "./turn-view.js";
 
 /** Per-task extras from the run folder, when `run.json` exists. */
-export type StatusDetails = Map<string, { spentUsd?: number; branch?: string; risk?: RiskMark }>;
+export type StatusDetails = Map<
+  string,
+  {
+    spentUsd?: number;
+    branch?: string;
+    risk?: RiskMark;
+    /**
+     * Milestone 8 item 31: the brain entries of the task that still wait, from the index, for
+     * example `1 decision`; empty when none wait. Undefined when unknown.
+     */
+    brainWaiting?: string;
+  }
+>;
+
+/** Longest line of a wrapped note before it continues on the next line. */
+const WRAP_WIDTH = 100;
+
+/**
+ * Milestone 8 item 31: a long text in full, wrapped at word boundaries to lines of at most
+ * `width` characters (a longer word stays whole), every line after the first indented.
+ */
+export function wrapText(text: string, width = WRAP_WIDTH, indent = "    "): string[] {
+  const words = text.split(/\s+/).filter((w) => w !== "");
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const prefix = lines.length === 0 ? "" : indent;
+    if (line !== "" && prefix.length + line.length + 1 + word.length > width) {
+      lines.push(`${prefix}${line}`);
+      line = word;
+    } else {
+      line = line === "" ? word : `${line} ${word}`;
+    }
+  }
+  if (line !== "") lines.push(`${lines.length === 0 ? "" : indent}${line}`);
+  return lines;
+}
+
+const BRAIN_WAIT_NOTE = /(; )?([^;]*?)\bwaits? for your approval: (\S*\s*)brain show (T-\d+)/;
+
+/**
+ * Milestone 8 item 31: the note shown for a task, with what is true now. A task that waits for a
+ * turn says whom it waits behind and for which files from the live line (the stored note can name
+ * an earlier blocker); a merged task says how many brain entries still wait, from the index.
+ */
+export function liveNote(
+  record: TaskRecord,
+  live: {
+    turns?: readonly WaitingTurn[];
+    stateOf?: (taskId: string) => TaskState | undefined;
+    brainWaiting?: string;
+  },
+): string | undefined {
+  const note = record.note;
+  if (record.state === "awaiting_turn" && live.turns) {
+    const blocker = live.turns.find((w) => w.claim.taskId === record.task.id)?.blockers[0];
+    if (blocker)
+      return `Waits for its turn ${waitsBehindText(blocker, live.stateOf?.(blocker.taskId))}`;
+  }
+  if (note && live.brainWaiting !== undefined) {
+    const match = BRAIN_WAIT_NOTE.exec(note);
+    if (match) {
+      const waiting = live.brainWaiting;
+      if (waiting === "") {
+        const cut = note.replace(BRAIN_WAIT_NOTE, "").replace(/;\s*$/, "");
+        return cut === "Merged" ? "Merged; no brain entry waits" : cut;
+      }
+      const verb = /^1 /.test(waiting) && !waiting.includes(",") ? "waits" : "wait";
+      return note.replace(
+        BRAIN_WAIT_NOTE,
+        `${match[1] ?? ""}${waiting} ${verb} for your approval: ${match[3] ?? ""}brain show ${match[4]}`,
+      );
+    }
+  }
+  return note;
+}
 
 /** What the board knows about the runner and the live leases (design 6.3). */
 export type RunnerBoard = {
@@ -60,13 +141,19 @@ export function waitsForOperator(record: TaskRecord): boolean {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** Local time as `HH:MM` when it is on the same local day as `now`, else `YYYY-MM-DD HH:MM`. */
-export function shortTime(iso: string, now: Date): string {
+/** Local time as `YYYY-MM-DD HH:MM` (milestone 8 item 31: one format; `now` is kept for callers). */
+export function shortTime(iso: string, _now?: Date): string {
+  return localTime(iso);
+}
+
+/**
+ * Milestone 8 item 31: every time `status` and `runner status` show, in local time and one
+ * format, `YYYY-MM-DD HH:MM`.
+ */
+export function localTime(iso: string): string {
   const d = new Date(iso);
-  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  return d.toDateString() === now.toDateString()
-    ? time
-    : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 /** The `Runner:` header line of `apptoria status`. */
@@ -112,21 +199,32 @@ export function renderStatus(
     byState.set(record.state, list);
   }
   const lines: string[] = [];
+  const states = new Map(records.map((r) => [r.task.id, r.state]));
   for (const state of TASK_STATES) {
     const list = byState.get(state);
     if (!list) continue;
     lines.push(`${state} (${list.length})`);
     for (const record of list) {
-      const { task, note } = record;
+      const { task } = record;
       const extra = details.get(task.id);
+      const note = liveNote(record, {
+        ...(board?.turns ? { turns: board.turns } : {}),
+        stateOf: (id) => states.get(id),
+        ...(extra?.brainWaiting !== undefined ? { brainWaiting: extra.brainWaiting } : {}),
+      });
       const spent =
         extra?.spentUsd !== undefined
           ? `  $${extra.spentUsd.toFixed(2)} of $${task.budgetUsd.toFixed(2)}`
           : "";
       const branch = extra?.branch ? `  ${extra.branch}` : "";
       const marker = board ? taskMarker(record, board) : "";
-      const suffix = `${marker ? `  ${marker}` : ""}${note ? `  [${note}]` : ""}`;
-      lines.push(`  ${task.id}  ${task.projectId}  ${task.title}${spent}${branch}${suffix}`);
+      const head = `  ${task.id}  ${task.projectId}  ${shownTitle(task)}${spent}${branch}${marker ? `  ${marker}` : ""}`;
+      // Milestone 8 item 31: a long note (a question, a block) in full, wrapped below the task.
+      if (note && head.length + note.length + 4 > WRAP_WIDTH) {
+        lines.push(head, ...wrapText(`[${note}]`, WRAP_WIDTH - 6, "").map((l) => `      ${l}`));
+      } else {
+        lines.push(`${head}${note ? `  [${note}]` : ""}`);
+      }
     }
   }
   if (board) {
@@ -134,14 +232,21 @@ export function renderStatus(
     if (waiting.length > 0) {
       lines.push("", `Waiting for you (${waiting.length})`);
       for (const record of waiting) {
-        const next = hints(record)[0] ?? `Details: ${prefix} status ${record.task.id}`;
+        // Milestone 8 item 31: the hints read the live note, not a stale one.
+        const extra = details.get(record.task.id);
+        const note = liveNote(record, {
+          ...(board.turns ? { turns: board.turns } : {}),
+          stateOf: (id) => states.get(id),
+          ...(extra?.brainWaiting !== undefined ? { brainWaiting: extra.brainWaiting } : {}),
+        });
+        const shown = note === undefined ? record : { ...record, note };
+        const next = hints(shown)[0] ?? `Details: ${prefix} status ${record.task.id}`;
         const risk = details.get(record.task.id)?.risk;
         const mark = record.state === "human_review" && risk ? `${riskMarker(risk)}  ` : "";
         const waiters = waitersSuffix(record.task.id, board.turns ?? []);
         lines.push(`  ${record.task.id}  ${record.state}  ${mark}${next}${waiters}`);
       }
     }
-    const states = new Map(records.map((r) => [r.task.id, r.state]));
     lines.push(...renderWaitingForTurn(board.turns ?? [], (id) => states.get(id), board.now));
   }
   return lines.join("\n");
@@ -233,7 +338,7 @@ export function decisionSummary(d: MergeDecision): string {
   const carried = d.carriedFromHeadSha
     ? `, approved at ${d.carriedFromHeadSha.slice(0, 12)} and carried over the sync`
     : "";
-  return `${d.decision} by ${d.decidedBy}${risk} at ${d.decidedAt}${carried}${merge}`;
+  return `${d.decision} by ${d.decidedBy}${risk} at ${localTime(d.decidedAt)}${carried}${merge}`;
 }
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -249,7 +354,7 @@ export function acceptedLines(accepted: readonly OperatorAcceptedFinding[]): str
   for (const a of accepted) {
     const what = [a.severity, a.reviewer, a.title].filter(Boolean).join(" ");
     lines.push(
-      `  ${a.findingId} (round ${a.round})${what ? ` ${what}` : ""}: "${a.reason}" (${a.acceptedBy}, ${a.acceptedAt.slice(0, 10)})`,
+      `  ${a.findingId} (round ${a.round})${what ? ` ${what}` : ""}: "${a.reason}" (${a.acceptedBy}, ${localTime(a.acceptedAt)})`,
     );
   }
   return lines;
@@ -259,8 +364,11 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
   const { task, state, note, updatedAt } = detail.record;
   const { run, cost } = detail;
   const lines = [
-    `${task.id}  ${task.projectId}  ${task.title}`,
-    `State: ${state}${note ? `: ${note}` : ""}  (since ${updatedAt})`,
+    `${task.id}  ${task.projectId}  ${shownTitle(task)}`,
+    // Milestone 8 item 32: the original title stays visible when the plan gave another.
+    ...(task.displayTitle !== undefined ? [`Task title: ${task.title}`] : []),
+    // Milestone 8 item 31: the note in full, wrapped; the time in local time.
+    ...wrapText(`State: ${state}${note ? `: ${note}` : ""}  (since ${localTime(updatedAt)})`),
     `Kind: ${task.kind}, language ${task.language}, requested by ${task.requestedBy}`,
   ];
   if (run) {

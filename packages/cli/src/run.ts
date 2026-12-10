@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   FsRunLog,
@@ -40,7 +41,7 @@ import {
   VerdictSchema,
 } from "@apptoria/core";
 import {
-  dailyCapUsd,
+  dailyCapWithSource,
   FAILURES_FILE,
   RUN_PATHS,
   readMetas,
@@ -49,9 +50,9 @@ import {
 import { acceptCommand } from "./accept-command.js";
 import { answerCommand } from "./answer-command.js";
 import { backupCommand, lastBackupLine } from "./backup-command.js";
-import { brainCommand, renderBrainWaiting, waitingRows } from "./brain-command.js";
+import { brainCommand, kindCounts, renderBrainWaiting, waitingRows } from "./brain-command.js";
 import { describeEngines } from "./compose.js";
-import { costCommand, spentToday, todayLine } from "./cost-command.js";
+import { capLine, costCommand, spentToday } from "./cost-command.js";
 import { approveCommand, rejectCommand } from "./decision-command.js";
 import { doctorCommand, learningLines, turnSwitchLines } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
@@ -77,6 +78,7 @@ import { reviewCommand } from "./review-command.js";
 import { runnerCommand } from "./runner-command.js";
 import { buildId, isRunnerDead, VERSION } from "./runner-process.js";
 import {
+  liveNote,
   mergeDenied,
   type RunnerBoard,
   renderRunnerLine,
@@ -346,6 +348,19 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
   return details;
 }
 
+/** The daily cap the live runner recorded when it started (milestone 8 item 31). */
+async function runnerDailyCap(
+  env: RuntimeEnv,
+  runnerId: string,
+): Promise<{ capUsd?: number; source: string } | undefined> {
+  const registry = new SqliteRunnerRegistry({ path: env.dbPath });
+  try {
+    return await registry.dailyCap(env.tenantId, runnerId);
+  } finally {
+    await registry.close();
+  }
+}
+
 /** The live runner and the live leases, for the board of `apptoria status` (design 6.3). */
 async function runnerBoard(env: RuntimeEnv, store: SqliteTaskStore): Promise<RunnerBoard> {
   const registry = new SqliteRunnerRegistry({ path: env.dbPath });
@@ -505,15 +520,25 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
     const shownRows = previewRows.filter((r) => r.status !== "removed");
     const showPreviews = record.task.previews.mode !== "off" || previewRows.length > 0;
     const planned = await plannedPreviewsLine(runLog, ref, record);
-    const brainWaiting = proposal.success
-      ? proposal.data.entries.some(
+    // Milestone 8 item 31: what still waits comes from the brain index, not the note.
+    const brainKinds = (await waitingRows(env)).filter((r) => r.taskId === id).map((r) => r.kind);
+    const brainWaiting = existsSync(env.dbPath)
+      ? brainKinds.length > 0
+      : proposal.success &&
+        proposal.data.entries.some(
           (e) => e.status === "pending_approval" || e.status === "pending_apply",
-        )
-      : false;
+        );
+    const shown = (() => {
+      const note = liveNote(record, {
+        ...(turn.claim ? { turns: [{ claim: turn.claim, blockers: turn.blockers }] } : {}),
+        brainWaiting: kindCounts(brainKinds),
+      });
+      return note === undefined ? record : { ...record, note };
+    })();
     io.out(
       renderTaskDetail(
         {
-          record,
+          record: shown,
           ...(run.success ? { run: run.data } : {}),
           ...(cost.success ? { cost: cost.data } : {}),
           denied: mergeDenied(metas, events),
@@ -540,7 +565,7 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
             : {}),
         },
         nextStepHints(
-          record,
+          shown,
           commandPrefix(io.env),
           gate.success ? gate.data.risk : undefined,
           brainWaiting,
@@ -604,8 +629,17 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         }
         const ledger = new SqliteCostLedger({ path: env.dbPath });
         try {
-          const cap = report.config ? dailyCapUsd(report.config, env) : undefined;
-          io.out(todayLine(await spentToday(ledger, env.tenantId), cap));
+          // Milestone 8 item 31: the runner's cap, or this shell's when no runner runs.
+          const runnerCap = board.runner
+            ? await runnerDailyCap(env, board.runner.runnerId)
+            : undefined;
+          io.out(
+            capLine(await spentToday(ledger, env.tenantId), {
+              ...(runnerCap ? { runner: runnerCap } : {}),
+              runnerLive: board.runner !== undefined,
+              shell: dailyCapWithSource(report.config, env),
+            }),
+          );
         } finally {
           await ledger.close();
         }
@@ -613,13 +647,26 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
+        // Milestone 8 item 31: brain entries that still wait, from the index, per task.
+        const brainRows = await waitingRows(env);
+        const details = await statusDetails(env.runsDir, records);
+        for (const record of records) {
+          const kinds = brainRows.filter((r) => r.taskId === record.task.id).map((r) => r.kind);
+          details.set(record.task.id, {
+            ...details.get(record.task.id),
+            brainWaiting: kindCounts(kinds),
+          });
+        }
         io.out(
-          renderStatus(
-            records,
-            await statusDetails(env.runsDir, records),
-            prefix,
-            board,
-            (record) => nextStepHints(record, prefix),
+          renderStatus(records, details, prefix, board, (record) =>
+            nextStepHints(
+              record,
+              prefix,
+              undefined,
+              record.state === "done"
+                ? brainRows.some((r) => r.taskId === record.task.id)
+                : undefined,
+            ),
           ),
         );
         if (served.length > 0) {
@@ -631,7 +678,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
             );
           }
         }
-        for (const line of renderBrainWaiting(await waitingRows(env), prefix)) io.out(line);
+        for (const line of renderBrainWaiting(brainRows, prefix)) io.out(line);
       } finally {
         await store.close();
       }

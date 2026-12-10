@@ -131,7 +131,9 @@ describe("apptoria review, approve, status, and task with risk (fake engine)", {
     const text = review.text();
     expect(text).toContain("Risk: low\n  Rules: low\n  Model: low\n");
     expect(text).toContain("  Gate: success");
-    expect(text).toMatch(/Decision: auto_merged by factory, risk low at \S+, merged into main as /);
+    expect(text).toMatch(
+      /Decision: auto_merged by factory, risk low at \d{4}-\d\d-\d\d \d\d:\d\d, merged into main as /,
+    );
     expect(text).not.toContain("Approve and merge");
 
     const json = io(COPY);

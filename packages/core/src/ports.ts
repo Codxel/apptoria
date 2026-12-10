@@ -62,7 +62,7 @@ export interface TaskStore {
   patchTask(
     tenantId: string,
     id: string,
-    patch: { budgetUsd?: number; note?: string },
+    patch: { budgetUsd?: number; note?: string; displayTitle?: string },
   ): Promise<TaskRecord>;
   close(): Promise<void>;
 }

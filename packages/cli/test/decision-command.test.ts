@@ -142,7 +142,9 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
     const c = io();
     expect(await run(["review", "T-0001"], c.io)).toBe(0);
     const text = c.text();
-    expect(text).toContain("T-0001  Add a health endpoint");
+    // Milestone 8 item 32: review shows the title that follows the approved plan.
+    expect(text).toMatch(/^T-0001 {2}\S/);
+    expect(text).not.toMatch(/^T-0001 {2}Add a health endpoint/);
     expect(text).toContain("Goal: ");
     expect(text).toContain(`Branch: ${BRANCH}`);
     expect(text).toMatch(/Changes: 2 files, \+\d+ -0/);

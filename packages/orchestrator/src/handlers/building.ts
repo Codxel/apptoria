@@ -584,9 +584,13 @@ async function startSyncBuild(
   await ensureSyncMerge(ctx, { record, project: input.project, ws: input.ws });
 }
 
+/**
+ * The block note of a builder that needs clarification. Milestone 8 item 31: the questions in
+ * full (status wraps them), up to a generous bound that only a runaway answer reaches.
+ */
 function clarificationNote(report: Pick<BuilderOutput, "scopeQuestions" | "summary">): string {
   const questions = report.scopeQuestions.length > 0 ? report.scopeQuestions : [report.summary];
-  return `Builder needs clarification: ${summarize(questions)}`;
+  return `Builder needs clarification: ${summarize(questions, 4000)}`;
 }
 
 async function composeReport(

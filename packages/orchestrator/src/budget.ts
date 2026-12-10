@@ -247,6 +247,30 @@ export function toSpendEntry(meta: StepMeta): SpendEntry {
  * The factory's daily spend cap in USD, or undefined for none: `APPTORIA_DAILY_BUDGET_USD`
  * (0 or off means none) over `limits.dailyBudgetUsd`.
  */
+/** Where the effective daily cap comes from (milestone 8 item 31). */
+export type DailyCapSource = "env" | "config" | "default";
+
+/**
+ * Milestone 8 item 31: the effective daily cap and its source. `env` is
+ * `APPTORIA_DAILY_BUDGET_USD` (0 or off means no cap), `config` is `limits.dailyBudgetUsd`, and
+ * `default` means neither is set: no cap.
+ */
+export function dailyCapWithSource(
+  config: FactoryConfig | undefined,
+  env: { dailyBudgetUsd?: number },
+): { capUsd?: number; source: DailyCapSource } {
+  if (env.dailyBudgetUsd !== undefined) {
+    return env.dailyBudgetUsd > 0
+      ? { capUsd: env.dailyBudgetUsd, source: "env" }
+      : { source: "env" };
+  }
+  const fromConfig = config?.limits.dailyBudgetUsd;
+  if (fromConfig !== undefined) {
+    return fromConfig > 0 ? { capUsd: fromConfig, source: "config" } : { source: "config" };
+  }
+  return { source: "default" };
+}
+
 export function dailyCapUsd(
   config: FactoryConfig,
   env: { dailyBudgetUsd?: number },

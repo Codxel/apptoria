@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
-import { type PlanApproval, PlanApprovalSchema, type RunState } from "@apptoria/core";
-import { type Ctx, moveTask } from "../context.js";
+import {
+  type PlanApproval,
+  PlanApprovalSchema,
+  planDisplayTitle,
+  type RunState,
+} from "@apptoria/core";
+import { type Ctx, event, moveTask } from "../context.js";
 import { reviewingNote } from "../preview/advance.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
 import { planReasons } from "../preview/feedback.js";
@@ -47,12 +52,33 @@ function resetBuildCursor(state: RunState): RunState {
  * Every move into `building` passes the turn check (milestone 7 design 5.4): the task may wait in
  * `awaiting_turn` instead. The branch to `reviewing` only updates the claim.
  */
+/**
+ * Milestone 8 item 32: an approved plan whose goal differs from the task title gives the task its
+ * display title. The original title stays in the task record, `task.json`, and the audit log; the
+ * branch name does not change. Idempotent.
+ */
+async function followPlanTitle(ctx: Ctx): Promise<void> {
+  const spec = await readSpec(ctx);
+  const shown = planDisplayTitle(ctx.task.title, spec.goal);
+  if (shown === undefined || shown === ctx.task.displayTitle) return;
+  const record = await ctx.d.store.patchTask(ctx.task.tenantId, ctx.task.id, {
+    displayTitle: shown,
+  });
+  ctx.task = record.task;
+  await event(ctx, {
+    type: "notice",
+    step: "plan",
+    note: `Title shown from the plan: ${shown} (task title: ${record.task.title})`,
+  });
+}
+
 async function resumeAfterPlan(
   ctx: Ctx,
   state: RunState,
   from: "plan_ready" | "plan_review",
   note: string,
 ): Promise<void> {
+  await followPlanTitle(ctx);
   if (!state.feedbackResume) {
     await enterBuild(ctx, { kind: "build", from, note }, resetBuildCursor);
     return;

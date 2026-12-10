@@ -145,8 +145,32 @@ export const TaskSchema = z.object({
   /** Language of the requester, for questionnaires and client plans. */
   language: LanguageSchema.default("en"),
   createdAt: z.iso.datetime(),
+  /**
+   * Milestone 8 item 32: the plan goal, set when an approved plan's goal differs from `title`.
+   * `status`, `review`, and notifications show it; `title`, the branch name, and the audit log
+   * keep the original.
+   */
+  displayTitle: z.string().min(1).max(200).optional(),
 });
 export type Task = z.infer<typeof TaskSchema>;
+
+/** The title to show (milestone 8 item 32): the plan goal once approved, else the title. */
+export function shownTitle(task: Pick<Task, "title" | "displayTitle">): string {
+  return task.displayTitle ?? task.title;
+}
+
+/**
+ * Pure (milestone 8 item 32). The display title an approved plan gives a task: its goal, trimmed
+ * and cut to 200 characters, or undefined when it is empty or the same as the title (ignoring
+ * case, spaces, and a final period).
+ */
+export function planDisplayTitle(title: string, goal: string): string | undefined {
+  const trimmed = goal.replace(/\s+/g, " ").trim();
+  if (trimmed === "") return undefined;
+  const cut = trimmed.length > 200 ? `${trimmed.slice(0, 197).trimEnd()}...` : trimmed;
+  const key = (text: string) => text.replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
+  return key(cut) === key(title) ? undefined : cut;
+}
 export type TaskKind = z.infer<typeof TaskKindSchema>;
 export type TaskSource = z.infer<typeof TaskSourceSchema>;
 export type TaskPriority = z.infer<typeof TaskPrioritySchema>;

@@ -33,6 +33,9 @@ function toRunner(row: RunnerRow): RunnerInfo {
   };
 }
 
+/** The `factory_meta` key of the runner's daily cap (milestone 8 item 31). */
+const RUNNER_DAILY_CAP = "runner_daily_cap";
+
 /** `RunnerRegistry` on the factory database (design 4.3). Every write is one transaction. */
 export class SqliteRunnerRegistry implements RunnerRegistry {
   private readonly db: DatabaseSync;
@@ -48,6 +51,44 @@ export class SqliteRunnerRegistry implements RunnerRegistry {
       | RunnerRow
       | undefined;
     return row ? toRunner(row) : undefined;
+  }
+
+  /**
+   * Milestone 8 item 31: the effective daily cap the runner uses, recorded when it starts, so
+   * `apptoria status` shows the runner's value and not the caller's.
+   */
+  async recordDailyCap(
+    tenantId: string,
+    input: { runnerId: string; capUsd?: number; source: string },
+  ): Promise<void> {
+    this.db
+      .prepare("INSERT OR REPLACE INTO factory_meta (tenant_id, key, value) VALUES (?, ?, ?)")
+      .run(tenantId, RUNNER_DAILY_CAP, JSON.stringify(input));
+  }
+
+  /** The daily cap the runner recorded, if it is the given runner's. */
+  async dailyCap(
+    tenantId: string,
+    runnerId: string,
+  ): Promise<{ capUsd?: number; source: string } | undefined> {
+    const row = this.db
+      .prepare("SELECT value FROM factory_meta WHERE tenant_id = ? AND key = ?")
+      .get(tenantId, RUNNER_DAILY_CAP) as { value: string } | undefined;
+    if (!row) return undefined;
+    try {
+      const parsed = JSON.parse(row.value) as {
+        runnerId?: unknown;
+        capUsd?: unknown;
+        source?: unknown;
+      };
+      if (parsed.runnerId !== runnerId || typeof parsed.source !== "string") return undefined;
+      return {
+        ...(typeof parsed.capUsd === "number" ? { capUsd: parsed.capUsd } : {}),
+        source: parsed.source,
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   /** Runners not marked stopped, newest first. */
