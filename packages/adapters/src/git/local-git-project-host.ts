@@ -1403,7 +1403,11 @@ export class LocalGitProjectHost implements ProjectHost {
       await this.gitOut(["for-each-ref", "--contains", chain[0] as string, "--format=%(refname)"], {
         cwd,
       }),
-    ).filter((ref) => ref !== branchRef);
+    )
+      // Another task's own branch may hold a byte-identical commit (same parent, tree, author,
+      // second, and message). Rewording moves only this task's branch, so that is no reason to
+      // refuse; the default branch, tags, remotes, and delivery refs still are.
+      .filter((ref) => ref !== branchRef && !/^refs\/heads\/factory\/T-\d+/.test(ref));
     if (holders.length > 0) {
       return {
         status: "refused",

@@ -220,6 +220,21 @@ describe("rewording a unit's commit messages (item 24)", () => {
     expect(sh(ws.path, "rev-parse", "HEAD")).toBe(a);
   });
 
+  it("rewords a commit that another task branch also holds, and leaves that branch alone", async () => {
+    const ws = await workspace();
+    const start = sh(ws.path, "rev-parse", "HEAD");
+    const a = commit(ws.path, { "a.txt": "a\n" }, "feat(T-0001): a");
+    sh(repo, "update-ref", "refs/heads/factory/T-0002-twin", a);
+    const result = await host.rewriteCommitMessages(ws, {
+      sinceSha: start,
+      expectedHeadSha: a,
+      messages: { [a]: "feat: a\n" },
+    });
+    expect(result).toMatchObject({ status: "rewritten" });
+    expect(sh(ws.path, "rev-parse", "HEAD")).not.toBe(a);
+    expect(sh(repo, "rev-parse", "refs/heads/factory/T-0002-twin")).toBe(a);
+  });
+
   it("refuses when the branch moved, and never works on the default branch", async () => {
     const ws = await workspace();
     const start = sh(ws.path, "rev-parse", "HEAD");
