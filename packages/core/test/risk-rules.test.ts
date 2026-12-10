@@ -3,6 +3,9 @@ import { maxRisk, RISK_DEFAULTS, RISK_LEVELS } from "../src/risk.js";
 import {
   assessRiskByRules,
   assessRiskByRulesSafe,
+  changedLinesOutsideTests,
+  isTestPath,
+  RISK_RULES_VERSION,
   type RiskRulesInput,
 } from "../src/risk-rules.js";
 import { SENSITIVE_PATH_PATTERNS } from "../src/sensitive-paths.js";
@@ -222,5 +225,137 @@ describe("risk rule guarantees (K2)", () => {
     const files = Array.from({ length: 12 }, (_, i) => modified(`migrations/${i}.sql`));
     const result = assessRiskByRules(input({ files }));
     expect(result.hits.find((h) => h.rule === "H1")?.files).toHaveLength(10);
+  });
+});
+
+describe("milestone 8 rules (items 9 and 10)", () => {
+  const sized = (path: string, lines: number, status: "added" | "modified" = "modified") => ({
+    path,
+    status,
+    additions: lines,
+    deletions: 0,
+    binary: false,
+  });
+
+  it("raises the rules version once for the milestone", () => {
+    expect(RISK_RULES_VERSION).toBe(2);
+  });
+
+  it("M1 counts only lines outside test files", () => {
+    const tests = assessRiskByRules(
+      input({
+        files: [
+          sized("src/components/Welcome.tsx", 100),
+          sized("test/welcome.test.mjs", 500),
+          sized("src/__tests__/big.ts", 300),
+        ],
+      }),
+    );
+    expect(tests.hits.map((h) => h.rule)).toEqual([]);
+    expect(tests.level).toBe("low");
+    const product = assessRiskByRules(input({ files: [sized("src/components/Welcome.tsx", 401)] }));
+    expect(product.hits.map((h) => h.rule)).toEqual(["M1"]);
+    expect(product.reasons[0]).toBe("The change has more than 400 changed lines outside tests.");
+  });
+
+  it("counts the same lines for M1 and for the bounded medium limit", () => {
+    expect(
+      changedLinesOutsideTests([
+        sized("src/a.ts", 10),
+        sized("src/a.test.ts", 50),
+        sized("pnpm-lock.yaml", 900),
+        { ...sized("public/logo.png", 0), binary: true },
+      ]),
+    ).toBe(10);
+  });
+
+  it("M2 still counts test files", () => {
+    const files = Array.from({ length: 16 }, (_, i) => modified(`test/t${i}.test.mjs`));
+    expect(assessRiskByRules(input({ files })).hits.map((h) => h.rule)).toEqual(["M2"]);
+  });
+
+  it("M6 no longer applies to test files, and still applies to UI files", () => {
+    const testFile = assessRiskByRules(
+      input({
+        files: [modified("test/api.test.mjs")],
+        addedLines: { "test/api.test.mjs": ['const res = await fetch("/api/orders");'] },
+      }),
+    );
+    expect(testFile.hits.map((h) => h.rule)).toEqual([]);
+    const ui = assessRiskByRules(
+      input({
+        files: [modified("src/components/Orders.tsx")],
+        addedLines: { "src/components/Orders.tsx": ['const res = await fetch("/api/orders");'] },
+      }),
+    );
+    expect(ui.hits.map((h) => h.rule)).toEqual(["M6"]);
+  });
+
+  it("deleting a test file stays H6", () => {
+    const result = assessRiskByRules(
+      input({ files: [{ ...modified("test/old.test.mjs"), status: "deleted" }] }),
+    );
+    expect(result.hits.map((h) => h.rule)).toEqual(["H6"]);
+  });
+
+  it("H8 does not fire for a package.json the change creates; M3 still does", () => {
+    const after = JSON.stringify({
+      name: "app",
+      scripts: { dev: "next dev", test: "node --test" },
+      dependencies: { next: "15.0.0" },
+    });
+    const created = assessRiskByRules(
+      input({
+        files: [sized("package.json", 8, "added")],
+        manifests: [{ path: "package.json", after }],
+      }),
+    );
+    expect(created.hits.map((h) => h.rule)).toEqual(["M3"]);
+    expect(created.level).toBe("medium");
+  });
+
+  it("keeps H8 for an unreadable new manifest and for scripts of an existing one", () => {
+    const unreadable = assessRiskByRules(
+      input({
+        files: [sized("package.json", 3, "added")],
+        manifests: [{ path: "package.json", after: "{ not json" }],
+      }),
+    );
+    expect(unreadable.hits.map((h) => h.rule)).toEqual(["H8"]);
+    const missing = assessRiskByRules(input({ files: [sized("package.json", 3, "added")] }));
+    expect(missing.hits.map((h) => h.rule)).toEqual(["H8"]);
+    const edited = assessRiskByRules(
+      input({
+        files: [modified("package.json")],
+        manifests: [
+          {
+            path: "package.json",
+            before: JSON.stringify({ scripts: { test: "a" } }),
+            after: JSON.stringify({ scripts: { test: "b" } }),
+          },
+        ],
+      }),
+    );
+    expect(edited.hits.map((h) => h.rule)).toEqual(["H8"]);
+    // A manifest listed as added that had a version before is not new.
+    const readded = assessRiskByRules(
+      input({
+        files: [sized("package.json", 3, "added")],
+        manifests: [
+          {
+            path: "package.json",
+            before: JSON.stringify({ scripts: { test: "a" } }),
+            after: JSON.stringify({ scripts: { test: "b" } }),
+          },
+        ],
+      }),
+    );
+    expect(readded.hits.map((h) => h.rule)).toEqual(["H8"]);
+  });
+
+  it("isTestPath reads Windows separators", () => {
+    expect(isTestPath("src\\__tests__\\a.ts")).toBe(true);
+    expect(isTestPath("src/a.spec.tsx")).toBe(true);
+    expect(isTestPath("src/contest.ts")).toBe(false);
   });
 });

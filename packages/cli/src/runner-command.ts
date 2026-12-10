@@ -21,6 +21,7 @@ import {
   SystemClock,
   secretNeedles,
   tailLines,
+  WindowsToastNotifier,
 } from "@apptoria/adapters";
 import {
   type Lease,
@@ -34,7 +35,9 @@ import {
 } from "@apptoria/core";
 import {
   backfillSpend,
+  DesktopAlerts,
   dailyCapUsd,
+  dailyCapWithSource,
   every,
   HOUR_MS,
   Housekeeping,
@@ -49,7 +52,7 @@ import {
 } from "@apptoria/orchestrator";
 import { dailyBackupJob, runScheduledBackup } from "./backup-command.js";
 import { compose } from "./compose.js";
-import { loadDailyCap, spentToday, todayLine } from "./cost-command.js";
+import { capLine, loadDailyCap, spentToday, todayLine } from "./cost-command.js";
 import { commandPrefix, nextStepHints } from "./hints.js";
 import type { Io } from "./io.js";
 import { loadFactoryConfig } from "./load-config.js";
@@ -61,6 +64,7 @@ import {
   runnerPaths,
   startDaemon,
 } from "./runner-process.js";
+import { localTime } from "./status.js";
 import { EXIT, parse, UsageError } from "./task-command.js";
 
 const USAGE =
@@ -76,12 +80,6 @@ function positiveInt(value: unknown, flag: string): number | undefined {
   if (!Number.isInteger(n) || n < 1)
     throw new UsageError(`${flag} must be a whole number of 1 or more`);
   return n;
-}
-
-function localTime(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** `apptoria runner <subcommand>` (design 5.7 and 6.1). */
@@ -236,8 +234,34 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
       log(`Could not fill the spend ledger: ${(error as Error).message}`);
     }
     const cap = dailyCapUsd(config, env);
+    // Milestone 8 item 31: status shows the runner's cap and where it came from.
+    const capSource = dailyCapWithSource(config, env);
+    await registry.recordDailyCap(env.tenantId, {
+      runnerId,
+      ...(capSource.capUsd !== undefined ? { capUsd: capSource.capUsd } : {}),
+      source: capSource.source,
+    });
     const clock = new SystemClock();
     const hints = (record: TaskRecord) => nextStepHints(record, commandPrefix(io.env));
+    // Milestone 8 item 28: desktop notifications from the runner (a toast on Windows).
+    const desktopOn = (config.notifications?.desktop ?? true) && env.notificationsOff !== true;
+    const alerts = desktopOn
+      ? new DesktopAlerts({
+          tenantId: env.tenantId,
+          notifier: new WindowsToastNotifier({ log }),
+          clock,
+          prefix: commandPrefix(io.env),
+          ledger: app.ledger,
+          ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
+          hints,
+          log,
+        })
+      : undefined;
+    if (!desktopOn) {
+      log(
+        `Desktop notifications off (${env.notificationsOff === true ? "APPTORIA_NOTIFICATIONS" : "notifications.desktop"}).`,
+      );
+    }
     const housekeeping = new Housekeeping(
       [
         dailyBackupJob({
@@ -293,6 +317,14 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
       liveness: (now) => localLiveness(now),
       enabled: previewConfig.enabled && !env.previewsOff,
       log,
+      ...(alerts
+        ? {
+            onReady: async (taskId: string, previewId: string) => {
+              const record = await app.store.get(env.tenantId, taskId);
+              if (record) await alerts.previewReady(record, previewId);
+            },
+          }
+        : {}),
     });
     try {
       await previews.startup();
@@ -334,6 +366,7 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
           previews,
           // Milestone 7 design 5.5: the repair pass over file turns.
           turns: { tick: () => app.orchestrator.tickTurns(env.tenantId) },
+          ...(alerts ? { alerts } : {}),
         },
         { once: options.once, localStop: () => localStop },
       );
@@ -577,7 +610,17 @@ async function statusCommand(argv: string[], io: Io): Promise<number> {
         `Turns: ${n} task${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} (${products.join(", ")}); details: ${prefix} turn`,
       );
     }
-    io.out(todayLine(view.todayUsd, view.dailyCapUsd));
+    // Milestone 8 item 31: the runner's own cap when it recorded one.
+    const runnerCap = runner ? await registry.dailyCap(env.tenantId, runner.runnerId) : undefined;
+    io.out(
+      runnerCap
+        ? capLine(view.todayUsd, {
+            runner: runnerCap,
+            runnerLive: true,
+            shell: { source: "default" },
+          })
+        : todayLine(view.todayUsd, view.dailyCapUsd),
+    );
     io.out(`Build: ${view.build}${runner ? ` (runner: ${runner.build})` : ""}`);
     if (view.outdated) {
       io.out(`The runner is running an older build. Restart it: ${prefix} runner restart`);

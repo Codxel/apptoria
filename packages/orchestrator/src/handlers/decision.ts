@@ -2,7 +2,6 @@ import {
   type DecisionRisk,
   type MergeDecision,
   MergeDecisionSchema,
-  mergedTaskIds,
   type Project,
   type RunState,
   type TaskRecord,
@@ -13,6 +12,7 @@ import {
 } from "@apptoria/core";
 import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
+import { mergedTasksIn } from "../merged-tasks.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { mergeUnderLock } from "../sync/carry.js";
 import { brainOnlyMove, defaultMove, syncOffReason } from "../sync/sync.js";
@@ -236,7 +236,7 @@ async function syncFirst(
       forward: true,
       commits: [] as { sha: string; committerEmail: string; subject?: string }[],
     }));
-  const mergedTasks = mergedTaskIds(moves.commits.map((c) => c.subject ?? ""));
+  const mergedTasks = (await mergedTasksIn(ctx, project, moves.commits)).map((m) => m.taskId);
   const risk = await readRisk(ctx);
   const comments = input.input.comments?.trim() || undefined;
   await writeRunState(ctx.d.runLog, ctx.ref, {

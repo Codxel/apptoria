@@ -28,6 +28,7 @@ import type {
   RunLog,
   RuntimeEnv,
   ScreenshotCapturer,
+  StepClass,
   StepMeta,
   Task,
   TaskQueue,
@@ -42,9 +43,11 @@ import {
   budgetNote,
   checkLimits,
   computeCost,
+  cutStepNote,
   dailyCapUsd,
   dailyGate,
   nextLocalMidnight,
+  reserveFor,
   startOfLocalDay,
   toSpendEntry,
   writeCost,
@@ -76,7 +79,12 @@ export type OrchestratorDeps = {
    * `@apptoria/brain-mcp`, wired by the caller). Without it, agents get no brain tools and read
    * the brain as files only.
    */
-  brainTools?: (input: { reader: BrainReader; roots: BrainRoots }) => AgentToolServer;
+  brainTools?: (input: {
+    reader: BrainReader;
+    roots: BrainRoots;
+    /** Only this layer in `brain_search` (milestone 8 item 27). */
+    searchLayer?: "factory" | "project";
+  }) => AgentToolServer;
   /** UI screenshots for the ui and ux reviewers. Defaults to one that always skips. */
   screenshots?: ScreenshotCapturer;
   /**
@@ -299,10 +307,15 @@ export function brainRoots(ctx: Ctx, ws: Workspace): BrainRoots {
 export function brainTools(
   ctx: Ctx,
   ws: Workspace,
+  options: { searchLayer?: "factory" | "project" } = {},
 ): { toolServers: AgentToolServer[]; mcpTools: string[] } {
   const make = ctx.d.brainTools;
   if (!make) return { toolServers: [], mcpTools: [] };
-  const server = make({ reader: ctx.d.brain, roots: brainRoots(ctx, ws) });
+  const server = make({
+    reader: ctx.d.brain,
+    roots: brainRoots(ctx, ws),
+    ...(options.searchLayer !== undefined ? { searchLayer: options.searchLayer } : {}),
+  });
   return {
     toolServers: [server],
     mcpTools: server.tools.map((t) => mcpToolName(server.name, t.name)),
@@ -319,12 +332,30 @@ export function brainTools(
 export async function gate(
   ctx: Ctx,
   from: TaskState,
-  options: { onTaskLimit?: "block" | "report" } = {},
+  options: {
+    onTaskLimit?: "block" | "report";
+    /**
+     * The step class (or the classes of steps that run together) whose reserve must be left
+     * (milestone 8 item 15). Without it only the minimum step budget is checked.
+     */
+    step?: StepClass | readonly StepClass[];
+  } = {},
 ): Promise<{ ok: true; remainingUsd: number } | { ok: false; limit?: string }> {
   const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
-  const check = checkLimits(cost, ctx.d.config);
+  const check = checkLimits(
+    cost,
+    ctx.d.config,
+    options.step !== undefined ? { taskId: ctx.task.id, steps: options.step } : undefined,
+  );
   if (!check.ok) {
     await recordLimit(ctx, from, check.note);
+    if (check.reserve) {
+      await event(ctx, {
+        type: "notice",
+        note: check.note,
+        data: { reason: "budget_reserve", ...check.reserve },
+      });
+    }
     // `report` (the risk step, milestone 4 design 6.2): the caller records the limit and goes on.
     if (options.onTaskLimit === "report") return { ok: false, limit: check.note };
     await block(ctx, from, check.note);
@@ -353,17 +384,38 @@ export async function gate(
 }
 
 /** A `limit` failure record (milestone 5 design 5.1): a task budget, duration, or daily cap. */
-export async function recordLimit(ctx: Ctx, from: TaskState, note: string): Promise<void> {
-  await recordFailure(ctx, { kind: "limit", step: from, reason: note });
+export async function recordLimit(
+  ctx: Ctx,
+  from: TaskState,
+  note: string,
+  code?: "budget_cut",
+): Promise<void> {
+  await recordFailure(ctx, {
+    kind: "limit",
+    step: from,
+    reason: note,
+    ...(code !== undefined ? { code } : {}),
+  });
 }
 
 /**
  * The note of a step that ran out of task budget, with its `limit` failure record (milestone 5
- * design 5.1). Call it where a `budget_exceeded` result blocks or skips a step.
+ * design 5.1). Call it where a `budget_exceeded` result blocks or skips a step. A step cut while
+ * it ran is a factory defect (milestone 8 item 34: its reserve was too small); `beforeStart`
+ * marks a step that never started.
  */
-export async function budgetLimitNote(ctx: Ctx, from: TaskState): Promise<string> {
-  const note = budgetNote(await computeCost(ctx.d.runLog, ctx.ref, ctx.task));
-  await recordLimit(ctx, from, note);
+export async function budgetLimitNote(
+  ctx: Ctx,
+  from: TaskState,
+  step?: StepClass | readonly StepClass[],
+  options: { beforeStart?: boolean } = {},
+): Promise<string> {
+  const cost = await computeCost(ctx.d.runLog, ctx.ref, ctx.task);
+  const note =
+    step !== undefined
+      ? cutStepNote(cost, ctx.task.id, reserveFor(ctx.d.config, step))
+      : budgetNote(cost);
+  await recordLimit(ctx, from, note, options.beforeStart ? undefined : "budget_cut");
   return note;
 }
 
@@ -421,6 +473,16 @@ export async function runStep<T>(
     call,
   );
   await chain;
+  // Milestone 8 item 21: a field over its format limit was trimmed, not rejected.
+  for (const t of result.ok ? (result.trimmed ?? []) : []) {
+    await event(ctx, {
+      type: "output.trimmed",
+      step: call.step,
+      machine: call.machine,
+      note: `${t.field}: ${t.originalLength} cut to ${t.limit}`,
+      data: { field: t.field, originalLength: t.originalLength, limit: t.limit },
+    });
+  }
   if (probe && result.ok) {
     await updateRunState(ctx.d.runLog, ctx.ref, (s) => without(s, "lastFailure"));
   }

@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { BrainContradictionSchema, LanguageSchema } from "./analysis.js";
+import { CaptureSchema, captureProblems } from "./captures.js";
+
+const SensitiveAreaSchema = z.enum(["data_model", "auth", "payments"]);
 
 export const AcceptanceCriterionSchema = z.object({
   id: z.string().regex(/^AC\d+$/),
@@ -8,6 +11,8 @@ export const AcceptanceCriterionSchema = z.object({
   checkedBy: z.enum(["test", "screenshot", "manual"]),
   /** Analysis points this criterion covers. */
   pointIds: z.array(z.string()).default([]),
+  /** The route a `screenshot` criterion is checked on; it must be in the spec's `captures`. */
+  route: z.string().optional(),
 });
 
 export const IncrementSchema = z.object({
@@ -31,18 +36,36 @@ export const SpecSchema = z.object({
   acceptanceCriteria: z.array(AcceptanceCriterionSchema).min(1),
   increments: z.array(IncrementSchema).min(1),
   affectedFiles: z.array(z.string()),
-  sensitiveAreas: z.array(z.enum(["data_model", "auth", "payments"])).default([]),
+  /** Routes the reviewers must see on screen (milestone 8 design item 1). */
+  captures: z.array(CaptureSchema).default([]),
+  sensitiveAreas: z.array(SensitiveAreaSchema).default([]),
   contradictsBrain: z.array(BrainContradictionSchema).default([]),
   language: LanguageSchema.optional(),
+  /**
+   * Written by code, never by the model (milestone 8 item 8): sensitive areas the plan declared
+   * that no analysis point touching them and no affected file supports, with a note each.
+   */
+  droppedSensitiveAreas: z
+    .array(z.strictObject({ area: SensitiveAreaSchema, note: z.string() }))
+    .optional(),
 });
 export type Spec = z.infer<typeof SpecSchema>;
 
 /** What the Product Supervisor returns in plan mode (wire schema). Code stamps the rest. */
-export const SupervisorPlanOutputSchema = SpecSchema.omit({ schemaVersion: true, taskId: true });
+export const SupervisorPlanOutputSchema = SpecSchema.omit({
+  schemaVersion: true,
+  taskId: true,
+  droppedSensitiveAreas: true,
+});
 export type SupervisorPlanOutput = z.infer<typeof SupervisorPlanOutputSchema>;
 
-/** Semantic checks on a spec. Returns a list of problems (empty when valid). */
-export function validateSpec(spec: Pick<Spec, "acceptanceCriteria" | "increments">): string[] {
+/**
+ * Semantic checks on a spec. Returns a list of problems (empty when valid). With `captures`, the
+ * capture rules of milestone 8 (design items 1 and 2) apply too.
+ */
+export function validateSpec(
+  spec: Pick<Spec, "acceptanceCriteria" | "increments"> & { captures?: Spec["captures"] },
+): string[] {
   const problems: string[] = [];
   const criterionIds = spec.acceptanceCriteria.map((c) => c.id);
   if (new Set(criterionIds).size !== criterionIds.length) {
@@ -67,6 +90,7 @@ export function validateSpec(spec: Pick<Spec, "acceptanceCriteria" | "increments
   for (const id of criterionIds) {
     if (!covered.has(id)) problems.push(`${id} is not covered by any increment`);
   }
+  problems.push(...captureProblems(spec));
   return problems;
 }
 

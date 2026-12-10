@@ -40,6 +40,7 @@ export function point(overrides: Partial<AnalysisPoint> = {}): AnalysisPoint {
     source: { kind: "user", quote: "Drivers need a list of their orders" },
     impact: "medium",
     areas: ["ui"],
+    areaEffect: "touches",
     ...overrides,
   };
 }
@@ -140,6 +141,7 @@ export const spec: Spec = {
     { id: "I2", title: "Visibility", criteria: ["AC2"], usable: true },
   ],
   affectedFiles: ["src/orders.ts"],
+  captures: [],
   sensitiveAreas: [],
   contradictsBrain: [],
 };

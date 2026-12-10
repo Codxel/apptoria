@@ -226,7 +226,7 @@ describe("recording previews (milestone 6 WP5)", { timeout: 240_000 }, () => {
     );
   });
 
-  it("takes the mode from the flag, else from the product's brain/factory.json, else the kind", async () => {
+  it("takes the mode from the flag, else from the product's brain/factory.json, else auto", async () => {
     const h = await harness({
       handlers: handlers(1),
       repoFiles: { "brain/factory.json": `${JSON.stringify({ preview: { mode: "daily" } })}\n` },
@@ -255,7 +255,18 @@ describe("recording previews (milestone 6 WP5)", { timeout: 240_000 }, () => {
       project: plain.project,
       kind: "new_project",
     });
-    expect(byKind.task.previews).toEqual({ mode: "per_milestone" });
+    // Milestone 8 item 35: auto for every kind, unless the config keeps the milestone 6 rule.
+    expect(byKind.task.previews).toEqual({ mode: "auto" });
+    const legacy = await harness({
+      handlers: handlers(1),
+      config: { ...testConfig(), previews: { defaultMode: "by_kind" } },
+    });
+    const legacyTask = await legacy.orchestrator.createTask({
+      text: "Add a helper",
+      project: legacy.project,
+      kind: "new_project",
+    });
+    expect(legacyTask.task.previews).toEqual({ mode: "per_milestone" });
   });
 
   describe("O2: the handler never blocks", () => {

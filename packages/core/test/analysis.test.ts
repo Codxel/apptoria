@@ -19,6 +19,7 @@ const point = {
   source: { kind: "user", quote: "each driver sees their orders" },
   impact: "high",
   areas: ["auth", "data_model"],
+  areaEffect: "touches",
 } as const;
 
 const question = {
@@ -51,6 +52,7 @@ const analyzeOutput = {
       source: { kind: "question", questionId: "Q1" },
       impact: "medium",
       areas: ["auth"],
+      areaEffect: "touches",
     },
   ],
   questions: [question],
@@ -114,6 +116,22 @@ describe("BRAIN_PATH_PATTERN", () => {
 describe("AnalysisPoint", () => {
   it("accepts a sourced point", () => {
     expect(AnalysisPointSchema.parse(point)).toEqual(point);
+  });
+
+  it("reads a point written before milestone 8 as touching its areas (item 8)", () => {
+    const { areaEffect: _effect, ...old } = point;
+    expect(AnalysisPointSchema.parse(old).areaEffect).toBe("touches");
+    expect(AnalysisPointSchema.parse({ ...point, areaEffect: "excludes" }).areaEffect).toBe(
+      "excludes",
+    );
+    expect(AnalysisPointSchema.safeParse({ ...point, areaEffect: "maybe" }).success).toBe(false);
+  });
+
+  it("requires areaEffect on the wire (item 8)", () => {
+    const { areaEffect: _effect, ...old } = point;
+    const wire = { ...analyzeOutput, points: [old] };
+    expect(SupervisorAnalyzeWireSchema.safeParse(wire).success).toBe(false);
+    expect(SupervisorAnalyzeWireSchema.safeParse({ ...wire, points: [point] }).success).toBe(true);
   });
 
   it("rejects a point without a source", () => {

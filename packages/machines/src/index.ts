@@ -1,4 +1,20 @@
-export { approverCall, PROMPT_VERSION as APPROVER_PROMPT_VERSION } from "./approver/prompt.js";
+export {
+  type AnswerToInterpret,
+  answerInterpretationCall,
+  cheapestTextMachine,
+  PROMPT_VERSION as ANSWER_INTERPRETATION_PROMPT_VERSION,
+} from "./answer-interpreter/prompt.js";
+export {
+  type AnswerInterpretationOutput,
+  AnswerInterpretationOutputSchema,
+} from "./answer-interpreter/schema.js";
+export { validateAnswerInterpretation } from "./answer-interpreter/validate.js";
+export {
+  type AcceptedFindingView,
+  approverCall,
+  PROMPT_VERSION as APPROVER_PROMPT_VERSION,
+  withoutAccepted,
+} from "./approver/prompt.js";
 export { type ApproverOutput, ApproverOutputSchema } from "./approver/schema.js";
 export { inScopeFindings, validateVerdict } from "./approver/validate.js";
 export {
@@ -25,12 +41,19 @@ export {
   builderCall,
   type FindingFixItem,
   type FixItem,
+  type NotedFinding,
   type OperatorFixItem,
   PREVIEW_CONVENTION,
   PROMPT_VERSION as BUILDER_PROMPT_VERSION,
   type SyncFixItem,
 } from "./builder/prompt.js";
 export { type BuilderOutput, BuilderOutputSchema } from "./builder/schema.js";
+export {
+  applyFormatLimits,
+  type FormatLimit,
+  type TrimmedField,
+  trimText,
+} from "./limits.js";
 export {
   normalizerCall,
   PROMPT_VERSION as NORMALIZER_PROMPT_VERSION,
@@ -49,6 +72,11 @@ export {
   MAX_NOTE_TITLE_CHARS,
   validatePreviewNote,
 } from "./preview-note/validate.js";
+export {
+  OPERATOR_DECISIONS_RULE,
+  type OperatorDecisionView,
+  operatorDecisionsBlock,
+} from "./prompt-common.js";
 export { promptVersion } from "./prompt-version.js";
 export {
   PROMPT_VERSION as REVIEWER_PROMPT_VERSION,
@@ -92,6 +120,8 @@ export {
   wireJsonSchema,
   withRetryFeedback,
 } from "./run-machine.js";
+export { ADJUST_PROMPT_VERSION, adjustCall } from "./supervisor/adjust-prompt.js";
+export { LIGHT_PROMPT_VERSION, lightCall } from "./supervisor/light-prompt.js";
 export {
   ANALYZE_PROMPT_VERSION,
   analyzeCall,
@@ -101,6 +131,8 @@ export {
   SUPERVISOR_BRAIN_TOOLS,
   SUPERVISOR_ROLE,
 } from "./supervisor/prompt.js";
+export { REDUCE_PROMPT_VERSION, reduceCall } from "./supervisor/reduce-prompt.js";
+export { REFRESH_PROMPT_VERSION, refreshCall } from "./supervisor/refresh-prompt.js";
 export {
   type AnalysisRound,
   SupervisorAnalyzeOutputSchema,
@@ -116,8 +148,12 @@ export { type ScopeRulingOutput, ScopeRulingOutputSchema } from "./supervisor/sc
 export {
   SETTLED_MIN_SCORE,
   settledWarnings,
+  validateAdjust,
   validateAnalysis,
+  validateLight,
   validatePlan,
+  validateReduce,
+  validateRefresh,
   validateScopeRuling,
 } from "./supervisor/validate.js";
 export { WIRE_SCHEMAS, type WireSchemaKey } from "./wire-schemas.js";

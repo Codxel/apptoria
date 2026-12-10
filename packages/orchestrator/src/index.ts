@@ -1,33 +1,51 @@
 export { planApprovalReasons, SENSITIVE_PATH_PATTERNS } from "./approval-rules.js";
 export {
   activeDurationMs,
+  addBudgetCommand,
+  addBudgetUsd,
   backfillSpend,
   budgetNote,
   capFor,
   checkLimits,
   computeCost,
+  cutStepNote,
   dailyCapNote,
   dailyCapUsd,
+  dailyCapWithSource,
   dailyGate,
   isMetaPath,
   MIN_STEP_BUDGET_USD,
   nextLocalMidnight,
   readMetas,
   remaining,
+  reserveFor,
+  reserveNote,
+  STEP_RESERVE_USD,
   spent,
   startOfLocalDay,
+  stepReserve,
   toSpendEntry,
   writeCost,
 } from "./budget.js";
 export { mergeGateNote, NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
 export { type DriveOptions, HANDLERS, TaskLockedError } from "./driver.js";
 export {
+  ACCEPT_STATES,
+  type AcceptInput,
+  AcceptRefusedError,
+  type AcceptResult,
+  type FindingList,
+  type ListedFinding,
+  listFindings,
+} from "./handlers/accept.js";
+export {
   approvedNote,
   isLastRoundOfCycle,
   RULE_APPROVE_REASONING,
+  settleAcceptedVerdict,
 } from "./handlers/approving.js";
 export { autoMergedNote } from "./handlers/automerge.js";
-export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
+export { MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
 export {
   LearnRefusedError,
   learningNote,
@@ -54,9 +72,16 @@ export {
   type MergeOutcome,
   type MergeRefusal,
 } from "./handlers/merge.js";
+export { NOTHING_TO_CHANGE_PREFIX, nothingToChangeNote } from "./handlers/nothing.js";
 export { paths as RUN_PATHS } from "./handlers/paths.js";
 export type { PlanDecision } from "./handlers/plan.js";
 export { handlePreviewing } from "./handlers/previewing.js";
+export {
+  type ReduceScopeInput,
+  ReduceScopeRefusedError,
+  type ReduceScopeResult,
+  reduceFolder,
+} from "./handlers/reduce.js";
 export {
   DEFAULT_PARALLEL_REVIEWS,
   DEFAULT_UI_READY_TIMEOUT_MS,
@@ -70,7 +95,7 @@ export {
   riskNote,
 } from "./handlers/risk.js";
 export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
-export { reviewingNote } from "./handlers/verifying.js";
+export { noChangeReason, reviewingNote } from "./handlers/verifying.js";
 export {
   collectLearningInput,
   LEARNING_SIGNALS,
@@ -98,6 +123,19 @@ export {
   pollIntake,
 } from "./learning/intake.js";
 export { answerQuotes, buildProposal, evidenceNotes } from "./learning/proposal.js";
+export {
+  OUTSIDE_PATH,
+  refusalAllowedNow,
+  scrubRefusedCall,
+  WORKTREE_TOKEN,
+  withRecheckedCode,
+} from "./learning/recheck.js";
+export {
+  operatorDecisionViews,
+  readAccepted,
+  readInstructions,
+  recordInstruction,
+} from "./operator.js";
 export {
   type BlockByFactoryOptions,
   type BrainApplyInput,
@@ -184,6 +222,14 @@ export {
   readRunState,
   writeRunState,
 } from "./run-state.js";
+export {
+  DAILY_SPEND_ALERT_SHARE,
+  type DesktopAlertKind,
+  DesktopAlerts,
+  type DesktopAlertText,
+  dailySpendAlertText,
+  taskAlertText,
+} from "./runner/desktop-alerts.js";
 export {
   deferBriefly,
   type ExitDeps,

@@ -1,9 +1,12 @@
 import {
+  acceptedInRound,
+  type BoundedMedium,
   combineRisk,
   decideGate,
   GATE_BLOCKER_TEXT,
   type GateDecision,
   gateTexts,
+  hasOperatorAcceptedFindings,
   type MergeDecision,
   type MergeReadiness,
   type Project,
@@ -14,6 +17,7 @@ import {
   type RiskModelResult,
   RiskSchema,
   type RunState,
+  readOperatorAccepted,
   type Verdict,
   type Workspace,
 } from "@apptoria/core";
@@ -40,6 +44,7 @@ import {
   readProductRisk,
   riskSettings,
 } from "../risk/assess.js";
+import { boundedMediumFor } from "../risk/bounded.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { gateSyncField, mergeUnderLock, syncRoundOf, writeSyncRecord } from "../sync/carry.js";
 import { brainOnlyMove, syncBeforeGate } from "../sync/sync.js";
@@ -47,7 +52,7 @@ import { recordMergeRefused } from "./decision.js";
 import { readSpec } from "./load.js";
 import { decisionRisk, mergeAndClose } from "./merge.js";
 import { paths } from "./paths.js";
-import { readVerdict } from "./reviewing.js";
+import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
 
 /** The reason recorded when the rules already say high and the model is skipped (6.2 step 5). */
@@ -57,6 +62,20 @@ export const NOT_RUN_REASON = "The Operator decided before the risk classificati
 const FAILURE_PREFIX = "Risk classifier step failed";
 /** The command the notices name (as in the other notices of the orchestrator). */
 const SYNC_PREFIX = "apptoria";
+
+/**
+ * Ids of the findings of the verdict's round the Operator accepted (milestone 8 item 14): they are
+ * not waivers and never raise the risk.
+ */
+async function acceptedIdsOf(ctx: Ctx, verdict: Verdict): Promise<Set<string>> {
+  const records = await readOperatorAccepted(ctx.d.runLog, ctx.ref);
+  if (records.length === 0) return new Set();
+  const reviews = Object.values(await readReviews(ctx, verdict.round));
+  return new Set([
+    ...acceptedInRound(reviews, verdict.round, records).keys(),
+    ...records.filter((r) => r.round === verdict.round).map((r) => r.findingId),
+  ]);
+}
 
 /** `06-risk/risk.json` when it parses. */
 export async function readRisk(ctx: Ctx): Promise<Risk | undefined> {
@@ -113,12 +132,18 @@ export function buildCheck(
     gate: GateDecision;
     /** The sync that made this head (milestone 7 design 3.5). */
     sync?: RiskGateCheck["sync"];
+    /** Milestone 8 item 13: the bounded medium check of a medium change. */
+    boundedMedium?: BoundedMedium;
   },
 ): RiskGateCheck {
+  const bounded = input.boundedMedium;
   const texts = gateTexts({
     risk: input.risk.final,
     conclusion: input.gate.conclusion,
     blockers: input.gate.blockers,
+    ...(bounded && !bounded.eligible && bounded.detail !== undefined
+      ? { boundedDetail: bounded.detail }
+      : {}),
   });
   return {
     schemaVersion: 1,
@@ -136,6 +161,7 @@ export function buildCheck(
     title: texts.title,
     summary: texts.summary,
     completedAt: ctx.d.now().toISOString(),
+    ...(bounded ? { boundedMedium: bounded } : {}),
     ...(input.sync ? { sync: input.sync } : {}),
   };
 }
@@ -204,7 +230,7 @@ function failureCause(model: RiskModelResult): string {
 /** The note of a task that waits for the Operator after classification (6.2 step 9, 6.4). */
 export function riskNote(
   risk: Risk,
-  check: Pick<RiskGateCheck, "blockers">,
+  check: Pick<RiskGateCheck, "blockers" | "boundedMedium">,
   branch: string,
   /** Syncs made when the limit stopped another one (milestone 7 design 6.9). */
   syncLimit?: number,
@@ -217,7 +243,7 @@ export function riskNote(
         : `the classifier did not answer (${failureCause(risk.model)})`;
     return `Risk high: ${why}. ${tail}`;
   }
-  if (risk.final === "low") {
+  if (risk.final === "low" || (risk.final === "medium" && check.boundedMedium?.eligible)) {
     const why = check.blockers
       .map((b) =>
         b === "base_moved" && syncLimit !== undefined
@@ -225,7 +251,20 @@ export function riskNote(
           : GATE_BLOCKER_TEXT[b],
       )
       .join("; ");
-    return `Risk low, not merged automatically: ${why}. ${tail}`;
+    return `Risk ${risk.final}, not merged automatically: ${why}. ${tail}`;
+  }
+  // Milestone 8 item 13: a medium change names the bounded condition that failed first.
+  const bounded = check.boundedMedium;
+  // The rules and levels conditions repeat the first reason, so only the others are named.
+  const named = bounded?.failed !== "rules" && bounded?.failed !== "levels";
+  if (
+    risk.final === "medium" &&
+    bounded &&
+    !bounded.eligible &&
+    bounded.detail !== undefined &&
+    named
+  ) {
+    return `Risk medium: ${firstRiskReason(risk)}. Not merged automatically: ${bounded.detail}. ${tail}`;
   }
   return `Risk ${risk.final}: ${firstRiskReason(risk)}. ${tail}`;
 }
@@ -249,6 +288,7 @@ async function writeRiskInput(
       stats: statsOf(inputs, input.truncated),
       sensitiveAreas: inputs.input.sensitiveAreas,
       waivedFindings: inputs.input.waivedFindings,
+      operatorAcceptedNotWaived: inputs.operatorAcceptedNotWaived,
       criticalGlobs: inputs.product.critical,
       ...(inputs.product.invalid !== undefined
         ? { productConfigProblem: inputs.product.invalid }
@@ -315,6 +355,7 @@ export async function classifyByRulesOnly(
     spec,
     verdict,
     config: ctx.d.config,
+    operatorAccepted: await acceptedIdsOf(ctx, verdict),
   });
   const model: RiskModelResult = { status: "not_run", reasons: [NOT_RUN_REASON] };
   await writeRiskInput(ctx, { round, headSha: head.sha, ws, inputs, truncated: false });
@@ -327,6 +368,7 @@ export async function classifyByRulesOnly(
     upToDate: readiness.upToDate,
     autoMerge: false,
     feedbackPending: (await pendingFeedback(ctx)).length > 0,
+    operatorAccepted: await hasOperatorAcceptedFindings(ctx.d.runLog, ctx.ref),
   });
   const check = buildCheck(ctx, {
     round,
@@ -356,7 +398,7 @@ async function classifyWithModel(
       truncated: false,
     };
   }
-  const allowed = await gate(ctx, "risk", { onTaskLimit: "report" });
+  const allowed = await gate(ctx, "risk", { onTaskLimit: "report", step: "risk" });
   if (!allowed.ok) {
     if (allowed.limit === undefined) return undefined;
     return { model: { status: "skipped_budget", reasons: [allowed.limit] }, truncated: false };
@@ -445,6 +487,7 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
 
   let risk = await readRisk(ctx);
   let product: ProductRisk | undefined;
+  let files: RiskInputs["input"]["files"] | undefined;
   const reusable =
     risk !== undefined &&
     risk.round === round &&
@@ -460,8 +503,10 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
       spec,
       verdict,
       config: ctx.d.config,
+      operatorAccepted: await acceptedIdsOf(ctx, verdict),
     });
     product = inputs.product;
+    files = inputs.input.files;
     const modelPart = await classifyWithModel(ctx, { round, headSha: head.sha, ws, inputs });
     if (!modelPart) return "park";
     await writeRiskInput(ctx, {
@@ -489,6 +534,15 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
   const readiness = await readinessOf(ctx, project, verdict.headSha);
   // Design 6.2 case a': a move only in brain/ counts as up to date.
   const upToDate = readiness.upToDate || synced.status === "brain_only";
+  // Milestone 8 item 13: a medium change merges on its own only within the bounds.
+  const boundedMedium = await boundedMediumFor(ctx, {
+    risk,
+    verdict,
+    ws,
+    state,
+    upToDate,
+    ...(files ? { files } : {}),
+  });
   const decision = decideGate({
     risk,
     headMatches,
@@ -496,6 +550,9 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
     autoMerge: autoMergeOn(ctx, product, state),
     // Milestone 6 design 9.5: feedback given after the last increment stops an automatic merge.
     feedbackPending: (await pendingFeedback(ctx)).length > 0,
+    ...(boundedMedium ? { boundedMedium } : {}),
+    // Milestone 8 item 14: a task with an accepted finding never merges on its own.
+    operatorAccepted: await hasOperatorAcceptedFindings(ctx.d.runLog, ctx.ref),
   });
   const sync = await gateSyncField(ctx, round, verdict.headSha);
   const check = buildCheck(ctx, {
@@ -505,6 +562,7 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
     risk,
     gate: decision,
     ...(sync ? { sync } : {}),
+    ...(boundedMedium ? { boundedMedium } : {}),
   });
   await recordGate(ctx, check);
   // The default branch moved during the classification: the risk step runs again and syncs.
@@ -531,7 +589,7 @@ export async function handleRisk(ctx: Ctx): Promise<Outcome> {
       ctx,
       "risk",
       "automerge",
-      `Risk low. Merging into ${readiness.defaultBranch} automatically`,
+      `Risk ${risk.final}. Merging into ${readiness.defaultBranch} automatically`,
     );
     return "continue";
   }

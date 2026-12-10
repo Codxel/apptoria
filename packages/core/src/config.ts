@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { CommitAuthorSchema } from "./commit-author.js";
+import { PREVIEW_DEFAULT_MODES } from "./task.js";
 
 /** Every machine that runs a model. See section 4 of docs/architecture.md. */
 export const MACHINES = [
@@ -16,6 +18,32 @@ export const MACHINES = [
 ] as const;
 export const MachineSchema = z.enum(MACHINES);
 export type Machine = z.infer<typeof MachineSchema>;
+
+/**
+ * Step classes with a budget reserve (milestone 8 item 15, decision 0028): a step starts only when
+ * the task has at least the reserve of its class left.
+ */
+export const STEP_CLASSES = [
+  "analysis",
+  "plan",
+  "light",
+  "refresh",
+  "adjust",
+  "build",
+  "fix",
+  "reviewer",
+  "approver",
+  "scope",
+  "risk",
+  "learning",
+  "previewNote",
+  "answer",
+] as const;
+export const StepClassSchema = z.enum(STEP_CLASSES);
+export type StepClass = z.infer<typeof StepClassSchema>;
+
+/** Task kinds, repeated here so the config does not import the task module. */
+const BUDGET_KINDS = ["feature", "bugfix", "chore", "new_project", "brain"] as const;
 
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 
@@ -72,6 +100,36 @@ export const FactoryConfigSchema = z
        */
       dailyBudgetUsd: z.number().positive().optional(),
     }),
+    /**
+     * Task budgets (milestone 8 items 15 and 23, decision 0028). `stepReserveUsd` overrides the
+     * reserve of a step class (`STEP_RESERVE_USD` in the orchestrator); `defaultByKind` overrides
+     * the default budget of a task kind (`DEFAULT_BUDGET_BY_KIND`). `limits.taskBudgetUsd` stays
+     * the fallback for a kind neither lists.
+     */
+    budget: z
+      .strictObject({
+        stepReserveUsd: z.partialRecord(StepClassSchema, z.number().min(0)).optional(),
+        defaultByKind: z.partialRecord(z.enum(BUDGET_KINDS), z.number().positive()).optional(),
+      })
+      .optional(),
+    /** Notifications (milestone 8 item 28). */
+    notifications: z
+      .strictObject({
+        /**
+         * Desktop notifications from the runner (default true): a toast on Windows when a task
+         * waits for the Operator, is blocked, or is done, and when the day's spend passes 80
+         * percent of the daily cap. `APPTORIA_NOTIFICATIONS=off` turns them off for a session.
+         */
+        desktop: z.boolean().optional(),
+      })
+      .optional(),
+    /** Supervisor settings (milestone 8 item 18). */
+    supervisor: z
+      .strictObject({
+        /** Small tasks take the light analysis and plan (default true). */
+        lightPath: z.boolean().optional(),
+      })
+      .optional(),
     /** Background runner settings (milestone 3 design 3.3); defaults in `RUNNER_DEFAULTS`. */
     runner: z
       .strictObject({
@@ -110,6 +168,8 @@ export const FactoryConfigSchema = z
         mediumLines: z.number().int().min(1).optional(),
         /** More files than this is medium risk. */
         mediumFiles: z.number().int().min(1).optional(),
+        /** A bounded medium change merges on its own (milestone 8 item 13, decision 0027). */
+        boundedMediumAutoMerge: z.boolean().optional(),
       })
       .optional(),
     /**
@@ -146,6 +206,11 @@ export const FactoryConfigSchema = z
     previews: z
       .strictObject({
         enabled: z.boolean().optional(),
+        /**
+         * Default mode of a new task when neither `--previews` nor the product sets one
+         * (milestone 8 item 35, default `auto`); `by_kind` is the milestone 6 rule.
+         */
+        defaultMode: z.enum(PREVIEW_DEFAULT_MODES).optional(),
         /** Previews running at once (default 3). */
         maxRunning: z.number().int().min(1).optional(),
         /** Ports the previews listen on, `[from, to]` (default 4300 to 4399). */
@@ -206,6 +271,16 @@ export const FactoryConfigSchema = z
         lockWaitMs: z.number().int().min(0).optional(),
         /** Timeout of the install after a sync (default 10 minutes). */
         installTimeoutMs: z.number().int().min(1000).optional(),
+      })
+      .optional(),
+    /**
+     * Product settings (milestone 8 item 25). `commitAuthor` signs every commit the factory and
+     * the builder make in a product; `brain/factory.json` `commitAuthor` wins for one product.
+     * Without either, the product repo's own git identity, then `Developer <dev@localhost>`.
+     */
+    product: z
+      .strictObject({
+        commitAuthor: CommitAuthorSchema.optional(),
       })
       .optional(),
   })

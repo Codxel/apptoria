@@ -241,6 +241,24 @@ describe("validateAnalysis", () => {
   });
 });
 
+describe("nothing to change (repeat trial of milestone 8)", () => {
+  it("accepts a reason without questions and refuses it with questions or empty", async () => {
+    const ok = await validateAnalysis(analysis({ nothingToChange: "The filter exists." }), base);
+    expect(ok.errors).toEqual([]);
+    const empty = await validateAnalysis(analysis({ nothingToChange: " " }), base);
+    expect(empty.errors).toContain(
+      "nothingToChange is empty; give the reason, or leave it out when there is work",
+    );
+    const asked = await validateAnalysis(
+      { ...analysisWithQuestion(), nothingToChange: "The filter exists." },
+      base,
+    );
+    expect(asked.errors).toContain(
+      "nothingToChange is set while questions are asked; ask the questions and leave nothingToChange out",
+    );
+  });
+});
+
 describe("validatePlan", () => {
   const plan = (): SupervisorPlanOutput => {
     const { schemaVersion: _v, taskId: _t, ...rest } = structuredClone(spec);

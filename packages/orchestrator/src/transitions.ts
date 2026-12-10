@@ -65,6 +65,11 @@ const EDGES: [TaskState, TaskState][] = [
   ["verifying", "risk"],
   ["automerge", "risk"],
   ["human_review", "risk"],
+  // Repeat trial of milestone 8: a task with nothing to build closes from the analysis (the
+  // request is already satisfied, or the answers want nothing more) or after a build that
+  // changed no file.
+  ["analyzing", "done"],
+  ["verifying", "done"],
 ];
 
 function buildTable(): Record<TaskState, readonly TaskState[]> {

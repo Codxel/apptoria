@@ -118,7 +118,6 @@ export function globSegmentToRegExp(segment: string): RegExp | null {
       i = end;
     } else if (c === "{") {
       braceDepth++;
-      if (braceDepth > 1) return null;
       out += "(?:";
     } else if (c === "}" && braceDepth > 0) {
       braceDepth--;
@@ -145,12 +144,75 @@ export function globSegmentMatches(segment: string, name: string): boolean {
   return re === null ? true : re.test(name);
 }
 
+/** The most patterns one brace list may expand to; a longer one is refused as unreadable. */
+const MAX_BRACE_EXPANSIONS = 64;
+
+/**
+ * Expands brace lists that hold a path separator (`{README.md,src/app/*.tsx}`), so each
+ * alternative is checked as a path of its own. A brace list inside one segment (`*.{ts,tsx}`) is
+ * left for the segment check. Null when the braces are unbalanced or the list is too long.
+ */
+export function expandPathBraces(pattern: string): string[] | null {
+  const out: string[] = [];
+  const queue = [pattern];
+  while (queue.length > 0) {
+    const current = queue.pop() as string;
+    let depth = 0;
+    let start = -1;
+    let found: { start: number; end: number } | undefined;
+    for (let i = 0; i < current.length; i++) {
+      const c = current.charAt(i);
+      if (c === "{") {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (c === "}") {
+        if (depth === 0) return null;
+        depth--;
+        if (depth === 0 && /[\\/]/.test(current.slice(start, i))) {
+          found = { start, end: i };
+          break;
+        }
+      }
+    }
+    if (depth !== 0) return null;
+    if (!found) {
+      out.push(current);
+      if (out.length > MAX_BRACE_EXPANSIONS) return null;
+      continue;
+    }
+    const body = current.slice(found.start + 1, found.end);
+    const parts: string[] = [];
+    let inner = 0;
+    let from = 0;
+    for (let i = 0; i < body.length; i++) {
+      const c = body.charAt(i);
+      if (c === "{") inner++;
+      else if (c === "}") inner--;
+      else if (c === "," && inner === 0) {
+        parts.push(body.slice(from, i));
+        from = i + 1;
+      }
+    }
+    parts.push(body.slice(from));
+    if (queue.length + out.length + parts.length > MAX_BRACE_EXPANSIONS) return null;
+    for (const part of parts) {
+      queue.push(current.slice(0, found.start) + part + current.slice(found.end + 1));
+    }
+  }
+  return out;
+}
+
 /**
  * True when a glob pattern (or a plain path) could name a secret. A segment made only of `*` is
  * ignored so that ordinary patterns such as `**` and `src/*` stay usable; any other wildcard
  * segment is tested against representative secret names.
  */
 export function isSecretGlob(pattern: string): boolean {
+  const expanded = expandPathBraces(pattern);
+  return expanded === null || expanded.some(isSecretGlobOne);
+}
+
+function isSecretGlobOne(pattern: string): boolean {
   const segments = splitSegments(pattern);
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i] ?? "";
@@ -162,6 +224,55 @@ export function isSecretGlob(pattern: string): boolean {
     const re = globSegmentToRegExp(segment);
     if (re === null) return true;
     if (SECRET_SAMPLES.some((sample) => re.test(sample))) return true;
+  }
+  return false;
+}
+
+/**
+ * Ordinary file names of the kinds secret files also have. A search pattern whose wildcard
+ * segment matches one of these is a general search (`*.json`, `*.{ts,json}`), not one aimed at a
+ * secret (milestone 8 item 33). `.env.example` is left out on purpose: `.env*` stays refused.
+ */
+const ORDINARY_SAMPLES = [
+  "package.json",
+  "tsconfig.json",
+  "index.ts",
+  "index.js",
+  "app.tsx",
+  "index.html",
+  "styles.css",
+  "README.md",
+  "config.yaml",
+  "data.yml",
+  "notes.txt",
+  ".gitignore",
+];
+
+/**
+ * True when the pattern of a file-name search (the Glob tool's `pattern`) is aimed at secret
+ * files (rule G2, milestone 8 item 33). A literal secret name still counts, and so does a
+ * wildcard segment that matches a secret name and no ordinary file name (`*.pem`, `.env*`,
+ * `id_*`). A wildcard segment that also matches ordinary files (`*.json`, `*.{ts,json}`) is a
+ * general search and is allowed; reading a secret file it lists is still refused by Read.
+ */
+export function isSecretSearchGlob(pattern: string): boolean {
+  const expanded = expandPathBraces(pattern);
+  return expanded === null || expanded.some(isSecretSearchGlobOne);
+}
+
+function isSecretSearchGlobOne(pattern: string): boolean {
+  const segments = splitSegments(pattern);
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i] ?? "";
+    if (!GLOB_CHARS.test(segment)) {
+      if (isSecretName(segment) || isGcloudConfig(segments, i)) return true;
+      continue;
+    }
+    if (/^\*+$/.test(segment)) continue;
+    const re = globSegmentToRegExp(segment);
+    if (re === null) return true;
+    if (!SECRET_SAMPLES.some((sample) => re.test(sample))) continue;
+    if (!ORDINARY_SAMPLES.some((sample) => re.test(sample))) return true;
   }
   return false;
 }

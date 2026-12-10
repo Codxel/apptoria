@@ -26,6 +26,7 @@ export function riskSettings(config: FactoryConfig): {
   maxPatchChars: number;
   mediumLines: number;
   mediumFiles: number;
+  boundedMediumAutoMerge: boolean;
 } {
   const r = config.risk ?? {};
   return {
@@ -35,6 +36,7 @@ export function riskSettings(config: FactoryConfig): {
     maxPatchChars: r.maxPatchChars ?? RISK_DEFAULTS.maxPatchChars,
     mediumLines: r.mediumLines ?? RISK_DEFAULTS.mediumLines,
     mediumFiles: r.mediumFiles ?? RISK_DEFAULTS.mediumFiles,
+    boundedMediumAutoMerge: r.boundedMediumAutoMerge ?? RISK_DEFAULTS.boundedMediumAutoMerge,
   };
 }
 
@@ -82,6 +84,8 @@ export type RiskInputs = {
   rules: RiskRulesResult;
   patch: string;
   product: ProductRisk;
+  /** Waived entries left out of M7 because the Operator accepted the finding (item 14). */
+  operatorAcceptedNotWaived: number;
 };
 
 const isManifest = (path: string) => path === "package.json" || path.endsWith("/package.json");
@@ -99,6 +103,11 @@ export async function assessRisk(input: {
   spec: Pick<Spec, "sensitiveAreas">;
   verdict: Pick<Verdict, "waived">;
   config: FactoryConfig;
+  /**
+   * Ids of findings the Operator accepted (milestone 8 item 14). They are not waivers: a waived
+   * entry for one of them does not count toward M7.
+   */
+  operatorAccepted?: ReadonlySet<string>;
 }): Promise<RiskInputs> {
   const { host, project, ws } = input;
   const settings = riskSettings(input.config);
@@ -119,6 +128,9 @@ export async function assessRisk(input: {
       ...(after !== undefined ? { after } : {}),
     });
   }
+  const notWaived = input.verdict.waived.filter(
+    (w) => input.operatorAccepted?.has(w.findingId) ?? false,
+  ).length;
   const rulesInput: RiskRulesInput = {
     files: diff.files.map((f) => ({
       path: f.path,
@@ -130,7 +142,7 @@ export async function assessRisk(input: {
     addedLines: splitPatch(diff.patch),
     manifests,
     sensitiveAreas: input.spec.sensitiveAreas,
-    waivedFindings: input.verdict.waived.length,
+    waivedFindings: input.verdict.waived.length - notWaived,
     criticalGlobs: product.critical,
     thresholds: { mediumLines: settings.mediumLines, mediumFiles: settings.mediumFiles },
   };
@@ -143,5 +155,11 @@ export async function assessRisk(input: {
       hits,
     };
   }
-  return { input: rulesInput, rules, patch: diff.patch, product };
+  return {
+    input: rulesInput,
+    rules,
+    patch: diff.patch,
+    product,
+    operatorAcceptedNotWaived: notWaived,
+  };
 }

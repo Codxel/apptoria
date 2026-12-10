@@ -102,7 +102,7 @@ describe("the Done criterion of milestone 5", { timeout: 180_000 }, () => {
       evidence: [{ kind: "answer", ref: "R1/Q1" }],
     });
     // The default branch has the task's merge on top and no brain commit.
-    expect(git(harness.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge T-0001: /);
+    expect(git(harness.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge: /);
     return first.id;
   }
 
@@ -117,7 +117,7 @@ describe("the Done criterion of milestone 5", { timeout: 180_000 }, () => {
 
     const applied = await h.orchestrator.applyBrain(h.env.tenantId, id1, { decidedBy: OPERATOR });
     expect(applied).toMatchObject({ status: "applied", paths: { E1: DECISION_PATH } });
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0001");
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes");
     const file = git(h.repo, "show", `main:${DECISION_PATH}`);
     expect(file).toContain(`# 0001. ${DECISION_TITLE}`);
     expect(file).toContain("- Status: accepted");

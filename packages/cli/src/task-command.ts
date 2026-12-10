@@ -4,23 +4,30 @@ import { createInterface } from "node:readline/promises";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { localLiveness } from "@apptoria/adapters";
 import {
+  budgetSourceText,
   type FactoryConfig,
   type Language,
   leaseIsDead,
   loadRuntimeEnv,
   NON_RETRYABLE,
+  PREVIEW_MODES,
   type PreviewConfig,
   PreviewConfigSchema,
   type RiskLevel,
   RunStateSchema,
   type RuntimeEnv,
+  resolveTaskBudget,
   TASK_ID_PATTERN,
   type TaskKind,
   type TaskPriority,
   TaskPrioritySchema,
   type TaskRecord,
 } from "@apptoria/core";
-import { TaskLockedError } from "@apptoria/orchestrator";
+import {
+  ReduceScopeRefusedError,
+  type ReduceScopeResult,
+  TaskLockedError,
+} from "@apptoria/orchestrator";
 import { waitingForTaskLine, waitingRows } from "./brain-command.js";
 import { type Composed, compose } from "./compose.js";
 import { commandPrefix, nextStepHints, readRiskMark } from "./hints.js";
@@ -142,14 +149,6 @@ export async function setup(
 export function isInteractive(io: Io, noInput: boolean | undefined): boolean {
   return !noInput && Boolean(io.isTTY ?? false);
 }
-
-const PREVIEW_MODES: readonly PreviewConfig["mode"][] = [
-  "off",
-  "per_milestone",
-  "every_n_tasks",
-  "daily",
-  "on_demand",
-];
 
 /**
  * `--previews <mode> [--every <n>]` (milestone 6 design 11.2): `--every` is required with
@@ -277,13 +276,14 @@ export async function taskCommand(argv: string[], io: Io): Promise<number> {
     const t = created.task;
     const urgency = t.priority === "normal" ? "" : `, priority ${t.priority}`;
     const manualMerge = values["no-auto-merge"] ? ", no automatic merge" : "";
-    const previewMode =
-      t.previews.mode === "off"
-        ? ""
-        : `, previews: ${t.previews.mode}${t.previews.mode === "every_n_tasks" ? ` every ${t.previews.n}` : ""}`;
+    // Milestone 8 item 35: the mode is always printed.
+    const previewMode = `, previews: ${t.previews.mode}${t.previews.mode === "every_n_tasks" ? ` every ${t.previews.n}` : ""}`;
     io.out(
       `Created ${t.id}: ${t.title} (${t.kind}, ${t.language}, project ${project.projectId}, budget $${t.budgetUsd}${urgency}${manualMerge}${previewMode})`,
     );
+    // Milestone 8 item 23: the budget and where it came from.
+    const budget = resolveTaskBudget(app.config, t.kind, budgetUsd);
+    io.out(`Budget: $${t.budgetUsd.toFixed(2)} (${budgetSourceText(t.kind, budget.source)})`);
     const waitingLine = waitingForTaskLine(
       await waitingRows(env, project.projectId),
       project.projectId,
@@ -354,11 +354,38 @@ export async function readUserFile(path: string): Promise<string> {
   }
 }
 
+/** The lines `resume --reduce-scope` prints for a reduced plan (decision 0030). */
+export function reducedPlanLines(id: string, result: ReduceScopeResult): string[] {
+  const lines = [
+    `Reduced the plan of ${id}: v${result.fromVersion} to v${result.planVersion}. No new plan approval is needed: it only makes the plan you approved smaller.`,
+  ];
+  if (result.built.length > 0) {
+    lines.push(`Built and kept: ${result.built.map((b) => `${b.id} ${b.title}`).join("; ")}`);
+  }
+  for (const d of result.dropped) lines.push(`Dropped: ${d.id} ${d.title}`);
+  for (const s of result.shrunk) {
+    const parts = [
+      ...(s.removedCriteria.length > 0
+        ? [`criteria left out: ${s.removedCriteria.join(", ")}`]
+        : []),
+      ...(s.narrowedCriteria.length > 0 ? [`narrowed: ${s.narrowedCriteria.join(", ")}`] : []),
+    ];
+    lines.push(`Shrunk: ${s.id} ${s.title} (${parts.join("; ")})`);
+  }
+  if (result.droppedCriteria.length > 0) {
+    lines.push(`Acceptance criteria left out: ${result.droppedCriteria.join(", ")}`);
+  }
+  if (result.toReview) lines.push("Every part left is built: the task goes on to review.");
+  return lines;
+}
+
 /**
  * `apptoria resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]
- * [--no-input] [--foreground] [--add-budget <usd>]`; a blocked task without instructions is
- * retried, unless the same non-retryable failure blocked it twice. `--add-budget` raises the
- * task budget first (design section 8).
+ * [--no-input] [--foreground] [--add-budget <usd>] [--reduce-scope "<text>"]`; a blocked task
+ * without instructions is retried, unless the same non-retryable failure blocked it twice.
+ * `--add-budget` raises the task budget first (design section 8). `--reduce-scope` then makes
+ * the approved plan smaller (decision 0030) before the task resumes; when it is refused the task
+ * stays as it was and nothing resumes.
  */
 export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv, {
@@ -368,7 +395,15 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     "no-input": { type: "boolean" },
     ...FOREGROUND_OPTION,
     "add-budget": { type: "string" },
+    "reduce-scope": { type: "string" },
   });
+  const reduceText =
+    typeof values["reduce-scope"] === "string" ? values["reduce-scope"].trim() : undefined;
+  if (reduceText !== undefined && reduceText === "") {
+    throw new UsageError(
+      '--reduce-scope needs the text of what to leave out: --reduce-scope "<text>"',
+    );
+  }
   let addUsd: number | undefined;
   if (values["add-budget"] !== undefined) {
     addUsd = Number(values["add-budget"]);
@@ -378,7 +413,7 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
   }
   const id = requireTaskId(
     positionals,
-    'apptoria resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force]',
+    'apptoria resume T-NNNN [--instructions "<text>" | --instructions-file <path>] [--force] [--add-budget <usd>] [--reduce-scope "<text>"]',
   );
   const given = await instructionsFrom(values);
   const interactive = isInteractive(io, values["no-input"] as boolean | undefined);
@@ -394,6 +429,28 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
         `Raised the budget of ${id} by $${addUsd.toFixed(2)}: $${before.toFixed(2)} to $${raised.task.budgetUsd.toFixed(2)}.`,
       );
     }
+    if (reduceText !== undefined) {
+      if (record.state !== "blocked") {
+        throw new UsageError(
+          `${id} is ${record.state}; --reduce-scope works on a stopped (blocked) task with an approved plan`,
+        );
+      }
+      try {
+        const reduced = await app.orchestrator.reduceScope(env.tenantId, id, {
+          text: reduceText,
+          by: env.operator,
+        });
+        for (const line of reducedPlanLines(id, reduced)) io.out(line);
+      } catch (error) {
+        if (!(error instanceof ReduceScopeRefusedError)) throw error;
+        io.err(error.message);
+        if (addUsd !== undefined) io.err("The added budget stays on the task.");
+        io.err(
+          `${id} is still blocked. Resume it as planned: ${commandPrefix(io.env)} resume ${id}`,
+        );
+        return EXIT.error;
+      }
+    }
     if (record.state === "awaiting_turn") {
       // Milestone 7 design 9.2: a waiting task moves only when its turn comes or is skipped; the
       // one repair is a claim that already holds its files (a crash before the move, section 11).
@@ -408,21 +465,26 @@ export async function resumeCommand(argv: string[], io: Io): Promise<number> {
     }
     if (record.state === "blocked") {
       let instructions = given;
-      if (!instructions && !values.force && (await retryCannotHelp(app, env.tenantId, id))) {
+      if (
+        !instructions &&
+        !values.force &&
+        reduceText === undefined &&
+        (await retryCannotHelp(app, env.tenantId, id))
+      ) {
         io.out(`${id} is blocked: ${record.note ?? "no reason recorded"}`);
         io.out(
           `Retrying will not change this. Fix the cause, then run: ${commandPrefix(io.env)} resume ${id} --force`,
         );
         return EXIT.blocked;
       }
-      if (!instructions && interactive) {
+      if (!instructions && interactive && reduceText === undefined) {
         io.out(`${id} stopped earlier with this error: ${record.note ?? "no reason recorded"}`);
         io.out("If you fixed the cause (for example, updated the factory), press Enter to retry.");
         io.out("Or type extra instructions for the agents, then press Enter.");
         instructions = await askLine(io, "Instructions (Enter to retry): ");
       }
       // No instructions means a plain retry of the step that failed.
-      if (!instructions) io.out(`Retrying ${id}.`);
+      if (!instructions) io.out(reduceText === undefined ? `Retrying ${id}.` : `Resuming ${id}.`);
       await app.orchestrator.unblock(env.tenantId, id, instructions || undefined);
     }
     return await continueAndReport(app, io, env.tenantId, id, {

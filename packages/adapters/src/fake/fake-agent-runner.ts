@@ -9,7 +9,9 @@ import {
   ALL_CAPABILITIES,
   type EngineCatalog,
   type EngineDescriptor,
+  lightFallbackReasons,
   mcpToolName,
+  SupervisorLightOutputSchema,
 } from "@apptoria/core";
 import { git } from "../git/git.js";
 
@@ -58,7 +60,12 @@ export async function fakeToolCalls(
         cwd: request.cwd,
       });
       if (decision.decision === "deny") {
-        denial = { tool: call.tool, ruleId: decision.ruleId, reason: decision.reason };
+        denial = {
+          tool: call.tool,
+          ruleId: decision.ruleId,
+          reason: decision.reason,
+          input: call.input,
+        };
       }
     } catch (error) {
       denial = {
@@ -138,6 +145,16 @@ export class FakeAgentRunner implements AgentEngine, EngineCatalog {
     this.defaultCostUsd = options.defaultCostUsd ?? 0.01;
   }
 
+  /** The `callIndex` the next call with this handler key gets (milestone 8 item 18). */
+  nextCallIndex(key: string): number {
+    return this.calls.get(key) ?? 0;
+  }
+
+  /** Uses up the next scripted call of a key without running it (milestone 8 item 18). */
+  skipCall(key: string): void {
+    this.calls.set(key, this.nextCallIndex(key) + 1);
+  }
+
   describe(_provider: string): EngineDescriptor {
     return FAKE_ENGINE;
   }
@@ -149,7 +166,14 @@ export class FakeAgentRunner implements AgentEngine, EngineCatalog {
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     this.requests.push(request);
     const specific = request.mode ? `${request.machine}:${request.mode}` : undefined;
-    const key = specific && specific in this.handlers ? specific : request.machine;
+    // Milestone 8 item 29: the answer interpretation runs on whichever machine is cheapest, so a
+    // handler or script entry under the plain key `answer` answers it on any machine.
+    const key =
+      specific && specific in this.handlers
+        ? specific
+        : request.mode === "answer" && "answer" in this.handlers
+          ? "answer"
+          : request.machine;
     const entry = this.handlers[key];
     if (!entry) {
       throw new Error(`FakeAgentRunner has no handler for ${specific ?? request.machine}`);
@@ -221,11 +245,66 @@ export class FakeAgentRunner implements AgentEngine, EngineCatalog {
           ? value.map((step, i) => builderHandler(parseBuilderStep(step, i)))
           : value.map((output) => () => ({ structuredOutput: output }));
     }
-    return new FakeAgentRunner({
+    const runner = new FakeAgentRunner({
       handlers,
       ...(options.defaultCostUsd !== undefined ? { defaultCostUsd: options.defaultCostUsd } : {}),
     });
+    const record = script as Record<string, unknown>;
+    if (!("supervisor:light" in record)) {
+      handlers["supervisor:light"] = lightFromFullScript(runner, record);
+    }
+    if (!("supervisor:adjust" in record)) handlers["supervisor:adjust"] = () => FULL_REPLAN;
+    return runner;
   }
+}
+
+/**
+ * The answer of a script without `supervisor:adjust` entries (milestone 8 item 20): the feedback
+ * needs the full plan step, so a script written before the adjust drives the same steps.
+ */
+export const FULL_REPLAN: FakeResult = {
+  structuredOutput: {
+    needsFullReplan: true,
+    reason: "The fake script has no adjust entry; the full plan step runs.",
+    newIncrements: [],
+    newCriteria: [],
+    editedIncrements: [],
+    affectedFiles: [],
+    captures: [],
+  },
+};
+
+/**
+ * The light answer of a script without `supervisor:light` entries (milestone 8 item 18): the
+ * next `supervisor:analyze` and `supervisor:plan` entries, nested. They are used up only when
+ * the light answer stands (no fallback reason), so a script written for the full path drives the
+ * same steps either way. Without both entries the call fails and the full path runs.
+ */
+function lightFromFullScript(
+  runner: FakeAgentRunner,
+  script: Record<string, unknown>,
+): FakeHandler {
+  const analyses = Array.isArray(script["supervisor:analyze"]) ? script["supervisor:analyze"] : [];
+  const plans = Array.isArray(script["supervisor:plan"]) ? script["supervisor:plan"] : [];
+  return () => {
+    const analysis: unknown = analyses[runner.nextCallIndex("supervisor:analyze")];
+    const plan: unknown = plans[runner.nextCallIndex("supervisor:plan")];
+    if (analysis === undefined || plan === undefined) {
+      return {
+        outcome: "error",
+        errors: ["the fake script has no analyze and plan entries for a light answer"],
+        cause: "unknown",
+        costUsd: 0,
+      };
+    }
+    const output = { analysis, plan };
+    const parsed = SupervisorLightOutputSchema.safeParse(output);
+    if (parsed.success && lightFallbackReasons(parsed.data).length === 0) {
+      runner.skipCall("supervisor:analyze");
+      runner.skipCall("supervisor:plan");
+    }
+    return { structuredOutput: output };
+  };
 }
 
 const SCRIPT_KEYS = [
@@ -239,19 +318,30 @@ const SCRIPT_KEYS = [
   "codeReviewer",
   "approver",
   "supervisor:scope",
+  // Milestone 8 item 12: an entry is the wire output of a plan refresh at build start.
+  "supervisor:refresh",
+  // Milestone 8 item 18: an entry is the wire output of the light analysis and plan. Without the
+  // key, the next analyze and plan entries answer a light call.
+  "supervisor:light",
+  // Milestone 8 item 20: an entry is the wire output of a bounded adjust for preview feedback.
+  // Without the key, an adjust asks for the full plan step.
+  "supervisor:adjust",
   "riskClassifier",
   // Milestone 5 design 4.4: an entry is the wire output of the brain writer.
   "brainWriter",
   // Milestone 6 design 8.4: an entry is the wire output of the "what to test" note.
   "previewNote",
+  // Milestone 8 item 29: an entry is the wire output of the answer interpretation.
+  "answer",
 ];
 
 type BuilderStep = {
   files: Record<string, string>;
   /**
    * Text added at the end of each file (created when missing), after `files` are written. A
-   * `{{taskId}}` in the text is replaced by the task id, so one script gives each task its own
-   * line (milestone 7 turns smoke).
+   * `{{taskId}}` in the text is replaced by the task id, and `{{taskNumber}}` by its digits
+   * (`0001`), so one script gives each task its own line (milestone 7 turns smoke). Product
+   * files use `{{taskNumber}}`: a task id in an added line fails verification (milestone 8 item 26).
    */
   append?: Record<string, string>;
   /** The commit message; `{{taskId}}` is replaced by the task id. */
@@ -353,7 +443,10 @@ function builderHandler(step: BuilderStep): FakeHandler {
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, content, "utf8");
     }
-    const withId = (text: string) => text.replaceAll("{{taskId}}", request.taskId);
+    const withId = (text: string) =>
+      text
+        .replaceAll("{{taskId}}", request.taskId)
+        .replaceAll("{{taskNumber}}", request.taskId.replace(/^T-/, ""));
     for (const [rel, text] of Object.entries(step.append ?? {})) {
       const abs = insideCwd(request.cwd, rel);
       await mkdir(dirname(abs), { recursive: true });

@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { matchGlob } from "../src/glob.js";
 
 describe("matchGlob (K6)", () => {
+  it("reads brackets literally, so a Next.js route folder matches only itself (milestone 8 item 6)", () => {
+    expect(matchGlob("app/orders/[id]/page.tsx", "app/orders/[id]/page.tsx")).toBe(true);
+    expect(matchGlob("app/orders/i/page.tsx", "app/orders/[id]/page.tsx")).toBe(false);
+    expect(matchGlob("app/docs/[...slug]/page.tsx", "app/docs/**")).toBe(true);
+    expect(matchGlob("app/docs/[...slug]/page.tsx", "app/docs/[...slug]/")).toBe(true);
+    expect(matchGlob("app/docs/x/page.tsx", "app/docs/[...slug]/")).toBe(false);
+  });
+
   it("matches any number of segments with **", () => {
     expect(matchGlob("src/pricing/plan.ts", "src/pricing/**")).toBe(true);
     expect(matchGlob("src/pricing/a/b/c.ts", "src/pricing/**")).toBe(true);

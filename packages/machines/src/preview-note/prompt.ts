@@ -4,6 +4,13 @@ import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
 import { type PreviewNoteOutput, PreviewNoteOutputSchema } from "./schema.js";
+import {
+  MAX_NOTE_LIMITATION_CHARS,
+  MAX_NOTE_LIMITATIONS,
+  MAX_NOTE_STEP_TEXT_CHARS,
+  MAX_NOTE_SUMMARY_CHARS,
+  MAX_NOTE_TITLE_CHARS,
+} from "./validate.js";
 
 type Increment = Spec["increments"][number];
 
@@ -115,5 +122,15 @@ export function previewNoteCall(input: {
     wireSchema: WIRE_SCHEMAS.previewNote,
     schema: PreviewNoteOutputSchema,
     validate: input.validate,
+    // Milestone 8 item 21: over-long notes are trimmed, never rejected.
+    limits: [
+      { path: "summary", maxChars: MAX_NOTE_SUMMARY_CHARS },
+      { path: "steps", maxItems: input.limits.maxSteps },
+      { path: "steps[].title", maxChars: MAX_NOTE_TITLE_CHARS },
+      { path: "steps[].action", maxChars: MAX_NOTE_STEP_TEXT_CHARS },
+      { path: "steps[].expected", maxChars: MAX_NOTE_STEP_TEXT_CHARS },
+      { path: "limitations", maxItems: MAX_NOTE_LIMITATIONS },
+      { path: "limitations[]", maxChars: MAX_NOTE_LIMITATION_CHARS },
+    ],
   };
 }

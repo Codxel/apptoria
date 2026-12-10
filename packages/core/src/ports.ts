@@ -62,7 +62,7 @@ export interface TaskStore {
   patchTask(
     tenantId: string,
     id: string,
-    patch: { budgetUsd?: number; note?: string },
+    patch: { budgetUsd?: number; note?: string; displayTitle?: string },
   ): Promise<TaskRecord>;
   close(): Promise<void>;
 }
@@ -282,7 +282,13 @@ export interface ProjectHost {
    */
   commitFiles(
     ws: Workspace,
-    input: { files: { path: string; text: string }[]; message: string; resetToBase?: boolean },
+    input: {
+      files: { path: string; text: string }[];
+      message: string;
+      resetToBase?: boolean;
+      /** Author and committer of the commit (milestone 8 item 25), passed as git environment. */
+      author?: GitIdentity;
+    },
   ): Promise<{ sha: string; changed: boolean }>;
   /**
    * Merges the reviewed head of a task branch into the default branch with a merge commit
@@ -293,7 +299,7 @@ export interface ProjectHost {
    */
   merge(
     project: Project,
-    input: { branch: string; expectedHeadSha: string; message: string },
+    input: { branch: string; expectedHeadSha: string; message: string; author?: GitIdentity },
   ): Promise<
     | { status: "merged"; mergeSha: string }
     | { status: "already_merged"; mergeSha: string }
@@ -335,6 +341,12 @@ export interface ProjectHost {
   removeSnapshot(project: Project, name: string): Promise<boolean>;
   /** Tracked files of a workspace, with forward slashes (`git ls-files`). */
   listFiles(ws: Workspace): Promise<string[]>;
+  /**
+   * Lines of every tracked text file at a commit of the workspace, by path with forward slashes
+   * (milestone 8 item 19, the project map). Binary files are left out. Optional: without it the
+   * map has no list of large files.
+   */
+  lineCounts?(ws: Workspace, sha: string): Promise<Record<string, number>>;
 
   // Milestone 7 (design 8.2).
 
@@ -356,7 +368,10 @@ export interface ProjectHost {
   /** Writes these files in a merge in progress and stages them. */
   resolveMergePaths(ws: Workspace, files: { path: string; text: string }[]): Promise<void>;
   /** Commits a merge in progress whose paths are all resolved. Throws when unmerged paths remain. */
-  concludeMerge(ws: Workspace, input: { message: string }): Promise<{ headSha: string }>;
+  concludeMerge(
+    ws: Workspace,
+    input: { message: string; author?: GitIdentity },
+  ): Promise<{ headSha: string }>;
   /** Whether a merge is in progress, its unmerged paths, and files of `check` with a conflict marker. */
   mergeState(
     ws: Workspace,
@@ -375,10 +390,65 @@ export interface ProjectHost {
     input: { from: string; to: string },
   ): Promise<{
     forward: boolean;
-    /** `subject` names the merged task in a factory merge (`Merge T-0041: ...`), for the notice. */
-    commits: { sha: string; committerEmail: string; subject?: string }[];
+    /**
+     * `subject` names the merged task in a factory merge written before milestone 8
+     * (`Merge T-0041: ...`). `parents` holds the shas of its parents in order: two for a merge.
+     */
+    commits: { sha: string; committerEmail: string; subject?: string; parents?: string[] }[];
   }>;
+
+  // Milestone 8 package 4: no factory traces in the product.
+
+  /**
+   * The reflog subjects of a branch of the product repo, newest first, down to (not including)
+   * the newest entry that set it to `sinceSha`; all of them when none did. Undefined when the
+   * branch has no reflog. Read-only (milestone 8 item 25: the builder shares the repo's identity,
+   * so its ref moves are told apart by the reflog action it runs with).
+   */
+  branchLog?(
+    project: Project,
+    input: { branch: string; sinceSha: string },
+  ): Promise<string[] | undefined>;
+
+  /**
+   * The product repo's own git identity (`user.name` and `user.email` as git reads them there),
+   * or undefined when either is unset. Read-only: never writes git config.
+   */
+  repoIdentity?(project: Project): Promise<GitIdentity | undefined>;
+  /**
+   * The commits of the workspace branch after `sinceSha` on its first-parent chain (its own
+   * commits, not those a merge brought in), oldest first, with their full messages and parents
+   * (milestone 8 item 24). Read-only.
+   */
+  commitMessages?(ws: Workspace, sinceSha: string): Promise<CommitMessage[]>;
+  /**
+   * Recreates the commits after `sinceSha` on the workspace's own branch with new messages, in
+   * order, with `git commit-tree`, so every tree stays the same (milestone 8 item 24). Refuses,
+   * and changes nothing, when HEAD is not the workspace branch at `expectedHeadSha`, the worktree
+   * is not clean or has a merge in progress, the range is not linear, or a commit of the range is
+   * reachable from any other branch, tag, remote ref, or factory ref (merged or delivered).
+   * Commits up to `sinceSha` keep their hashes. `messages` maps a sha to its new message; the
+   * others keep theirs.
+   */
+  rewriteCommitMessages?(
+    ws: Workspace,
+    input: {
+      sinceSha: string;
+      expectedHeadSha: string;
+      messages: Record<string, string>;
+      author?: GitIdentity;
+    },
+  ): Promise<
+    | { status: "rewritten"; headSha: string; rewritten: { from: string; to: string }[] }
+    | { status: "refused"; reason: "moved" | "dirty" | "not_linear" | "shared"; detail: string }
+  >;
 }
+
+/** A name and an email for git, passed as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`. */
+export type GitIdentity = { name: string; email: string };
+
+/** One commit of `ProjectHost.commitMessages`, with the shas of its parents in order. */
+export type CommitMessage = { sha: string; parents: string[]; message: string };
 
 /** One file of `ProjectHost.compare`. A rename carries its old path. */
 export type CompareFile = {
@@ -390,7 +460,13 @@ export type CompareFile = {
   binary: boolean;
 };
 
-export type MergeDefaultInput = { targetSha: string; message?: string; commit?: boolean };
+export type MergeDefaultInput = {
+  targetSha: string;
+  message?: string;
+  commit?: boolean;
+  /** Author and committer of the merge commit (milestone 8 item 25). */
+  author?: GitIdentity;
+};
 
 export type MergeDefaultResult =
   | { status: "up_to_date" | "fast_forwarded" | "merged"; headSha: string }
@@ -608,6 +684,11 @@ export type ScreenshotCapture =
       status: "captured";
       shots: { page: string; viewport: "desktop" | "mobile"; url: string; png: Uint8Array }[];
       problems: string[];
+      /** Pages that did not load (non-2xx, timeout), with the reason (milestone 8 item 1). */
+      missed?: { page: string; viewport: "desktop" | "mobile"; url: string; reason: string }[];
+      /** The base URL the pages were opened at (milestone 8 item 7). */
+      baseUrl?: string;
+      notes?: string[];
     }
   | { status: "skipped"; code: ScreenshotSkipCode; reason: string };
 
@@ -617,7 +698,8 @@ export interface ScreenshotCapturer {
     cwd: string;
     start: string;
     baseUrl: string;
-    pages: { name: string; path: string }[];
+    /** Pages to open; without `viewports`, both desktop and mobile. */
+    pages: { name: string; path: string; viewports?: ("desktop" | "mobile")[] }[];
     readyTimeoutMs: number;
     signal?: AbortSignal;
   }): Promise<ScreenshotCapture>;
@@ -625,6 +707,14 @@ export interface ScreenshotCapturer {
 
 export interface Notifier {
   notify(n: { taskId: string; level: "info" | "warn" | "blocked"; message: string }): Promise<void>;
+}
+
+/**
+ * A desktop notification (milestone 8 item 28): a toast on Windows, nothing elsewhere. Never
+ * throws; a failure is logged once by the adapter.
+ */
+export interface DesktopNotifier {
+  show(n: { title: string; body: string }): Promise<void>;
 }
 
 // Milestone 5 ports (design 4.2).

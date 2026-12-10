@@ -6,6 +6,7 @@ import {
   ClientQuestionSchema,
   InternalQuestionnaireSchema,
   InternalQuestionSchema,
+  noWorkAnswer,
   validateAnswers,
 } from "../src/questionnaire.js";
 
@@ -248,5 +249,42 @@ describe("validateAnswers", () => {
     expect(validateAnswers(questions, [answer("Q1", ["a"])], [])).toEqual([
       "Q2: neither answered nor left unanswered",
     ]);
+  });
+});
+
+describe("options that mean nothing is to be built (repeat trial of milestone 8)", () => {
+  const nothing = {
+    ...multiple,
+    question: "What else should the list do?",
+    options: [...multiple.options, { id: "d", text: "Nothing more" }],
+    no_work_options: ["d"],
+  };
+  const pick = (selection: string[], extra: Record<string, string> = {}) => ({
+    id: "Q2",
+    selection,
+    ...extra,
+  });
+
+  it("must name option ids, and the client question never carries them", () => {
+    expect(InternalQuestionSchema.safeParse(nothing).success).toBe(true);
+    expect(InternalQuestionSchema.safeParse({ ...nothing, no_work_options: ["z"] }).success).toBe(
+      false,
+    );
+    expect(
+      ClientQuestionSchema.safeParse({ ...clientQuestion, no_work_options: ["a"] }).success,
+    ).toBe(false);
+  });
+
+  it("finds an answer that chose only such options, with nothing written", () => {
+    expect(noWorkAnswer([nothing], [pick(["d"])])).toEqual({
+      questionId: "Q2",
+      question: "What else should the list do?",
+      options: ["Nothing more"],
+    });
+    expect(noWorkAnswer([nothing], [pick(["a", "d"])])).toBeUndefined();
+    expect(noWorkAnswer([nothing], [pick(["d"], { free_text: "but add SMS" })])).toBeUndefined();
+    expect(noWorkAnswer([nothing], [pick(["d"], { instruction: "Add SMS." })])).toBeUndefined();
+    expect(noWorkAnswer([multiple], [pick(["a"])])).toBeUndefined();
+    expect(noWorkAnswer([nothing], [])).toBeUndefined();
   });
 });

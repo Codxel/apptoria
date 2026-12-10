@@ -96,9 +96,7 @@ describe("revert and factory-scope lessons (milestone 5 WP7)", { timeout: 180_00
         decidedBy: OPERATOR,
       });
       expect(reverted).toMatchObject({ status: "reverted", paths: { E1: path }, refused: [] });
-      expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe(
-        "Merge withdrawn project notes from T-0001",
-      );
+      expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge withdrawn project notes");
       // Never deleted: the file stays with its status retired.
       const text = git(h.repo, "show", `main:${path}`);
       expect(parseLesson(text, "project", path).status).toBe("retired");

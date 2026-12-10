@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseAnswersFile } from "../src/answer-command.js";
+import { answersTemplate, HOW_TO_ANSWER, parseAnswersFile } from "../src/answer-command.js";
 import { type DoctorProbes, doctorCommand, gitAtLeast, isNetworkPath } from "../src/doctor.js";
 import { aliasNotice, commandPrefix } from "../src/hints.js";
 import type { Io } from "../src/io.js";
@@ -121,10 +121,73 @@ describe("parseAnswersFile", () => {
       round: 2,
       answers: [
         { id: "Q1", selection: ["a"], free_text: "also", answered_by: "operator" },
-        { id: "Q3", selection: [], free_text: "only text", answered_by: "operator" },
+        // Milestone 8 item 29: free text alone is a free text answer, read by the interpretation.
+        {
+          id: "Q3",
+          selection: [],
+          free_text: "only text",
+          answer: "only text",
+          answered_by: "operator",
+        },
       ],
       unanswered: ["Q4", "Q2"],
     });
+  });
+
+  const questions = [
+    {
+      id: "Q1",
+      type: "single" as const,
+      options: [
+        { id: "a", text: "Hello" },
+        { id: "b", text: "Welcome" },
+      ],
+      suggestion: ["a"],
+    },
+    {
+      id: "Q2",
+      type: "multiple" as const,
+      options: [
+        { id: "a", text: "Email" },
+        { id: "b", text: "SMS" },
+        { id: "c", text: "Push" },
+      ],
+      suggestion: ["a", "b"],
+    },
+  ];
+  const one = (answers: unknown[], extra: Record<string, unknown> = {}) =>
+    parseAnswersFile(JSON.stringify({ answers, ...extra }), questions);
+
+  it("reads one answer field: letters, empty for the recommended option, or free text", () => {
+    for (const raw of ["b", "B", "b.", "B)", "(b)", " b "]) {
+      expect(one([{ id: "Q1", answer: raw }]).answers[0]).toMatchObject({ selection: ["b"] });
+    }
+    expect(one([{ id: "Q1", answer: "" }]).answers[0]).toEqual({
+      id: "Q1",
+      selection: ["a"],
+      answer: "",
+      answered_by: "operator",
+    });
+    expect(one([{ id: "Q2", answer: "a, c" }]).answers[0]).toMatchObject({
+      selection: ["a", "c"],
+    });
+    expect(one([{ id: "Q2", answer: "" }]).answers[0]).toMatchObject({ selection: ["a", "b"] });
+    // A letter that names no option, two letters for a single choice, or words: free text.
+    for (const raw of ["z", "a, b", "Welcome, but in bold"]) {
+      expect(one([{ id: "Q1", answer: raw }]).answers[0]).toEqual({
+        id: "Q1",
+        selection: [],
+        free_text: raw,
+        answer: raw,
+        answered_by: "operator",
+      });
+    }
+    expect(one([{ id: "Q1", answer: "" }], { unanswered: ["Q1"] })).toMatchObject({
+      answers: [],
+      unanswered: ["Q1"],
+    });
+    expect(() => one([{ id: "Q9", answer: "a" }])).toThrow("unknown question");
+    expect(() => one([{ id: "Q1", answer: 3 }])).toThrow('"answer" must be text');
   });
 
   it("rejects malformed files", () => {
@@ -135,6 +198,52 @@ describe("parseAnswersFile", () => {
       "list of option ids",
     );
     expect(() => parseAnswersFile('{"round":"1","answers":[]}')).toThrow("whole number");
+  });
+});
+
+describe("answersTemplate", () => {
+  it("writes one answer field per question and one line on how to answer", () => {
+    const template = answersTemplate({
+      schemaVersion: 1,
+      audience: "internal",
+      taskId: "T-0001",
+      round: 1,
+      language: "en",
+      proposeClosing: false,
+      questions: [
+        {
+          id: "Q1",
+          topic: "t",
+          question: "Which greeting?",
+          why_it_matters: "w",
+          type: "single",
+          options: [
+            { id: "a", text: "Hello" },
+            { id: "b", text: "Welcome" },
+          ],
+          suggestion: ["a"],
+          free_text: { label: "Other" },
+          if_unanswered: "Hello.",
+          internal_reason: "r",
+          point_ids: ["P1"],
+          impact: "low",
+        },
+      ],
+    });
+    expect(template.how_to_answer).toBe(HOW_TO_ANSWER);
+    expect(template.answers[0]).toMatchObject({
+      options: ["a. Hello", "b. Welcome"],
+      recommended: "a",
+      answer: "",
+    });
+    expect(template.answers[0]).not.toHaveProperty("selection");
+    // Sent back unchanged, it takes the recommended options.
+    const parsed = parseAnswersFile(JSON.stringify(template), [
+      { id: "Q1", type: "single", options: [{ id: "a", text: "Hello" }], suggestion: ["a"] },
+    ]);
+    expect(parsed.answers).toEqual([
+      { id: "Q1", selection: ["a"], answer: "", answered_by: "operator" },
+    ]);
   });
 });
 
@@ -218,10 +327,10 @@ describe("review lines in the detail view", () => {
 });
 
 describe("doctor", () => {
-  function setup(extra: Record<string, string> = {}) {
+  function setup(extra: Record<string, string> = {}, config: object = TEST_CONFIG) {
     const base = mkdtempSync(join(tmpdir(), "apptoria-doctor-"));
     const configPath = join(base, "factory.config.mjs");
-    writeFileSync(configPath, `export default ${JSON.stringify(TEST_CONFIG)};\n`);
+    writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`);
     const out: string[] = [];
     const io: Io = {
       out: (l) => out.push(l),
@@ -275,6 +384,56 @@ describe("doctor", () => {
     expect(await doctorCommand([], off.io, oldGit)).toBe(0);
     expect(off.text()).toContain("Automatic merge: off in this session (APPTORIA_AUTO_MERGE)");
     expect(off.text()).toContain("git: 2.29 or later is needed for the merge hooks; update Git");
+  });
+
+  // Milestone 8 item 25: the neutral author of each product and where it comes from.
+  it("shows each product's commit author and its source", async () => {
+    const c = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    const repo = join(c.io.homeDir, "shop");
+    mkdirSync(repo, { recursive: true });
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+    g("init", "-b", "main");
+    g("config", "user.name", "Shop Owner");
+    g("config", "user.email", "owner@example.com");
+    g("config", "commit.gpgsign", "false");
+    writeFileSync(join(repo, "README.md"), "# Shop\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "chore: init");
+    const probes: DoctorProbes = {
+      ...allGood,
+      projects: async () => [
+        { tenantId: "local", projectId: "shop", location: repo, createdAt: "2026-12-07T00:00:00Z" },
+      ],
+    };
+    expect(await doctorCommand([], c.io, probes)).toBe(0);
+    expect(c.text()).toContain(
+      "Commit author (shop): Shop Owner <owner@example.com> (the product repo's git identity)",
+    );
+
+    const configured = setup(
+      { ANTHROPIC_API_KEY: "sk-ant-x" },
+      {
+        ...TEST_CONFIG,
+        product: { commitAuthor: { name: "Dev Team", email: "team@example.com" } },
+      },
+    );
+    expect(await doctorCommand([], configured.io, probes)).toBe(0);
+    expect(configured.text()).toContain(
+      "Commit author (shop): Dev Team <team@example.com> (product.commitAuthor in the factory config)",
+    );
+
+    mkdirSync(join(repo, "brain"), { recursive: true });
+    writeFileSync(
+      join(repo, "brain", "factory.json"),
+      JSON.stringify({ commitAuthor: { name: "Shop Team", email: "shop@example.com" } }),
+    );
+    g("add", "-A");
+    g("commit", "-q", "-m", "chore: author");
+    const product = setup({ ANTHROPIC_API_KEY: "sk-ant-x" });
+    expect(await doctorCommand([], product.io, probes)).toBe(0);
+    expect(product.text()).toContain(
+      "Commit author (shop): Shop Team <shop@example.com> (brain/factory.json commitAuthor)",
+    );
   });
 
   it("exits 1 for a missing key, a missing binary, or no git", async () => {
@@ -465,10 +624,10 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     expect(template.answers[0]).toMatchObject({
       id: "Q1",
       question: "What should the health check return?",
-      selection: expect.any(Array),
-      free_text: "",
+      recommended: expect.any(String),
+      answer: "",
     });
-    expect(template.answers[0].options[0]).toMatchObject({ id: "a", text: expect.any(String) });
+    expect(template.answers[0].options[0]).toMatch(/^a\. /);
 
     // A wrong round and an unknown question id fail with exit 1 and move nothing.
     const wrongRound = join(base, "wrong-round.json");
@@ -518,7 +677,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
   it("rejects bad answer and plan usage", async () => {
     const both = io();
     expect(await run(["answer", "T-0001", "--template", "a", "--answers", "b"], both.io)).toBe(1);
-    expect(both.err.join("\n")).toContain("exactly one of --template or --answers");
+    expect(both.err.join("\n")).toContain("Give one of --template or --answers");
     const none = io();
     expect(await run(["plan", "T-0001"], none.io)).toBe(1);
     expect(none.err.join("\n")).toContain("Give exactly one action");
@@ -531,7 +690,16 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
 
   it("plan --show, --refine-file, and --approve from plan_review", async () => {
     // A plan that touches auth needs approval, so the task parks at plan_review.
-    const plan = { ...full["supervisor:plan"]?.[0], sensitiveAreas: ["auth"] };
+    // Milestone 8 item 8: the area holds only when an affected file or a touching point backs it.
+    const first = full["supervisor:plan"]?.[0];
+    const plan = {
+      ...first,
+      sensitiveAreas: ["auth"],
+      affectedFiles: [
+        ...((first?.affectedFiles as string[] | undefined) ?? []),
+        "src/auth/session.mjs",
+      ],
+    };
     const [question, close] = full["supervisor:analyze"] ?? [];
     const script = join(base, "plan-script.json");
     writeFileSync(
@@ -604,7 +772,7 @@ describe("answer, plan, resume --instructions-file, status T-NNNN (fake runner)"
     const detail = status.text();
     expect(detail).toContain(`${id}  demo-app  Add a health endpoint`);
     expect(detail).toContain("State: blocked: ");
-    expect(detail).toMatch(/Spent: \$0\.\d\d of \$10\.00 \(normalizer \$0\.01/);
+    expect(detail).toMatch(/Spent: \$0\.\d\d of \$8\.00 \(normalizer \$0\.01/);
     expect(detail).toContain("Denied tool calls: none");
     expect(detail).toContain(`Run: corepack pnpm apptoria resume ${id} to retry`);
 

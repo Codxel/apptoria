@@ -125,14 +125,28 @@ Format rules (schema-validated):
 - There is always at least one predefined option. A question with no possible options is reworded until it has some.
 - `free_text` is mandatory on every question.
 - An answer is valid with a selection, with free text only, or with both. If there is free text, it takes precedence over the selection when they contradict, and the next analysis interprets it. If the text is ambiguous, it generates a new question.
+- `answer` and `instruction` (milestone 8): `answer` is the one answer field as written; `instruction` is the requester's own words that bind, from the interpretation of a free text answer (see below).
 - `answered_by` and `on_behalf_of` record who answered (in phase 2 the Operator answers on behalf of the Client). They are internal fields and don't appear in the client version.
 - `why_it_matters` appears in both versions, written for the reader. The internal reason (what the factory did or didn't know) only goes in `questionnaire.internal.json`.
+- `no_work_options` (internal, optional): the ids of options that mean nothing is to be built, for example "Nothing more, it already works". When the answer chooses only such options, with no free text of its own, the task closes at once in `done` with the note `Nothing to change: <the question and the option chosen>`; no other model call runs. It never appears in the client version.
 
 Other guidelines:
 
 - Questions are grouped by topic and ordered from highest to lowest impact.
 - The suggestion marks the recommended option so answering is quick.
 - The questionnaire is written in the language of whoever answers (Spanish or English).
+
+## One answer field per question (milestone 8)
+
+The answers file that `apptoria answer T-NNNN --template answers.json` writes has one `answer` field per question, the question with its options as `a. text` lines, the recommended option, and one line, `how_to_answer`, that explains the two ways to answer:
+
+- **An option letter.** A single letter, upper or lower case, with an optional dot or parenthesis (`b`, `B`, `b.`, `b)`), is that option, exactly as written. A `multiple` question also takes several letters separated by commas or spaces (`a, c`).
+- **Empty.** An empty `answer` takes the recommended option.
+- **Your own words.** Anything else is free text. It is stored verbatim and read by one small model call per questionnaire, before the next analysis, on the cheapest configured engine (the text-only machine with the lowest per-run cap: the normalizer in the default config; reserve class `answer`, $0.05). The call returns the options the text chooses, if any, and the requester's own words copied from the answer as the binding instruction (`instruction`). The Supervisor's analysis and plan steps receive the selection, the text, and the instruction; the words win over the option text when they conflict. A failed call is recorded and changes nothing else: the Supervisor reads the text as written.
+
+No model call runs when every answer is a letter or empty. To leave a question unanswered, list its id under `unanswered`. Older files with `selection` and `free_text` still work: a selection with details keeps both as written (no model call), and free text with no selection is read like a free text answer. `answers.json` records `interpretation: pending | done | failed` when a round has free text answers; the call's step folder is `00-analysis/round-N/answers/`.
+
+`apptoria answer T-NNNN` with no file prints the questions with their options and the recommended one, then the two commands: `--template <file>` and `--answers <file>`.
 
 ## When it's used
 
@@ -153,7 +167,7 @@ If the analysis finds no questions and the task doesn't need plan approval under
 
 | Phase | Channel |
 |---|---|
-| 1 | In the terminal: `apptoria answer T-NNNN` shows each question with lettered options and a free-text prompt. The questionnaire can also be saved as a Markdown file, filled in with any editor, and loaded back. |
+| 1 | In the terminal: `apptoria resume T-NNNN` asks each question with lettered options and a free-text prompt; `apptoria answer T-NNNN` shows the questions, and `--template` and `--answers` answer them through a file with one `answer` field per question. |
 | 2 | The Client doesn't deal with the factory. The Operator receives the client version, with each question's options and free-text field (ready to forward through their usual channel: email, WhatsApp, or a call), and enters the Client's answers in the task. The Operator answers any questions they already know. |
 | 3 | A form inside the self-service platform, with buttons or checkboxes for the options and a text field on every question, answered by the User. |
 

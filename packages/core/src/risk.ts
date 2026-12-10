@@ -21,6 +21,7 @@ export const RISK_DEFAULTS = {
   maxPatchChars: 100_000,
   mediumLines: 400,
   mediumFiles: 15,
+  boundedMediumAutoMerge: true,
 } as const;
 
 export const RiskAssessmentSchema = z.object({

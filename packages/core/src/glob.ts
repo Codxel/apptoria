@@ -1,7 +1,9 @@
 /**
  * Matches a path against a glob (milestone 4 design 5.4): `**` any number of segments, `*` any
  * characters within a segment, `?` one character within a segment, and a trailing `/` means
- * everything below. Paths and globs use `/`; a `\` is read as `/`. Case-insensitive.
+ * everything below. Paths and globs use `/`; a `\` is read as `/`. Case-insensitive. Every other
+ * character is literal, so a Next.js route folder such as `[id]` or `[...slug]` matches only itself
+ * (milestone 8 design item 6).
  */
 export function matchGlob(path: string, glob: string): boolean {
   const p = path.replaceAll("\\", "/").replace(/^\.\//, "");

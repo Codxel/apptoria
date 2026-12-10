@@ -1,6 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { LearningSchema, type RunLog, RunStateSchema, TERMINAL_STATES } from "@apptoria/core";
+import {
+  LearningSchema,
+  type RunLog,
+  RunStateSchema,
+  shownTitle,
+  TERMINAL_STATES,
+} from "@apptoria/core";
 import {
   type ReviewSummary,
   RUN_PATHS,
@@ -10,7 +16,13 @@ import {
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
 import { feedbackState, localDateTime, type WaitingFeedback } from "./preview-view.js";
-import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
+import {
+  acceptedLines,
+  decisionSummary,
+  gateSummary,
+  modelSummary,
+  stripPeriod,
+} from "./status.js";
 import { parse, requireTaskId, setup, UsageError } from "./task-command.js";
 import { readBundle, readSyncRecords, scopedRoundLine, syncLine } from "./turn-view.js";
 
@@ -57,7 +69,7 @@ export function renderReview(
   const { record } = summary;
   const id = record.task.id;
   const lines: string[] = [];
-  lines.push(`${id}  ${record.task.title}`);
+  lines.push(`${id}  ${shownTitle(record.task)}`);
   lines.push(`State: ${record.state}${record.note ? `: ${record.note}` : ""}`);
   if (summary.goal) lines.push(`Goal: ${summary.goal}`);
   for (const criterion of summary.acceptanceCriteria) lines.push(`  ${criterion}`);
@@ -89,6 +101,7 @@ export function renderReview(
       lines.push(`    verdict: ${v.decision} by ${v.decidedBy}${changes}. ${v.reasoning}`);
     }
   }
+  lines.push(...acceptedLines(summary.accepted));
   lines.push(`Backlog: ${summary.backlogCount} items`);
   lines.push(`Spent: $${summary.spentUsd.toFixed(2)} of $${summary.budgetUsd.toFixed(2)}`);
   const waiting = record.state === "risk" || record.state === "human_review";

@@ -157,6 +157,8 @@ describe("O1: the Done criterion of milestone 6", { timeout: 300_000 }, () => {
       text: "An order list in three steps",
       project: harness.project,
       kind: "new_project",
+      // Milestone 8 item 35: the default is auto now; this scenario is the per_milestone one.
+      previews: { mode: "per_milestone" },
     });
     const id = task.id;
     expect(task.previews).toEqual({ mode: "per_milestone" });

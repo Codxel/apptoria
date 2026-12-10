@@ -7,13 +7,15 @@ import {
   type TaskState,
 } from "@apptoria/core";
 import { startOfLocalDay } from "../budget.js";
-import { type Ctx, event, moveTask } from "../context.js";
+import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { scopedDiff } from "../handlers/reviewing.js";
 import type { Outcome } from "../handlers/types.js";
 import type { BuildUnit } from "../handlers/unit.js";
+import { detectUi } from "../review/ui-detect.js";
 import { requireRunState, updateRunState, without, writeRunState } from "../run-state.js";
 import { carryApproval, syncRoundOf } from "../sync/carry.js";
 import { growClaim } from "../turns/enter.js";
+import { discoverVerification } from "../verify/discover.js";
 import { moveToAnalysis, pendingFeedback, sendFeedbackToAnalysis } from "./feedback.js";
 import { markRequestUsed, pendingRequest, previewsEnabled } from "./publish.js";
 
@@ -64,6 +66,18 @@ export async function duePreview(
     .map((r) => r.requestedAt)
     .sort()
     .at(-1);
+  // Milestone 8 item 35: `auto` needs the part numbers, the UI detection, and the newest part an
+  // earlier preview covered. The preview of this unit itself does not count (re-entry).
+  const auto = enabled && !requested && config.mode === "auto" && unit.kind === "increment";
+  const lastPreviewPart = auto
+    ? Math.max(
+        0,
+        ...rows
+          .filter((r) => r.unitId !== unit.id)
+          .map((r) => spec.increments.findIndex((i) => i.id === r.unitId) + 1),
+      )
+    : 0;
+  const hasUi = auto ? await taskHasUi(ctx, { state, spec }) : undefined;
   return previewDue({
     enabled,
     config,
@@ -71,12 +85,42 @@ export async function duePreview(
       kind: unit.kind,
       usable: unit.kind === "increment" ? unit.increment.usable : false,
       isLast,
+      ...(unit.kind === "increment"
+        ? { index: unit.index + 1, total: spec.increments.length }
+        : {}),
     },
+    ...(hasUi !== undefined ? { hasUi } : {}),
+    ...(lastPreviewPart > 0 ? { lastPreviewPart } : {}),
     requested,
     ...(lastPreviewAt !== undefined ? { lastPreviewAt } : {}),
     startOfToday: startOfLocalDay(ctx.d.now()).toISOString(),
     ...(projectCount !== undefined ? { projectCount } : {}),
   });
+}
+
+/**
+ * Milestone 8 item 35: whether the task changes UI, with the reviewers' detection (`detectUi`)
+ * over what the task branch changed since its base. Without a worktree, no UI.
+ */
+export async function taskHasUi(
+  ctx: Ctx,
+  input: { state: RunState; spec: Spec },
+): Promise<boolean> {
+  const ws = input.state.workspace;
+  if (!ws) return false;
+  const project = await loadProject(ctx);
+  const plan = await discoverVerification({
+    host: ctx.d.host,
+    project,
+    workspace: ws,
+    pathExists: ctx.d.pathExists,
+  });
+  const changedPaths = await ctx.d.host.changedFiles(ws, ws.baseSha);
+  return detectUi({
+    ...(plan.ui !== undefined ? { ui: plan.ui } : {}),
+    changedPaths,
+    criteria: input.spec.acceptanceCriteria,
+  }).hasUi;
 }
 
 /**

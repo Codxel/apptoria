@@ -109,10 +109,39 @@ export function nextStepHints(
         `Or skip the turn: ${prefix} turn ${id} --skip`,
       ];
     }
-    case "blocked":
+    case "blocked": {
+      // Milestone 8 item 31: a budget block gives the exact command its note carries (item 15).
+      const addBudget = /resume T-\d+ --add-budget (\d+(?:\.\d+)?)/.exec(record.note ?? "")?.[1];
+      if (addBudget !== undefined) {
+        return [
+          `Run: ${prefix} resume ${id} --add-budget ${addBudget}  (the budget ran out; nothing done so far is lost)`,
+          `Or make the plan smaller first: ${prefix} resume ${id} --reduce-scope "<what to leave out>" (with --add-budget when needed)`,
+          `Or: ${prefix} cancel ${id}`,
+        ];
+      }
+      // A step that the budget cut in the middle, or a block written before milestone 8: the note
+      // has the amounts but no command. Suggest what covers the overrun plus about one step.
+      const exhausted = /Budget exhausted: spent \$(\d+(?:\.\d+)?) of \$(\d+(?:\.\d+)?)/.exec(
+        record.note ?? "",
+      );
+      if (exhausted) {
+        const over = Math.max(0, Number(exhausted[1]) - Number(exhausted[2]));
+        const suggested = (Math.ceil(over * 2 - 1e-9) / 2 + 2).toFixed(2);
+        return [
+          `Run: ${prefix} resume ${id} --add-budget ${suggested}  (the budget ran out; a suggested amount, raise or lower it)`,
+          `Or: ${prefix} cancel ${id}`,
+        ];
+      }
       return [
         `Run: ${prefix} resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>  (or ${prefix} cancel ${id})`,
+        // Milestone 8 design item 4: a review finding the Operator considers fine is accepted.
+        ...(/review rounds without approval|No commit since/.test(record.note ?? "")
+          ? [
+              `Or, when a finding is fine as it is: ${prefix} accept ${id} to list them, then ${prefix} accept ${id} <findingId> --reason "<why>"`,
+            ]
+          : []),
       ];
+    }
     default:
       return [];
   }

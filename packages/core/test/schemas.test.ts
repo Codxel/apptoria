@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BackupFileEntrySchema, BackupManifestSchema } from "../src/backup.js";
 import { SpecSchema } from "../src/spec.js";
-import { defaultPreviewConfig, TaskSchema } from "../src/task.js";
+import { defaultPreviewConfig, planDisplayTitle, shownTitle, TaskSchema } from "../src/task.js";
 
 const task = {
   id: "T-0001",
@@ -40,9 +40,17 @@ describe("Task", () => {
     ).toBe(true);
   });
 
-  it("defaults previews by kind", () => {
-    expect(defaultPreviewConfig("new_project")).toEqual({ mode: "per_milestone" });
-    expect(defaultPreviewConfig("bugfix")).toEqual({ mode: "off" });
+  it("defaults previews to auto for every kind (milestone 8 item 35)", () => {
+    for (const kind of ["new_project", "feature", "bugfix", "chore"] as const) {
+      expect(defaultPreviewConfig(kind)).toEqual({ mode: "auto" });
+    }
+    expect(TaskSchema.shape.previews.parse({ mode: "auto" })).toEqual({ mode: "auto" });
+  });
+
+  it("keeps the milestone 6 rule with by_kind, and takes another default mode", () => {
+    expect(defaultPreviewConfig("new_project", "by_kind")).toEqual({ mode: "per_milestone" });
+    expect(defaultPreviewConfig("bugfix", "by_kind")).toEqual({ mode: "off" });
+    expect(defaultPreviewConfig("feature", "daily")).toEqual({ mode: "daily" });
   });
 });
 
@@ -59,6 +67,7 @@ describe("Spec", () => {
     ],
     increments: [{ id: "I1", title: "Endpoint", criteria: ["AC1"], usable: true }],
     affectedFiles: ["src/server.ts"],
+    captures: [],
     sensitiveAreas: [],
     contradictsBrain: [],
   };
@@ -124,5 +133,34 @@ describe("BackupManifest", () => {
     expect(BackupFileEntrySchema.safeParse({ path: "x", bytes: 1, sha256: "nothex" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("display title (milestone 8 item 32)", () => {
+  it("takes the first clause of the plan goal when it differs from the title", () => {
+    expect(planDisplayTitle("Add a greeting helper", "Provide a greeting helper.")).toBe(
+      "Provide a greeting helper.",
+    );
+    expect(planDisplayTitle("Add a greeting helper", "  add a  greeting helper. ")).toBeUndefined();
+    expect(planDisplayTitle("Add a greeting helper", "   ")).toBeUndefined();
+    const long = planDisplayTitle("x", "y".repeat(300));
+    expect(long?.length).toBe(91);
+    expect(long?.endsWith("...")).toBe(true);
+    expect(
+      planDisplayTitle(
+        "Add preview tables",
+        "Convertir la página de inicio en un panel de vistazo rápido: conserva arriba el panel y, debajo, muestra cuatro tablas.",
+      ),
+    ).toBe("Convertir la página de inicio en un panel de vistazo rápido");
+    expect(planDisplayTitle("x", "Show daily totals. They go above the table.")).toBe(
+      "Show daily totals",
+    );
+  });
+
+  it("shows the display title when set, and old task records still parse", () => {
+    expect(shownTitle({ title: "a" })).toBe("a");
+    expect(shownTitle({ title: "a", displayTitle: "b" })).toBe("b");
+    expect(TaskSchema.shape.displayTitle.safeParse(undefined).success).toBe(true);
+    expect(TaskSchema.shape.displayTitle.safeParse("x".repeat(201)).success).toBe(false);
   });
 });

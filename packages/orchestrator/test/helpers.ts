@@ -22,6 +22,8 @@ import {
   type RunLog,
   type RuntimeEnv,
   type ScreenshotCapturer,
+  STEP_CLASSES,
+  type StepClass,
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   type Task,
@@ -34,6 +36,7 @@ import {
   FsLearnedBrain,
   FsProjectLocks,
   FsRunLog,
+  FULL_REPLAN,
   LocalCommandRunner,
   LocalGitProjectHost,
   type LocalGitProjectHostOptions,
@@ -86,8 +89,18 @@ export function testConfig(overrides: Partial<FactoryConfig["limits"]> = {}): Fa
     // Milestone 5 design 15: brain changes wait in the harness, so earlier tests keep their end
     // state; tests of milestone 5 turn applying on.
     learning: { autoApply: false },
+    // Milestone 8 items 15 and 18: the harness keeps the old minimum step budget and the full
+    // analysis and plan, so earlier tests keep their shape; tests of milestone 8 turn them on.
+    budget: { stepReserveUsd: LEGACY_RESERVES },
+    supervisor: { lightPath: false },
   });
 }
+
+/** Every step class at the old minimum step budget (milestone 8 item 15 off). */
+export const LEGACY_RESERVES = Object.fromEntries(STEP_CLASSES.map((c) => [c, 0.01])) as Record<
+  StepClass,
+  number
+>;
 
 /** `testConfig` with automatic merge on (milestone 4 tests). */
 export function autoMergeConfig(overrides: Partial<FactoryConfig["limits"]> = {}): FactoryConfig {
@@ -147,6 +160,9 @@ export function withDefaultClassifier(handlers: FakeHandlers): FakeHandlers {
     riskClassifier: () => riskReply("low"),
     brainWriter: () => writerReply(),
     previewNote: () => noteReply(),
+    // Milestone 8 item 20: preview feedback goes to the full plan step unless a test scripts an
+    // adjust of its own.
+    "supervisor:adjust": () => ({ ...FULL_REPLAN, costUsd: 0 }),
     ...handlers,
   };
 }
@@ -503,6 +519,7 @@ export function point(id: string, overrides: Partial<AnalysisPoint> = {}): Analy
     source: { kind: "standard", name: "server-side validation" },
     impact: "low",
     areas: ["other"],
+    areaEffect: "touches",
     ...overrides,
   };
 }
@@ -565,6 +582,7 @@ export function spec(
       description: `Build part ${n}`,
     })),
     affectedFiles: ["src/greet.mjs"],
+    captures: [],
     sensitiveAreas: [],
     contradictsBrain: [],
     language: "en",
@@ -753,9 +771,13 @@ export async function expectOnlyLowAutoMerges(h: Harness): Promise<number> {
   for (const line of await allDecisionLines(h)) {
     if (line.decision !== "auto_merged") continue;
     count += 1;
-    const risk = line.risk as { final?: string; gate?: string } | null;
-    if (risk?.final !== "low" || risk.gate !== "success" || line.role !== "factory") {
-      throw new Error(`An automatic merge that is not low risk: ${JSON.stringify(line)}`);
+    const risk = line.risk as { final?: string; gate?: string; boundedMedium?: boolean } | null;
+    // Milestone 8 item 13: a medium change merges on its own only through the bounded check.
+    const allowed = risk?.final === "low" || (risk?.final === "medium" && risk.boundedMedium);
+    if (!allowed || risk?.gate !== "success" || line.role !== "factory") {
+      throw new Error(
+        `An automatic merge that is not low or bounded medium: ${JSON.stringify(line)}`,
+      );
     }
   }
   return count;

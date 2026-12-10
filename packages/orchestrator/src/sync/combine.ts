@@ -1,4 +1,5 @@
 import {
+  combineMarkdownSections,
   combinePackageJson,
   onlyAddedLines,
   type Project,
@@ -18,7 +19,8 @@ export type CombinedFile = SyncRecord["shared"][number] & {
  * Computes each common shared file from its three versions, read as blobs at `B`, `R`, and `M`
  * (milestone 7 design 7.1), so git's own merge result and line-ending conversion do not matter:
  * `package_json` combined by keys (7.2), `lockfile` taken from `M` to be regenerated (7.3),
- * `append_lines` combined when both sides only added lines (7.4). Writes `combine.json`. Nothing
+ * `append_lines` combined when both sides only added lines (7.4), `markdown_sections` as the
+ * union of the sections by heading (milestone 8 item 11). Writes `combine.json`. Nothing
  * is written to the worktree here; the caller stages the texts.
  */
 export async function combineSharedFiles(
@@ -85,6 +87,16 @@ export async function combineSharedFiles(
         ...(added.length > 0 ? { detail: clip(`added ${added.join("; ")}`) } : {}),
         text: combined.text,
       });
+      continue;
+    }
+    if (rule.rule === "markdown_sections") {
+      // Milestone 8 item 11: the union of the sections by heading.
+      const combined = combineMarkdownSections({ base, ours, theirs });
+      out.push(
+        combined.ok
+          ? { path: rule.path, rule: rule.rule, result: "combined", text: combined.text }
+          : { path: rule.path, rule: rule.rule, result: "refused", detail: clip(combined.detail) },
+      );
       continue;
     }
     if (!onlyAddedLines(base, ours) || !onlyAddedLines(base, theirs)) {

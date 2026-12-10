@@ -23,6 +23,7 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
         source: { kind: "user", quote: "add a health endpoint" },
         impact: "low",
         areas: ["api"],
+        areaEffect: "touches",
       },
     ],
     questions: [],
@@ -38,9 +39,84 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     ],
     increments: [{ id: "I1", title: "Health endpoint", criteria: ["AC1"], usable: true }],
     affectedFiles: ["src/server.js"],
+    captures: [{ route: "/health", viewport: "desktop", note: "The status text" }],
     sensitiveAreas: [],
     contradictsBrain: [],
     language: "en",
+  },
+  supervisorRefresh: {
+    affectedFiles: ["src/health.ts", "test/health.test.ts"],
+    captures: [],
+    increments: [{ id: "I1", description: "Add the health route next to the new router." }],
+    criterionRoutes: [],
+    reason: "The router moved to src/router.ts; the health route now goes beside it.",
+  },
+  supervisorLight: {
+    analysis: {
+      summary: "A health endpoint that reports the service is up.",
+      points: [
+        {
+          id: "P1",
+          topic: "integrations",
+          statement: "The service exposes a health endpoint.",
+          resolution: "GET /health returns status ok.",
+          source: { kind: "user", quote: "add a health endpoint" },
+          impact: "low",
+          areas: ["api"],
+          areaEffect: "touches",
+        },
+      ],
+      questions: [],
+      proposeClosing: false,
+    },
+    plan: {
+      goal: "The service reports that it is up.",
+      stack: { name: "Node.js", reason: "The existing codebase uses it." },
+      scope: ["Health endpoint"],
+      outOfScope: [],
+      acceptanceCriteria: [
+        { id: "AC1", text: "GET /health returns status ok.", checkedBy: "test", pointIds: ["P1"] },
+      ],
+      increments: [{ id: "I1", title: "Health endpoint", criteria: ["AC1"], usable: true }],
+      affectedFiles: ["src/server.js"],
+      captures: [],
+      sensitiveAreas: [],
+      contradictsBrain: [],
+      language: "en",
+    },
+  },
+  supervisorReduce: {
+    reason: "The Operator leaves the uptime out; the health endpoint stays as built.",
+    increments: [{ id: "I1", title: "Health endpoint", description: "", criteria: ["AC1"] }],
+    acceptanceCriteria: [{ id: "AC1", text: "GET /health returns status ok." }],
+    scope: ["Health endpoint"],
+    outOfScope: ["Uptime"],
+    affectedFiles: ["src/server.js"],
+    captures: [],
+  },
+  supervisorAdjust: {
+    needsFullReplan: false,
+    reason: "The requester asked for the uptime too; one new increment adds it.",
+    newIncrements: [
+      {
+        id: "I2",
+        title: "Uptime",
+        description: "Show the uptime with the status.",
+        criteria: ["AC2"],
+      },
+    ],
+    newCriteria: [
+      {
+        id: "AC2",
+        text: "GET /health returns the uptime.",
+        checkedBy: "test",
+        pointIds: [],
+        route: "",
+      },
+    ],
+    editedIncrements: [],
+    affectedFiles: ["src/server.js"],
+    captures: [],
   },
   supervisorScope: {
     rulings: [
@@ -83,6 +159,9 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     reasoning: "A critical finding is open.",
   },
   riskClassifier: { level: "medium", reasons: ["Touches a database query."] },
+  answerInterpretation: {
+    answers: [{ id: "Q1", option_ids: ["b"], instruction: "only the status, never the version" }],
+  },
   previewNote: {
     summary: "The health page now answers.",
     steps: [

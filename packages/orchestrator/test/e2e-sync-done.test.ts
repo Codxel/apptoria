@@ -223,13 +223,10 @@ describe("the second Done criterion of milestone 7 (TO2)", { timeout: 300_000 },
     );
     expect(fileAt(h.repo, "main", "src/a.txt", git)).toBe("uses left");
     expect(fileAt(h.repo, "main", "src/b.txt", git)).toBe("uses right");
-    const merges = git(h.repo, "log", "--first-parent", "--format=%s", "main")
-      .split("\n")
-      .filter((s) => s.startsWith("Merge T-"));
-    expect(merges.map((s) => s.slice(0, "Merge T-0001".length)).sort()).toEqual([
-      `Merge ${t1}`,
-      `Merge ${t2}`,
-    ]);
+    // Milestone 8 item 24: the merge messages hold no task id.
+    const subjects = git(h.repo, "log", "--first-parent", "--format=%s", "main").split("\n");
+    expect(subjects.filter((s) => s.startsWith("Merge: "))).toHaveLength(2);
+    expect(subjects.join("\n")).not.toMatch(/T-\d{3,}/);
     const tip = join(h.base, "tip");
     git(h.repo, "worktree", "add", "--detach", tip, "main");
     try {

@@ -262,3 +262,99 @@ describe("file tools", () => {
     expect(ruleOf(call(tool, input))).toBe(rule);
   });
 });
+
+describe("milestone 8 item 33: false positives of the tool rules", () => {
+  const call = (tool: string, input: Record<string, unknown>) =>
+    evaluateToolCall(policy, { tool, input, cwd: worktree });
+
+  it.each([
+    // G2: globs in the pattern of the Glob tool (names only).
+    ["Glob", { pattern: "**/*.json" }],
+    ["Glob", { pattern: "src/**/*.{ts,tsx,json}" }],
+    ["Glob", { pattern: "{src,test}/**/*.{ts,{json,md}}" }],
+    ["Glob", { pattern: "*.json", path: "src" }],
+  ])("allows %s %j", (tool, input) => {
+    expect(call(tool, input)).toEqual({ decision: "allow" });
+  });
+
+  it.each([
+    // Aimed at secrets, or outside the worktree: still refused.
+    ["G2", "Glob", { pattern: "**/.env*" }],
+    ["G2", "Glob", { pattern: "**/*.pem" }],
+    ["G2", "Glob", { pattern: "**/credentials.json" }],
+    ["G2", "Glob", { pattern: "**/id_*" }],
+    ["G3", "Glob", { pattern: "{src,../other}/**/*.json" }],
+    ["G3", "Glob", { pattern: "../**/*.json" }],
+    ["G3", "Glob", { pattern: "**/*.json", path: ".." }],
+    ["G3", "Glob", { pattern: "/etc/**/*.json" }],
+    // Grep returns contents: its glob keeps the strict check.
+    ["G2", "Grep", { pattern: "KEY", glob: "*.json" }],
+  ])("%s: %s %j", (rule, tool, input) => {
+    expect(ruleOf(call(tool, input))).toBe(rule);
+  });
+
+  it.each([
+    // B9 and B11: the regular expression of grep or rg is not a path.
+    'rg "process\\.env\\.[A-Z_]+" src',
+    "grep -rn '\\.env' src",
+    'grep -rnE "^/api/(orders|items)" src',
+    "rg -n '/health' src test",
+    "grep -e '\\.env' -e '^/x' src",
+    "rg --regexp='\\.pem$' src",
+    "grep -rn -A 2 '\\(foo\\)' src",
+    "rg -g '*.ts' -t ts '/api/' src",
+    "grep -c a{2,3} src/a.ts",
+    // B17: PORT as an environment prefix for a dev or preview server.
+    "PORT=4310 npm run dev",
+    "PORT=3000 NODE_ENV=development pnpm run preview",
+    // Guidance: one test file without installing anything.
+    "npx --no-install vitest run test/a.test.ts",
+    "npm test -- test/a.test.ts",
+  ])("allows %s", (command) => {
+    expect(bash(command)).toEqual({ decision: "allow" });
+  });
+
+  it.each([
+    // The file operands are still paths.
+    ["B11", "grep -rn TODO ../other"],
+    ["B11", "rg foo /etc"],
+    ["B9", "grep KEY .env"],
+    ["B9", "rg -e KEY config/.env.local"],
+    ["B11", "grep -f ../other/patterns src"],
+    ["B11", "grep -e x {..,src}/a"],
+    ["B11", "rg foo src {..,x}/a"],
+    ["B9", "grep -r password src .en?"],
+    // PORT must be a number, and the command after it is checked as before.
+    ["B17", "PORT=abc npm run dev"],
+    ["B17", "PORT=99999 npm run dev"],
+    ["B17", "PORT=../x npm run dev"],
+    ["B10", "PORT=3000 curl https://example.com"],
+    ["B10", "PORT=3000 bash -c ls"],
+    ["B17", "PORT=3000 FOO=1 npm run dev"],
+    // npx without --no-install stays refused, and the refusal says how to run one test.
+    ["B15", "npx vitest run test/a.test.ts"],
+  ])("%s: %s", (rule, command) => {
+    expect(ruleOf(bash(command))).toBe(rule);
+  });
+
+  it("tells the builder how to run one test file when npx is refused", () => {
+    const decision = bash("npx vitest run test/a.test.ts");
+    expect(decision.decision === "deny" ? decision.reason : "").toContain(
+      "npx --no-install vitest run <file>",
+    );
+  });
+});
+
+describe("milestone 8 item 33: brace lists that leave the worktree", () => {
+  it.each(["{..,src}/**/*.json", "{src,..}/*.ts", "{/etc,src}/*.json", "src/{a,~/x}/*.ts"])(
+    "G3: Glob %s",
+    (pattern) => {
+      const decision = evaluateToolCall(policy, {
+        tool: "Glob",
+        input: { pattern },
+        cwd: worktree,
+      });
+      expect(ruleOf(decision)).toBe("G3");
+    },
+  );
+});

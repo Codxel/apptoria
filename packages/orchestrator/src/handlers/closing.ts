@@ -352,7 +352,7 @@ export async function runLearning(
         ),
       };
     }
-    const allowed = await gate(ctx, from, { onTaskLimit: "report" });
+    const allowed = await gate(ctx, from, { onTaskLimit: "report", step: "learning" });
     if (!allowed.ok) {
       if (allowed.limit !== undefined) {
         if (options.mode === "learn") {

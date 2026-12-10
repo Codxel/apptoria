@@ -1,8 +1,10 @@
 import {
   type MergeDecision,
   MergeDecisionSchema,
+  type OperatorAcceptedFinding,
   type ProjectHost,
   type ProjectRegistry,
+  parseOperatorAccepted,
   type ReviewerKind,
   ReviewerKindSchema,
   ReviewSchema,
@@ -59,6 +61,8 @@ export type ReviewSummary = {
     patch?: string;
   };
   rounds: ReviewRound[];
+  /** Findings the Operator accepted with `apptoria accept` (milestone 8 design item 4). */
+  accepted: OperatorAcceptedFinding[];
   backlogCount: number;
   spentUsd: number;
   budgetUsd: number;
@@ -167,6 +171,7 @@ export async function reviewSummary(
     ...(headSha !== undefined ? { headSha } : {}),
     ...(diff ? { diff } : {}),
     rounds,
+    accepted: parseOperatorAccepted(await read(paths.operatorAccepted)),
     backlogCount: backlog.split("\n").filter((l) => l.trim()).length,
     spentUsd: cost?.totalUsd ?? 0,
     budgetUsd: record.task.budgetUsd,

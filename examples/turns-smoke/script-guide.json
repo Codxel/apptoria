@@ -21,7 +21,8 @@
             "quote": "line to the guide"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -34,7 +35,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],
@@ -73,13 +75,22 @@
       "language": "en"
     }
   ],
+  "supervisor:refresh": [
+    {
+      "affectedFiles": ["docs/guide.md"],
+      "captures": [],
+      "increments": [],
+      "criterionRoutes": [],
+      "reason": "The plan still fits the default branch."
+    }
+  ],
   "builder": [
     {
       "delayMs": 25000,
       "append": {
-        "docs/guide.md": "- A line from {{taskId}}\n"
+        "docs/guide.md": "- A line from task {{taskNumber}}\n"
       },
-      "commit": "docs({{taskId}}): add a line to the guide",
+      "commit": "docs: add a line to the guide",
       "output": {
         "status": "completed",
         "summary": "Added one line to docs/guide.md.",
@@ -95,7 +106,7 @@
     },
     {
       "files": {
-        "docs/guide.md": "# Guide\n\nEach task of the turns smoke adds one line below.\n\n- A line from T-0001\n- A line from T-0002\n- A line from T-0004\n- A line from T-0003\n"
+        "docs/guide.md": "# Guide\n\nEach task of the turns smoke adds one line below.\n\n- A line from task 0001\n- A line from task 0002\n- A line from task 0004\n- A line from task 0003\n"
       },
       "commit": "Merge the default branch: keep both lines of the guide",
       "output": {

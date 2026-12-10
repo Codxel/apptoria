@@ -180,12 +180,14 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
     const diff = (await h.runLog.readText(ref(h, id), "04-review/round-3/diff.patch")) ?? "";
     expect(diff).toContain("src/a.txt");
     expect(diff).not.toContain("src/c.txt");
-    for (const machine of ["securityReviewer", "codeReviewer"]) {
-      expect(requests(h, machine)).toHaveLength(2);
-      expect(requests(h, machine)[1]?.prompt).toContain(
-        "This change was approved at review round 1.",
-      );
-    }
+    // Milestone 8 item 17: src/a.txt is in the code reviewer's scope, not the security one's.
+    expect(requests(h, "codeReviewer")).toHaveLength(2);
+    expect(requests(h, "codeReviewer")[1]?.prompt).toContain(
+      "This change was approved at review round 1.",
+    );
+    expect(requests(h, "securityReviewer")).toHaveLength(1);
+    const security3 = await readJson(h, id, "04-review/round-3/security/review.json");
+    expect(security3).toMatchObject({ status: "carried_forward", carriedFromRound: 1 });
     expect(requests(h, "uxReviewer")).toHaveLength(0);
     expect(requests(h, "uiReviewer")).toHaveLength(0);
     expect(fileAt(h.repo, "main", "src/a.txt", git)).toBe(
@@ -206,7 +208,7 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
       commitOnMain(h, "src/a.txt", LINES.replace("8\n", "8 theirs\n"));
     const resolve: FakeHandler = async (req) => {
       write(req, "src/a.txt", LINES.replace("8\n", "8 mine and theirs\n"));
-      commitAll(req, `fix(${req.taskId}): resolve the sync conflict`);
+      commitAll(req, "fix: resolve the sync conflict");
       return { structuredOutput: builderOutput };
     };
 
@@ -243,7 +245,7 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
 
     it("a builder that leaves a conflict marker fails the commit check with the sentence", async () => {
       const marker: FakeHandler = async (req) => {
-        commitAll(req, `fix(${req.taskId}): commit with the marker`);
+        commitAll(req, "fix: commit with the marker");
         return { structuredOutput: builderOutput };
       };
       const h = await harness(conflicting(marker, resolve), moveConflict);
@@ -329,7 +331,9 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
     const bundle = ReviewBundleSchema.parse(await readJson(h, id, "04-review/round-3/input.json"));
     expect(bundle.scope?.reviewedRound).toBe(1);
     expect(bundle.files.map((f) => f.path)).toEqual(["src/a.txt"]);
-    expect(requests(h, "securityReviewer")).toHaveLength(2);
+    // Milestone 8 item 17: only the code reviewer's scope changed.
+    expect(requests(h, "securityReviewer")).toHaveLength(1);
+    expect(requests(h, "codeReviewer")).toHaveLength(2);
   });
 
   it("TO18: both sides add a dependency with different versions: the builder gets the refusal, then a scoped review", async () => {
@@ -342,7 +346,7 @@ describe("integration by the builder and the carried approval (milestone 7 WP5)"
       // lockfile, and conclude the merge.
       execFileSync("git", ["checkout", "--theirs", "package.json"], { cwd: req.cwd });
       addDependency(req.cwd, "right");
-      commitAll(req, `fix(${req.taskId}): settle package.json after the sync`);
+      commitAll(req, "fix: settle package.json after the sync");
       return { structuredOutput: builderOutput };
     };
     const h: Harness = await makeHarness({

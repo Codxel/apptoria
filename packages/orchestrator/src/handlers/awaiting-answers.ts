@@ -2,6 +2,7 @@ import {
   type Answer,
   AnswerSchema,
   AnswersSchema,
+  answersToInterpret,
   InternalQuestionnaireSchema,
   validateAnswers,
 } from "@apptoria/core";
@@ -62,6 +63,8 @@ export async function submitAnswersNow(
     answers,
     unanswered,
     submittedAt: ctx.d.now().toISOString(),
+    // Milestone 8 item 29: free text answers are read by one small call before the next analysis.
+    ...(answersToInterpret(answers).length > 0 ? { interpretation: "pending" } : {}),
   });
   await ctx.d.runLog.writeJson(ctx.ref, paths.answers(state.round), doc, "internal");
   await finishAnswers(ctx, answers.length, unanswered.length);

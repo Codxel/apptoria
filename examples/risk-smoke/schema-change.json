@@ -21,7 +21,8 @@
             "quote": "add a notes table"
           },
           "impact": "low",
-          "areas": ["data_model"]
+          "areas": ["data_model"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -34,7 +35,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],

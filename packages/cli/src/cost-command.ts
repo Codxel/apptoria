@@ -79,6 +79,35 @@ export function todayLine(spentUsd: number, capUsd: number | undefined): string 
     : `Today: ${usd(spentUsd)} of ${usd(capUsd)}`;
 }
 
+/** Where a daily cap comes from, in words. */
+const CAP_SOURCE_TEXT: Record<string, string> = {
+  env: "APPTORIA_DAILY_BUDGET_USD",
+  config: "limits.dailyBudgetUsd",
+  default: "no setting",
+};
+
+/**
+ * Milestone 8 item 31: the `Today:` line of `status` with whose cap it is. The runner's cap
+ * (recorded when it started) when a runner runs; else this shell's, marked so.
+ */
+export function capLine(
+  spentUsd: number,
+  input: {
+    runner?: { capUsd?: number; source: string };
+    runnerLive: boolean;
+    shell: { capUsd?: number; source: string };
+  },
+): string {
+  const from = (source: string) => CAP_SOURCE_TEXT[source] ?? source;
+  if (input.runner) {
+    return `${todayLine(spentUsd, input.runner.capUsd)} (the runner's cap, from ${from(input.runner.source)})`;
+  }
+  const whose = input.runnerLive
+    ? "this shell; the runner did not record its cap, restart it to see it"
+    : "this shell; no runner";
+  return `${todayLine(spentUsd, input.shell.capUsd)} (${whose})`;
+}
+
 /** The daily cap from the config and the environment; undefined when there is none or no config. */
 export async function loadDailyCap(env: RuntimeEnv): Promise<number | undefined> {
   let config: FactoryConfig;

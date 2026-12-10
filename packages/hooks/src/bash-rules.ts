@@ -150,7 +150,130 @@ export const DENIED_PROGRAMS: readonly string[] = [
 ];
 
 /** Rule B17: the only leading environment assignments allowed. `NODE_OPTIONS` is not one. */
-export const ALLOWED_ENV_ASSIGNMENTS: readonly string[] = ["NODE_ENV", "CI", "FORCE_COLOR", "TZ"];
+export const ALLOWED_ENV_ASSIGNMENTS: readonly string[] = [
+  "NODE_ENV",
+  "CI",
+  "FORCE_COLOR",
+  "TZ",
+  // Milestone 8 item 33: the port of a dev or preview server, a number only (see checkSegment).
+  "PORT",
+];
+
+/** `PORT=<n>`: a port number from 1 to 65535, nothing else. */
+function isPortValue(value: string): boolean {
+  if (!/^\d{1,5}$/.test(value)) return false;
+  const n = Number(value);
+  return n >= 1 && n <= 65535;
+}
+
+/**
+ * Short options of `grep` and `rg` that take a value in the next word. `-e` and `-f` are handled
+ * apart: `-e` gives a pattern, `-f` a file of patterns (a path).
+ */
+const SEARCH_VALUE_SHORT: Record<"grep" | "rg", ReadonlySet<string>> = {
+  grep: new Set(["m", "A", "B", "C", "d", "D"]),
+  rg: new Set(["m", "A", "B", "C", "g", "t", "T", "j", "M", "E", "r"]),
+};
+
+/** Long options of `grep` and `rg` that take a value in the next word (unless written `--x=v`). */
+const SEARCH_VALUE_LONG: ReadonlySet<string> = new Set([
+  "--max-count",
+  "--after-context",
+  "--before-context",
+  "--context",
+  "--directories",
+  "--devices",
+  "--include",
+  "--exclude",
+  "--exclude-dir",
+  "--exclude-from",
+  "--label",
+  "--binary-files",
+  "--color",
+  "--colour",
+  "--glob",
+  "--iglob",
+  "--type",
+  "--type-not",
+  "--type-add",
+  "--type-clear",
+  "--threads",
+  "--max-columns",
+  "--max-depth",
+  "--max-filesize",
+  "--encoding",
+  "--engine",
+  "--replace",
+  "--sort",
+  "--sortr",
+  "--colors",
+  "--path-separator",
+  "--context-separator",
+  "--field-match-separator",
+  "--field-context-separator",
+  "--pre",
+  "--pre-glob",
+  "--ignore-file",
+]);
+
+/**
+ * Milestone 8 item 33: the indexes in `args` of `grep` or `rg` that hold a regular expression,
+ * not a path: the values of `-e`/`--regexp`, or else the first operand. The checks of rules B9
+ * and B11 skip them; every other operand is still checked as a path.
+ */
+export function searchPatternIndexes(program: string, args: readonly string[]): Set<number> {
+  const out = new Set<number>();
+  if (program !== "grep" && program !== "rg") return out;
+  const valueShort = SEARCH_VALUE_SHORT[program];
+  let explicit = false;
+  let firstOperand: number | undefined;
+  let afterDashes = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (afterDashes || a === "-" || !a.startsWith("-")) {
+      if (firstOperand === undefined) firstOperand = i;
+      continue;
+    }
+    if (a === "--") {
+      afterDashes = true;
+      continue;
+    }
+    if (a.startsWith("--")) {
+      const [name, value] = a.includes("=") ? [a.slice(0, a.indexOf("=")), true] : [a, false];
+      if (name === "--regexp") {
+        explicit = true;
+        if (value) out.add(i);
+        else if (i + 1 < args.length) out.add(++i);
+      } else if (name === "--file") {
+        explicit = true;
+        if (!value) i++;
+      } else if (!value && SEARCH_VALUE_LONG.has(name)) {
+        i++;
+      }
+      continue;
+    }
+    // A cluster of short options: the first one that takes a value ends it.
+    for (let j = 1; j < a.length; j++) {
+      const flag = a.charAt(j);
+      if (flag === "e" || flag === "f") {
+        explicit = true;
+        if (j + 1 < a.length) {
+          if (flag === "e") out.add(i);
+        } else if (i + 1 < args.length) {
+          i++;
+          if (flag === "e") out.add(i);
+        }
+        break;
+      }
+      if (valueShort.has(flag)) {
+        if (j + 1 === a.length) i++;
+        break;
+      }
+    }
+  }
+  if (!explicit && firstOperand !== undefined) out.add(firstOperand);
+  return out;
+}
 
 const DENIED_PROGRAM_SET = new Set(DENIED_PROGRAMS);
 const GIT_ALLOWED = new Set(ALLOWED_GIT_SUBCOMMANDS);
@@ -316,7 +439,7 @@ function checkRunner(
       return {
         decision: deny(
           "B15",
-          `${program === "npx" ? "npx" : "npm exec"} must use --no-install so it runs only installed packages`,
+          `${program === "npx" ? "npx" : "npm exec"} must use --no-install so it runs only installed packages. To run one test file: npx --no-install vitest run <file>, or the product's test script with a path (npm test -- <file>)`,
         ),
       };
     }
@@ -346,10 +469,18 @@ function checkSegment(seg: Segment, ctx: Context): GuardDecision | null {
     if (!ENV_ALLOWED.has(a.name)) {
       return deny("B17", `Setting ${a.name} before a command is not allowed`);
     }
+    if (a.name === "PORT" && !isPortValue(a.value)) {
+      return deny("B17", "PORT before a command must be a port number");
+    }
   }
 
   const program = seg.words[0] === undefined ? null : programName(seg.words[0]);
   const args = seg.words.slice(1);
+  // Milestone 8 item 33: the regular expression of grep or rg is not a path.
+  const patternWords = new Set(
+    [...searchPatternIndexes(program ?? "", args)].map((index) => index + 1),
+  );
+  const pathWords = seg.words.filter((_, i) => !patternWords.has(i));
 
   if (program !== null) {
     if (DENIED_PROGRAM_SET.has(program)) return deny("B10", `${program} is not allowed`);
@@ -370,8 +501,8 @@ function checkSegment(seg: Segment, ctx: Context): GuardDecision | null {
   }
 
   const tokens = [
-    ...seg.words,
-    ...seg.words.flatMap(optionValues),
+    ...pathWords,
+    ...pathWords.flatMap(optionValues),
     ...seg.assignments.map((a) => a.value),
     ...seg.redirects.map((r) => r.target),
   ];
@@ -462,6 +593,7 @@ function checkSegment(seg: Segment, ctx: Context): GuardDecision | null {
     );
   }
   for (const [i, mask] of seg.unquoted.entries()) {
+    if (patternWords.has(i)) continue;
     const word = seg.words[i] ?? "";
     if (/\{[^}]*(,|\.\.)[^}]*\}/.test(mask)) {
       return deny("B11", `Brace expansion in ${word} cannot be checked against the worktree`);
@@ -471,8 +603,8 @@ function checkSegment(seg: Segment, ctx: Context): GuardDecision | null {
     }
   }
   const pathTokens = [
-    ...seg.words,
-    ...seg.words.flatMap(optionValues),
+    ...pathWords,
+    ...pathWords.flatMap(optionValues),
     ...seg.assignments.map((a) => a.value),
   ];
   for (const t of pathTokens) {

@@ -142,7 +142,9 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
     const c = io();
     expect(await run(["review", "T-0001"], c.io)).toBe(0);
     const text = c.text();
-    expect(text).toContain("T-0001  Add a health endpoint");
+    // Milestone 8 item 32: review shows the title that follows the approved plan.
+    expect(text).toMatch(/^T-0001 {2}\S/);
+    expect(text).not.toMatch(/^T-0001 {2}Add a health endpoint/);
     expect(text).toContain("Goal: ");
     expect(text).toContain(`Branch: ${BRANCH}`);
     expect(text).toMatch(/Changes: 2 files, \+\d+ -0/);
@@ -151,7 +153,7 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
     expect(text).toContain("    security: completed, no findings");
     expect(text).toContain("    verdict: approve by rule.");
     expect(text).toContain("Backlog: 0 items");
-    expect(text).toMatch(/Spent: \$\d+\.\d\d of \$10\.00/);
+    expect(text).toMatch(/Spent: \$\d+\.\d\d of \$8\.00/);
     expect(text).toContain("Risk: medium\n  Rules: medium\n");
     expect(text).toContain(
       "    M5 The change touches a file outside copy, styles, UI, assets, and tests: src/health.mjs",
@@ -221,9 +223,7 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
         { instruction: "Keep the status field." },
       ],
     });
-    expect(git(repo, "log", "--format=%s", `main..${BRANCH}`)).toContain(
-      "fix(T-0001): return the uptime",
-    );
+    expect(git(repo, "log", "--format=%s", `main..${BRANCH}`)).toContain("fix: return the uptime");
   });
 
   it("approve refuses a main tree with modified tracked files (exit 2), then merges", async () => {
@@ -242,9 +242,7 @@ describe("apptoria review, approve, reject (fake engine)", { timeout: 120_000 },
     expect(c.out[0]).toBe("Risk: medium");
     expect(c.text()).toMatch(/T-0001 is merged into main \([0-9a-f]{12}\)\. Nothing was pushed\./);
     expect(c.text()).toContain("T-0001 is done");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
-      "Merge T-0001: Add a health endpoint",
-    );
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a health endpoint");
     expect(git(repo, "branch", "--list", BRANCH)).toBe("");
     expect(
       existsSync(join(env.APPTORIA_HOME as string, "runs", "T-0001", "06-risk", "decision.json")),

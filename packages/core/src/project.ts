@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommitAuthorSchema } from "./commit-author.js";
 import { SharedFileRuleNameSchema } from "./shared-files.js";
 import { STACK_ID_PATTERN } from "./stack.js";
 
@@ -90,7 +91,9 @@ export const ProjectVerifyConfigSchema = z.strictObject({
   preview: z
     .strictObject({
       /** Default mode for tasks of this product. */
-      mode: z.enum(["off", "per_milestone", "every_n_tasks", "daily", "on_demand"]).optional(),
+      mode: z
+        .enum(["auto", "off", "per_milestone", "every_n_tasks", "daily", "on_demand"])
+        .optional(),
       n: z.number().int().min(1).optional(),
       /** For example "npm run preview". */
       start: z.string().min(1).optional(),
@@ -115,6 +118,11 @@ export const ProjectVerifyConfigSchema = z.strictObject({
       path: ["n"],
     })
     .optional(),
+  /**
+   * The neutral author of this product's commits (milestone 8 item 25). Wins over the factory
+   * config's `product.commitAuthor`. Read at the default branch tip.
+   */
+  commitAuthor: CommitAuthorSchema.optional(),
   /**
    * Learning settings of the product (milestone 5 design 3.6). Read at the default branch tip
    * when the learning step runs.

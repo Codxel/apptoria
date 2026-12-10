@@ -9,7 +9,13 @@ import type {
   ToolGuard,
 } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
-import { fill, jsonBlock, RULES_BLOCK } from "../prompt-common.js";
+import {
+  fill,
+  jsonBlock,
+  PROJECT_MAP_RULE,
+  projectMapBlock,
+  RULES_BLOCK,
+} from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
@@ -66,10 +72,16 @@ export type SyncFixItem = {
 /** One item of a fix round. */
 export type FixItem = FindingFixItem | OperatorFixItem | SyncFixItem;
 
-/** What one builder run works on: an increment of the spec or a fix round after review. */
+/** A low or info finding the reviewers saw, shown to the builder only (milestone 8 item 3). */
+export type NotedFinding = { findingId: string; file?: string; line: string };
+
+/**
+ * What one builder run works on: an increment of the spec or a fix round after review. A fix
+ * round may carry `alsoNoted`: the round's low and info findings, which stay optional.
+ */
 export type BuilderUnit =
   | { kind: "increment"; index: number }
-  | { kind: "fix"; round: number; changes: FixItem[] };
+  | { kind: "fix"; round: number; changes: FixItem[]; alsoNoted?: NotedFinding[] };
 
 const APPEND = {
   conventions:
@@ -77,11 +89,15 @@ const APPEND = {
   role: "You implement one increment of an approved spec in this worktree. Do not change scope. If the spec cannot be implemented as written, stop and return status needs_clarification with your questions in scopeQuestions.",
   tdd: "TDD: for each acceptance criterion of this increment, write a failing test first, make it pass with minimal code, then refactor.",
   commit:
-    "Commit your work on the current branch before you finish, using Conventional Commits that include the task id, for example `feat({taskId}): add order list`. Leave the working tree clean: nothing uncommitted.",
+    "Commit your work on the current branch before you finish, using Conventional Commits, for example `feat: add order list`. Commit messages carry no trailers (no Co-Authored-By, Generated with, or session lines) and never mention the task id, tools, agents, or the factory; the factory rewords any that do. Leave the working tree clean: nothing uncommitted. If the product already does everything this work asks, change nothing, make no commit (never an empty one), and say why in summary.",
+  traces:
+    "Product files never carry the task id (such as T-0042) or the factory name (apptoria): not in test names, comments, docs, or PREVIEW.md. The factory checks every line you add and sends each hit back to you to fix.",
   never:
     "Never push, merge, rebase, switch or create branches, or touch the default branch. Never touch brain/, read secret files (.env, credentials, keys), or use the network beyond the package manager. These are blocked by the factory and repeated attempts stop the task.",
   shell:
-    'The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with `git commit -m "<subject>"` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form.',
+    'The factory checks every shell command before it runs. Keep each command plain: no here-documents or here-strings, no variable expansion such as $VAR or $PIPESTATUS, no command substitution, and no brace expansion. Write commit messages with `git commit -m "<subject>"` (add another -m for a body). Create and edit files with the Write and Edit tools, not shell redirection. A refused command costs a turn, so do not retry it in another form. To run one test file, use `npx --no-install vitest run <file>` (or the product\'s test script with a path, such as `npm test -- <file>`); never install anything to run a test, and `npx` without `--no-install` is always refused. `PORT=<number>` may go before a command that starts a dev or preview server.',
+  servers:
+    "Never leave a server or any other process running. When you need one to check your work, start it, check, and stop it before you go on. Report the result as your last message.",
   commands:
     "The factory will run these exact commands after you finish. Run them yourself first and make them pass:",
   output:
@@ -133,6 +149,8 @@ const USER = {
   fixIntro:
     "Fix the review findings below for task {taskId}. This is fix round {round}, build attempt {attempt}. All increments of the spec are already built.",
   fixes: "The review findings to fix, highest priority first:",
+  alsoNoted:
+    "Also noted by the reviewers (low or info). They do not block; fix one only when it is small and inside the files you already change:",
   syncIntro:
     "Integrate the default branch into the change of task {taskId}. This is sync round {round}, build attempt {attempt}. All increments of the spec are already built.",
   syncWhat:
@@ -170,6 +188,7 @@ export const PROMPT_VERSION = promptVersion(
     JSON.stringify(SYNC_APPEND),
     JSON.stringify(USER),
     PREVIEW_CONVENTION,
+    PROJECT_MAP_RULE,
   ].join("\n"),
 );
 
@@ -195,6 +214,8 @@ export function builderCall(input: {
   /** The brain tool server. With it, the brain block points at the brain tools. */
   toolServers?: AgentToolServer[];
   env?: Record<string, string>;
+  /** The project map of milestone 8 item 19. */
+  projectMap?: string;
 }): MachineCall<BuilderOutput> {
   const unit = input.unit;
   const increment = unit.kind === "increment" ? input.spec.increments[unit.index] : undefined;
@@ -241,9 +262,11 @@ export function builderCall(input: {
     "<instructions>",
     ...roleLines.map((line) => `- ${line}`),
     ...(hasBrainTools ? [`- ${APPEND.brainTools}`] : []),
-    `- ${fill(APPEND.commit, { taskId: input.task.id })}`,
+    `- ${APPEND.commit}`,
+    `- ${APPEND.traces}`,
     `- ${sync ? SYNC_APPEND.never : APPEND.never}`,
     `- ${APPEND.shell}`,
+    `- ${APPEND.servers}`,
     `- ${APPEND.commands}`,
     ...commands.map((c) => `  ${c}`),
     `- ${unit.kind === "increment" ? APPEND.output : sync ? SYNC_APPEND.output : FIX_APPEND.output}`,
@@ -325,10 +348,17 @@ export function builderCall(input: {
       `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
       `${USER.fixes}\n${jsonBlock("review_fixes", unit.changes)}`,
     );
+    if (unit.alsoNoted && unit.alsoNoted.length > 0) {
+      const lines = unit.alsoNoted.map(
+        (n) => `- ${n.findingId}${n.file ? ` ${n.file}` : ""}: ${n.line}`,
+      );
+      unitBlocks.push(`${USER.alsoNoted}\n<also_noted>\n${lines.join("\n")}\n</also_noted>`);
+    }
   }
 
   const prompt = [
     ...unitBlocks,
+    ...projectMapBlock(input.projectMap),
     ...(input.operatorInstructions
       ? [
           `${USER.operator}\n<operator_instructions>\n${input.operatorInstructions}\n</operator_instructions>`,
@@ -355,5 +385,7 @@ export function builderCall(input: {
     wireSchema: WIRE_SCHEMAS.builder,
     schema: BuilderOutputSchema,
     ...(input.env !== undefined ? { env: input.env } : {}),
+    // Milestone 8 item 22: what the builder started is stopped when its session ends.
+    stopProcessesOnEnd: true,
   };
 }

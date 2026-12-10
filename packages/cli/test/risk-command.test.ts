@@ -124,16 +124,16 @@ describe("apptoria review, approve, status, and task with risk (fake engine)", {
       /Merged automatically into main as [0-9a-f]{12} \(risk low\)\. Nothing was pushed/,
     );
     expect(c.text()).toContain("T-0001 is done");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
-      "Merge T-0001: Change the welcome text",
-    );
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Change the welcome text");
 
     const review = io(COPY);
     expect(await run(["review", "T-0001"], review.io)).toBe(0);
     const text = review.text();
     expect(text).toContain("Risk: low\n  Rules: low\n  Model: low\n");
     expect(text).toContain("  Gate: success");
-    expect(text).toMatch(/Decision: auto_merged by factory, risk low at \S+, merged into main as /);
+    expect(text).toMatch(
+      /Decision: auto_merged by factory, risk low at \d{4}-\d\d-\d\d \d\d:\d\d, merged into main as /,
+    );
     expect(text).not.toContain("Approve and merge");
 
     const json = io(COPY);
@@ -157,7 +157,10 @@ describe("apptoria review, approve, status, and task with risk (fake engine)", {
     expect(
       await run(["task", "change the welcome text", "--repo", repo, "--no-auto-merge"], c.io),
     ).toBe(0);
-    expect(c.text()).toContain("project manual-app, budget $10, no automatic merge)");
+    expect(c.text()).toContain(
+      "project manual-app, budget $5, no automatic merge, previews: auto)",
+    );
+    expect(c.text()).toContain("Budget: $5.00 (default for chore)");
     expect(c.text()).toContain(
       "T-0002 is human_review: Risk low, not merged automatically: automatic merge is off. Waiting for your review. Branch factory/T-0002-change-the-welcome-text",
     );
@@ -246,7 +249,7 @@ describe("apptoria review, approve, status, and task with risk (fake engine)", {
     expect(await run(["approve", "T-0003"], approve.io)).toBe(0);
     expect(approve.out[0]).toBe("Risk: high");
     expect(approve.text()).toContain("T-0003 is done");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge T-0003: Add a notes table");
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a notes table");
   });
 });
 

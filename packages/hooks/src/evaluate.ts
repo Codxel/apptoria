@@ -4,7 +4,7 @@ import { evaluateBash } from "./bash-rules.js";
 import { evaluateMcpCall } from "./mcp-rules.js";
 import { canonicalRoot, isInside, relativeSegments, resolvePath } from "./paths.js";
 import type { ToolPolicy } from "./policies.js";
-import { isSecretGlob, isSecretPath, splitSegments } from "./secrets.js";
+import { isSecretGlob, isSecretPath, isSecretSearchGlob, splitSegments } from "./secrets.js";
 
 const ALLOW: GuardDecision = { decision: "allow" };
 
@@ -53,12 +53,33 @@ function checkReadPath(policy: ToolPolicy, raw: string, cwd: string): GuardDecis
   return ALLOW;
 }
 
-/** Rules G2, G3 for a glob pattern (Glob `pattern`, Grep `glob`). */
-function checkGlobPattern(policy: ToolPolicy, pattern: string, cwd: string): GuardDecision {
-  if (isSecretGlob(pattern)) return deny("G2", `${pattern} may match secret files`);
-  if (splitSegments(pattern).some((s) => s === "..")) {
+/**
+ * Whether a brace list could leave the search folder: an alternative that is `..` or starts with
+ * a root, a drive, or `~` (`{src,..}/x`, `{/etc,src}/*`). Milestone 8 item 33 allows brace lists,
+ * so they are checked here.
+ */
+function braceEscapes(pattern: string): boolean {
+  if (!pattern.includes("{")) return false;
+  if (pattern.split(/[\\/{},]+/).some((part) => part === "..")) return true;
+  return /[{,]\s*(?:[\\/~]|[A-Za-z]:)/.test(pattern);
+}
+
+/**
+ * Rules G2, G3 for a glob pattern (Glob `pattern`, Grep `glob`). The Glob tool lists names only,
+ * so its pattern may hold general globs such as `*.json` or brace lists (milestone 8 item 33);
+ * the Grep tool returns file contents, so its `glob` keeps the strict secret check.
+ */
+function checkGlobPattern(
+  policy: ToolPolicy,
+  pattern: string,
+  cwd: string,
+  kind: "names" | "contents",
+): GuardDecision {
+  if (splitSegments(pattern).some((s) => s === "..") || braceEscapes(pattern)) {
     return deny("G3", `${pattern} climbs out of the search folder`);
   }
+  const secret = kind === "names" ? isSecretSearchGlob(pattern) : isSecretGlob(pattern);
+  if (secret) return deny("G2", `${pattern} may match secret files`);
   const absolute = path.isAbsolute(pattern) || /^[\\/]/.test(pattern) || /^[A-Za-z]:/.test(pattern);
   if (absolute) {
     const firstGlob = pattern.search(/[*?[\]{}]/);
@@ -145,7 +166,12 @@ function evaluate(policy: ToolPolicy, call: ToolCall): GuardDecision {
       if (pathDecision.decision === "deny") return pathDecision;
       const globPattern = tool === "Glob" ? pattern : glob;
       if (globPattern !== undefined) {
-        return checkGlobPattern(policy, globPattern, searchPath ?? cwd);
+        return checkGlobPattern(
+          policy,
+          globPattern,
+          searchPath ?? cwd,
+          tool === "Glob" ? "names" : "contents",
+        );
       }
       return ALLOW;
     }

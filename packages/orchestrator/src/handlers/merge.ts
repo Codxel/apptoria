@@ -19,6 +19,7 @@ import {
   type DecisionRisk,
   decideBrainGate,
   type EntryStatus,
+  type GitIdentity,
   gateAllowsMerge,
   glossaryLine,
   isDecisionPath,
@@ -39,6 +40,7 @@ import {
   type RiskGateCheck,
   removeLine,
   setStatusLine,
+  taskMergeMessage,
   WAITING_ENTRY_STATUSES,
   type Workspace,
   withdrawnStatus,
@@ -47,6 +49,7 @@ import { type Ctx, event, loadProject, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
 import { evidenceNotes } from "../learning/proposal.js";
 import { markTaskPreviewsRemoved } from "../preview/cleanup.js";
+import { commitAuthorFor } from "../product-traces.js";
 import { requireRunState } from "../run-state.js";
 import { mergeUnderLock } from "../sync/carry.js";
 import { paths } from "./paths.js";
@@ -74,6 +77,9 @@ export function decisionRisk(risk: Risk, check: RiskGateCheck | undefined): Deci
     modelStatus: risk.model.status,
     gate:
       check !== undefined && check.headSha === risk.headSha ? check.conclusion : "action_required",
+    ...(risk.final === "medium" && check?.headSha === risk.headSha && check.boundedMedium?.eligible
+      ? { boundedMedium: true }
+      : {}),
   };
 }
 
@@ -112,10 +118,14 @@ export async function mergeAndClose(
 
   // The decision goes first, so a crash before the merge leaves the record of who decided.
   await recordDecision(ctx, decision);
+  // Milestone 8 items 24 and 25: a neutral message (the task id stays in the decision record
+  // and the audit log) and the product's neutral author.
+  const { author } = await commitAuthorFor(ctx, project);
   const merged = await d.host.merge(project, {
     branch: ws.branch,
     expectedHeadSha: decision.headSha,
-    message: `Merge ${ctx.task.id}: ${ctx.task.title}`,
+    message: taskMergeMessage(ctx.task.title, d.internalTerms),
+    author,
   });
   if (merged.status === "refused") return merged;
 
@@ -148,7 +158,7 @@ export async function mergeAndClose(
 async function brainMerge(
   ctx: Ctx,
   project: Project,
-  input: { branch: string; expectedHeadSha: string; message: string },
+  input: { branch: string; expectedHeadSha: string; message: string; author?: GitIdentity },
 ): Promise<
   | { status: "merged" | "already_merged"; mergeSha: string }
   | { status: "refused"; reason: "dirty" | "branch_moved" | "conflict" | "busy"; detail: string }
@@ -395,6 +405,7 @@ async function applyProjectEntries(
       files: [],
       message: brainCommitMessage(ctx.task.id),
       resetToBase: true,
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     const roots = { factoryBrainDir: d.factoryBrainDir, projectRoot: ws.path };
     const existing = (await d.brain.entries(roots)).filter((e) => e.layer === "project");
@@ -427,6 +438,7 @@ async function applyProjectEntries(
       files: materialized.files.map((f) => ({ path: f.path, text: f.text })),
       message: brainCommitMessage(ctx.task.id),
       resetToBase: true,
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     const { defaultBranch } = await d.host.inspect(project);
     const gate = decideBrainGate({
@@ -473,6 +485,7 @@ async function applyProjectEntries(
       branch: brainBranchName(ctx.task.id),
       expectedHeadSha: commit.sha,
       message: brainMergeMessage(ctx.task.id),
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     if (merged.status === "refused") {
       await d.host.removeWorkspace(project, ws, { deleteBranchIfEmpty: true, deleteBranch: true });
@@ -1016,6 +1029,7 @@ async function revertProjectEntries(
       files: files.map((f) => ({ path: f.path, text: f.text })),
       message: brainRevertCommitMessage(id),
       resetToBase: true,
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     const gate = decideBrainGate({
       files,
@@ -1055,6 +1069,7 @@ async function revertProjectEntries(
       branch: brainBranchName(id),
       expectedHeadSha: commit.sha,
       message: brainRevertMergeMessage(id),
+      author: (await commitAuthorFor(ctx, project)).author,
     });
     if (merged.status === "refused") {
       await recordFailure(ctx, {

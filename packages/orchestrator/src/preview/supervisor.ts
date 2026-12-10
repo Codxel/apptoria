@@ -57,6 +57,8 @@ export type PreviewSupervisorDeps = {
   enabled?: boolean;
   /** The runner log. */
   log?: (line: string) => void;
+  /** A preview started and waits for the Operator (milestone 8 item 28: the desktop alert). */
+  onReady?: (taskId: string, previewId: string) => Promise<void>;
 };
 
 const HOUR_MS = 3600_000;
@@ -456,6 +458,7 @@ export class PreviewSupervisor {
       ]);
       if (!running.notified) {
         await this.notify(row.taskId, "info", await this.readyText(running, preview, evicted));
+        await this.d.onReady?.(row.taskId, running.previewId).catch(() => undefined);
         await this.d.previews.update(
           this.ref(running),
           running.previewId,

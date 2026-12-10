@@ -154,7 +154,9 @@ describe("daily cap in the gate (R7)", { timeout: 120_000 }, () => {
     const id = created.task.id;
     const blocked = await h.orchestrator.run("local", id);
     expect(blocked.state).toBe("blocked");
-    expect(blocked.note).toBe("Budget exhausted: spent $0.53 of $0.53");
+    expect(blocked.note).toBe(
+      "Budget exhausted: spent $0.53 of $0.53. Nothing done so far is lost. Run: apptoria resume T-0001 --add-budget 0.50",
+    );
 
     // addBudget raises the budget everywhere and the normal unblock continues the run.
     const raised = await h.orchestrator.addBudget("local", id, 2, "operator");

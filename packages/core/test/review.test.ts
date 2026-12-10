@@ -317,7 +317,24 @@ describe("Review bundle and screenshot record", () => {
       ],
       problems: [],
     };
-    expect(ScreenshotRecordSchema.parse(captured)).toEqual(captured);
+    // Records written before milestone 8 parse, with empty `missed` and `notes`.
+    expect(ScreenshotRecordSchema.parse(captured)).toEqual({ ...captured, missed: [], notes: [] });
+    const planned = {
+      ...captured,
+      headSha: "a".repeat(40),
+      targets: [{ name: "orders-42", path: "/orders/42", viewports: ["desktop"] }],
+      missed: [
+        {
+          page: "orders",
+          viewport: "mobile",
+          url: "http://127.0.0.1:5000/orders",
+          reason: "HTTP 404",
+        },
+      ],
+      baseUrl: "http://127.0.0.1:5000",
+      notes: ["the start command ignored PORT=5000; used http://localhost:3000"],
+    };
+    expect(ScreenshotRecordSchema.parse(planned)).toEqual(planned);
     const skipped = {
       schemaVersion: 1,
       status: "skipped",
@@ -325,6 +342,8 @@ describe("Review bundle and screenshot record", () => {
       code: "no_browser",
       shots: [],
       problems: [],
+      missed: [],
+      notes: [],
     };
     expect(ScreenshotRecordSchema.parse(skipped)).toEqual(skipped);
     expect(ScreenshotRecordSchema.safeParse({ ...skipped, code: "other" }).success).toBe(false);

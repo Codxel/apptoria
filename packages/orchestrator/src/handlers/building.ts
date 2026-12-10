@@ -1,9 +1,11 @@
 import {
+  acceptedInRound,
+  BUILDER_REFLOG_ACTION,
   type BuilderOutput,
   BuildReportSchema,
   builderMovedDefaultBranch,
   CiReportSchema,
-  mergedTaskIds,
+  commitAuthorEnv,
   NON_RETRYABLE,
   type Project,
   type SyncRecord,
@@ -15,6 +17,7 @@ import {
   builderCall,
   type FixItem,
   type MachineResult,
+  type NotedFinding,
   type SyncFixItem,
 } from "@apptoria/machines";
 import {
@@ -34,9 +37,14 @@ import {
 import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { recordFailure } from "../learning/failures.js";
+import { mergedTasksIn } from "../merged-tasks.js";
+import { readAccepted } from "../operator.js";
+import { commitAuthorFor } from "../product-traces.js";
+import { projectMapFor } from "../project-map.js";
 import { requireRunState } from "../run-state.js";
 import { syncRoundOf, writeSyncRecord } from "../sync/carry.js";
 import { dropPendingApproval, ensureSyncMerge } from "../sync/sync.js";
+import { refreshPlanAtBuildStart } from "../turns/refresh.js";
 import { prepareBuildStart } from "../turns/start.js";
 import { discoverVerification, NO_TEST_COMMAND, type VerifyPlan } from "../verify/discover.js";
 import { tail } from "../verify/run-checks.js";
@@ -45,14 +53,6 @@ import { paths } from "./paths.js";
 import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
 import { type BuildUnit, currentUnit } from "./unit.js";
-
-/** Git identity of the builder's commits (design 5.2 building step 3). */
-export const BUILDER_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
-  GIT_AUTHOR_NAME: "ApptorIA Builder",
-  GIT_COMMITTER_NAME: "ApptorIA Builder",
-  GIT_AUTHOR_EMAIL: "builder@apptoria.invalid",
-  GIT_COMMITTER_EMAIL: "builder@apptoria.invalid",
-});
 
 /** Denied tool calls in one builder run that stop the task. */
 export const MAX_DENIED_TOOL_CALLS = 10;
@@ -141,9 +141,12 @@ async function builderUnit(
   const byId = new Map(
     reviews.flatMap((r) => r.findings.map((f) => [f.id, { ...f, reviewer: r.reviewer }] as const)),
   );
+  // Milestone 8 design item 4: a finding the Operator accepted is not sent to the builder.
+  const accepted = acceptedInRound(reviews, unit.round, await readAccepted(ctx));
   const changes: FixItem[] = [];
   const unknown: string[] = [];
   for (const change of verdict.changes) {
+    if (change.findingId !== undefined && accepted.has(change.findingId)) continue;
     if (verdict.decidedBy === "operator" && change.findingId === undefined) {
       // An Operator change request (`apptoria reject`): one paragraph of the comments.
       changes.push({ source: "operator", instruction: change.instruction });
@@ -172,7 +175,38 @@ async function builderUnit(
       note: `${unit.id}: the verdict of round ${unit.round} cites findings that are not in its reviews: ${summarize(unknown)}`,
     };
   }
-  return { ok: true, unit: { kind: "fix", round: unit.round, changes } };
+  const asked = new Set(verdict.changes.map((c) => c.findingId));
+  const alsoNoted: NotedFinding[] = [...byId.values()]
+    .filter(
+      (f) =>
+        (f.severity === "low" || f.severity === "info") &&
+        !asked.has(f.id) &&
+        !accepted.has(f.id) &&
+        !verdict.outOfScope.includes(f.id),
+    )
+    .slice(0, MAX_ALSO_NOTED)
+    .map((f) => ({
+      findingId: f.id,
+      ...(f.file !== undefined ? { file: f.file } : {}),
+      line: oneLine(f.title),
+    }));
+  return {
+    ok: true,
+    unit: {
+      kind: "fix",
+      round: unit.round,
+      changes,
+      ...(changes.length > 0 && alsoNoted.length > 0 ? { alsoNoted } : {}),
+    },
+  };
+}
+
+/** Low and info findings shown to the builder of a fix round (milestone 8 design item 3). */
+export const MAX_ALSO_NOTED = 20;
+
+function oneLine(text: string, max = 160): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 3)}...` : line;
 }
 
 function failedOutput(
@@ -214,7 +248,19 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await block(ctx, "building", builder.note);
     return "park";
   }
-  const allowed = await gate(ctx, "building");
+  if (builder.unit.kind === "fix" && builder.unit.changes.length === 0) {
+    // Milestone 8 design items 4 and 5: every requested change was accepted by the Operator, so
+    // there is nothing to build; verification records the unit as a fix with no change.
+    await event(ctx, {
+      type: "notice",
+      step: "build",
+      note: `${unit.id}: every requested change was accepted by the Operator; nothing to build`,
+    });
+    await moveTask(ctx, "building", "verifying", `${unit.id}: nothing to build`);
+    return "continue";
+  }
+  const stepClass = unit.kind === "fix" ? "fix" : "build";
+  const allowed = await gate(ctx, "building", { step: stepClass });
   if (!allowed.ok) return "park";
   const opened = await ensureWorkspace(ctx);
   const { project } = opened;
@@ -249,6 +295,15 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     if (!start.ok) return start.outcome;
     ws = start.ws;
     changedSincePlan = start.note;
+    // Milestone 8 item 12: the plan is refreshed against the newer default branch first.
+    const refreshed = await refreshPlanAtBuildStart(ctx, {
+      project,
+      ws,
+      state: await requireRunState(runLog, ctx.ref),
+      spec,
+      projectMap: (w) => projectMapFor(ctx, w),
+    });
+    if (refreshed.kind !== "build") return refreshed.outcome;
   }
   const plan = await discoverVerification({
     host: ctx.d.host,
@@ -259,7 +314,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   for (const problem of plan.problems)
     await event(ctx, { type: "notice", step: "build", note: problem });
 
-  const brain = brainTools(ctx, ws);
+  // Milestone 8 item 27: only project-layer entries in brain_search.
+  const brain = brainTools(ctx, ws, { searchLayer: "project" });
   let policy: ToolPolicy;
   try {
     policy = builderPolicy({
@@ -275,6 +331,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     await maybeInstall(ctx, ws, plan);
   }
 
+  // Milestone 8 item 25: the builder's commits carry the product's neutral author.
+  const { author } = await commitAuthorFor(ctx, project);
   const mainBefore = await ctx.d.host.branchSha(project, ws.baseRef);
   const before = await ctx.d.host.head(ws);
   const ciFailure = await ciFailureFor(ctx, state.lastCiFailure);
@@ -304,6 +362,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     "internal",
   );
 
+  const projectMap = await projectMapFor(ctx, ws);
   const call = builderCall({
     task: ctx.task,
     spec,
@@ -324,7 +383,8 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     guard: guardFor(policy),
     tools: [...policy.tools],
     ...(brain.toolServers.length > 0 ? { toolServers: brain.toolServers } : {}),
-    env: { ...BUILDER_GIT_ENV },
+    env: { ...commitAuthorEnv(author), GIT_REFLOG_ACTION: BUILDER_REFLOG_ACTION },
+    ...(projectMap !== undefined ? { projectMap } : {}),
   });
   const { result, denials } = await runStep(ctx, call, {
     folder,
@@ -335,7 +395,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   // task of the product merges. It blocks only for a move the builder could have made.
   const mainAfter = await ctx.d.host.branchSha(project, ws.baseRef);
   if (mainAfter !== mainBefore) {
-    const moved = await defaultBranchMove(ctx, project, ws, mainBefore, mainAfter);
+    const moved = await defaultBranchMove(ctx, project, ws, mainBefore, mainAfter, author.email);
     if (moved.builder) {
       await finishStep(ctx, folder, call, result);
       await event(ctx, {
@@ -380,7 +440,7 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
     return "park";
   }
   if (!result.ok && result.reason === "budget_exceeded") {
-    await block(ctx, "building", await budgetLimitNote(ctx, "building"));
+    await block(ctx, "building", await budgetLimitNote(ctx, "building", stepClass));
     return "park";
   }
   if (!result.ok && NON_RETRYABLE.has(result.cause)) {
@@ -405,8 +465,9 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
 
 /**
  * Who moved the default branch during a builder step (milestone 7 design 5.9): `builder` when it
- * went backwards, gained a commit with the builder's identity on its first-parent chain, or gained
- * a commit of this task's own branch; otherwise the tasks whose merges it gained.
+ * went backwards, gained a commit of this task's own branch or a merge of one, shows a move with
+ * the builder's reflog action, or gained a plain commit with the builder's identity (when that is
+ * not the product repo's own identity); otherwise the tasks whose merges it gained.
  */
 async function defaultBranchMove(
   ctx: Ctx,
@@ -414,17 +475,26 @@ async function defaultBranchMove(
   ws: Workspace,
   before: string | undefined,
   after: string | undefined,
+  builderEmail: string,
 ): Promise<{ builder: boolean; merged: string[] }> {
   if (before === undefined || after === undefined) return { builder: true, merged: [] };
   try {
     const moves = await ctx.d.host.defaultBranchMoves(project, { from: before, to: after });
     const own = (await ctx.d.host.commitsSince(ws, ws.baseSha)).map((c) => c.sha);
+    // Milestone 8 item 25: with the repo's own identity as author, the reflog tells who moved it.
+    const operator = await ctx.d.host.repoIdentity?.(project).catch(() => undefined);
+    const branchLog = await ctx.d.host
+      .branchLog?.(project, { branch: ws.baseRef, sinceSha: before })
+      .catch(() => undefined);
     const builder = builderMovedDefaultBranch({
       moves,
-      builderEmail: BUILDER_GIT_ENV.GIT_COMMITTER_EMAIL as string,
+      builderEmail,
       ownCommits: own,
+      operatorEmail: operator?.email,
+      branchLog,
     });
-    return { builder, merged: mergedTaskIds(moves.commits.map((c) => c.subject ?? "")) };
+    const merged = await mergedTasksIn(ctx, project, moves.commits);
+    return { builder, merged: merged.map((m) => m.taskId) };
   } catch {
     // When the move cannot be read, the check fails closed, as before milestone 7.
     return { builder: true, merged: [] };
@@ -514,9 +584,13 @@ async function startSyncBuild(
   await ensureSyncMerge(ctx, { record, project: input.project, ws: input.ws });
 }
 
+/**
+ * The block note of a builder that needs clarification. Milestone 8 item 31: the questions in
+ * full (status wraps them), up to a generous bound that only a runaway answer reaches.
+ */
 function clarificationNote(report: Pick<BuilderOutput, "scopeQuestions" | "summary">): string {
   const questions = report.scopeQuestions.length > 0 ? report.scopeQuestions : [report.summary];
-  return `Builder needs clarification: ${summarize(questions)}`;
+  return `Builder needs clarification: ${summarize(questions, 4000)}`;
 }
 
 async function composeReport(

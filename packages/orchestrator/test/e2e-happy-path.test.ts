@@ -170,7 +170,7 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
       StepMetaSchema.parse(await r(`02-build/${inc}-a1/meta.json`));
       const ci = CiReportSchema.parse(await r(`03-verify/${inc}-a1/ci-report.json`));
       expect(ci.passed).toBe(true);
-      expect(ci.checks.map((c) => c.name)).toEqual(["commit", "lint", "types", "test"]);
+      expect(ci.checks.map((c) => c.name)).toEqual(["commit", "traces", "lint", "types", "test"]);
     }
     StepMetaSchema.parse(await r("intake/meta.json"));
     StepMetaSchema.parse(await r("01-spec/meta.json"));
@@ -211,7 +211,9 @@ describe("end-to-end happy path (design 9.1)", { timeout: 120_000 }, () => {
     expect(builder).toHaveLength(2);
     for (const req of builder) {
       expect(req.model).toBe(OPUS);
-      expect(req.env?.GIT_AUTHOR_NAME).toBe("ApptorIA Builder");
+      // Milestone 8 item 25: the product repo's own identity, never a factory one.
+      expect(req.env?.GIT_AUTHOR_NAME).toBe(git(h.repo, "config", "user.name"));
+      expect(req.env?.GIT_COMMITTER_EMAIL).toBe(git(h.repo, "config", "user.email"));
       expect(req.tools).toEqual(["Read", "Write", "Edit", "Glob", "Grep", "Bash"]);
     }
   });

@@ -1,3 +1,5 @@
+import { OPERATOR_ACCEPTED_PATH, OPERATOR_INSTRUCTIONS_PATH } from "@apptoria/core";
+
 /** Run-log paths (design 5.3). */
 export const paths = {
   task: "task.json",
@@ -7,6 +9,8 @@ export const paths = {
   questionnaireInternal: (n: number) => `00-analysis/round-${n}/questionnaire.internal.json`,
   questionnaire: (n: number) => `00-analysis/round-${n}/questionnaire.json`,
   answers: (n: number) => `00-analysis/round-${n}/answers.json`,
+  /** The step folder of the answer interpretation of a round (milestone 8 item 29). */
+  answersStep: (n: number) => `00-analysis/round-${n}/answers`,
   planInternal: "00-analysis/plan.internal.md",
   planClient: "00-analysis/plan.md",
   approval: "00-analysis/approval.json",
@@ -33,6 +37,12 @@ export const paths = {
   review: (n: number, kind: string) => `04-review/round-${n}/${kind}/review.json`,
   reviewerInput: (n: number, kind: string) => `04-review/round-${n}/${kind}/input.json`,
   verdict: (n: number) => `05-approve/verdict-${n}.json`,
+  /** The approver's verdict before accepted findings settled it (milestone 8 design item 4). */
+  verdictBeforeAccepted: (n: number) => `05-approve/verdict-${n}.approver.json`,
+  /** Findings the Operator accepted (milestone 8 design item 4). */
+  operatorAccepted: OPERATOR_ACCEPTED_PATH,
+  /** Instructions the Operator gave with `resume --instructions` (milestone 8 design item 3). */
+  operatorInstructions: OPERATOR_INSTRUCTIONS_PATH,
   approveRound: (n: number) => `05-approve/round-${n}`,
   approverInput: (n: number) => `05-approve/round-${n}/input.json`,
   scope: (n: number) => `05-approve/round-${n}/scope`,

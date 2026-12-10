@@ -7,6 +7,7 @@ import {
   type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   type Task,
+  touchedSensitiveAreas,
 } from "@apptoria/core";
 
 /** Moved to core (milestone 4 design 5.1); re-exported for existing importers. */
@@ -38,11 +39,8 @@ export function planApprovalReasons(
   if (task.kind === "new_project") reasons.add("new_project");
 
   for (const area of spec.sensitiveAreas) reasons.add(area);
-  for (const point of analysis.points) {
-    for (const area of point.areas) {
-      if (area === "data_model" || area === "auth" || area === "payments") reasons.add(area);
-    }
-  }
+  // Milestone 8 item 8: a point that excludes an area ("no users and no payments") adds nothing.
+  for (const area of touchedSensitiveAreas(analysis.points)) reasons.add(area);
   for (const file of spec.affectedFiles) {
     const normalized = file.replaceAll("\\", "/");
     for (const [area, patterns] of Object.entries(SENSITIVE_PATH_PATTERNS) as [

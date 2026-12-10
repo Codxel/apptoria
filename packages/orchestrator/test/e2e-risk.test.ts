@@ -114,7 +114,7 @@ describe("risk classification and the human path (milestone 4 WP5a)", { timeout:
       },
     );
     expect((await h.orchestrator.run(h.env.tenantId, id)).state).toBe("done");
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge T-0001: /);
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a greeting helper");
   });
 
   it("O4: the model raises the level, never lowers it", async () => {

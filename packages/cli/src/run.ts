@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   FsRunLog,
@@ -19,6 +20,7 @@ import {
   loadRuntimeEnv,
   MACHINES,
   MergeDecisionSchema,
+  type OperatorAcceptedFinding,
   type PreviewRow,
   previewSettings,
   type Review,
@@ -30,6 +32,7 @@ import {
   type RunLog,
   RunStateSchema,
   type RuntimeEnv,
+  readOperatorAccepted,
   syncSettings,
   type TaskRecord,
   type TaskRef,
@@ -38,17 +41,18 @@ import {
   VerdictSchema,
 } from "@apptoria/core";
 import {
-  dailyCapUsd,
+  dailyCapWithSource,
   FAILURES_FILE,
   RUN_PATHS,
   readMetas,
   riskSettings,
 } from "@apptoria/orchestrator";
+import { acceptCommand } from "./accept-command.js";
 import { answerCommand } from "./answer-command.js";
 import { backupCommand, lastBackupLine } from "./backup-command.js";
-import { brainCommand, renderBrainWaiting, waitingRows } from "./brain-command.js";
+import { brainCommand, kindCounts, renderBrainWaiting, waitingRows } from "./brain-command.js";
 import { describeEngines } from "./compose.js";
-import { costCommand, spentToday, todayLine } from "./cost-command.js";
+import { capLine, costCommand, spentToday } from "./cost-command.js";
 import { approveCommand, rejectCommand } from "./decision-command.js";
 import { doctorCommand, learningLines, turnSwitchLines } from "./doctor.js";
 import { apiKeyLines, engineReport, providersInUse } from "./engine-report.js";
@@ -65,6 +69,7 @@ import {
   feedbackLine,
   feedbackState,
   isServed,
+  plannedPreviewsLine,
   previewModeText,
   previewStatusLines,
 } from "./preview-view.js";
@@ -73,6 +78,7 @@ import { reviewCommand } from "./review-command.js";
 import { runnerCommand } from "./runner-command.js";
 import { buildId, isRunnerDead, VERSION } from "./runner-process.js";
 import {
+  liveNote,
   mergeDenied,
   type RunnerBoard,
   renderRunnerLine,
@@ -116,10 +122,11 @@ Commands:
       --foreground                              Run it in this terminal, even when a runner runs
       --priority low|normal|urgent              Order in the runner's queue (default normal)
       --no-auto-merge                           Never merge it on its own, even when low risk
-      --previews off|per_milestone|every_n_tasks|daily|on_demand
+      --previews auto|off|per_milestone|every_n_tasks|daily|on_demand
                                                 When to make a local preview (default: the
-                                                product's brain/factory.json, else per_milestone
-                                                for new_project and off otherwise)
+                                                product's brain/factory.json, else auto: for a
+                                                task that changes UI, after every second part
+                                                of the plan and after the last one)
       --every <n>                               With every_n_tasks: preview every nth task
   resume T-NNNN                 Continue a task (answer questions, review the plan, retry)
       --instructions "<text>"                   Extra instructions for a blocked task (optional)
@@ -128,8 +135,13 @@ Commands:
       --no-input                                Never prompt
       --foreground                              Run it here, even when a runner runs
       --add-budget <usd>                        Raise the task budget first (a budget block)
-  answer T-NNNN                 Answer the questions of a parked task without prompting
-      --template <file.json>                    Write an answers file with the suggestions selected
+      --reduce-scope "<text>"                   Make the approved plan of a blocked task smaller
+                                                first: parts not built are dropped or shrunk,
+                                                built parts stay; no new plan approval
+  answer T-NNNN                 Show the questions of a parked task and how to answer them
+      --template <file.json>                    Write an answers file: one "answer" field per question
+                                                (an option letter, empty for the recommended one,
+                                                or your own words)
       --answers <file.json>                     Submit the edited file, then continue the run
       --no-run                                  Only record the answers
       --foreground                              Continue here, even when a runner runs
@@ -155,6 +167,14 @@ Commands:
                                 paragraph of your comments, then a fresh review
       --comments "<text>"                       What to change (this or --comments-file is required)
       --comments-file <path>                    The same, read from a text file
+      --foreground                              Continue here, even when a runner runs
+  accept T-NNNN [<id>...]       Accept review findings of the latest round as they are, with a
+                                reason: they are closed for the rest of the task, the approver may
+                                not ask for them again, and a blocked task whose requested changes
+                                are all accepted moves on with no new review. Without ids, list
+                                the findings. A critical security finding cannot be accepted
+      --reason "<text>"                         Why the findings are fine (required with ids)
+      --reason-file <path>                      The same, read from a text file
       --foreground                              Continue here, even when a runner runs
   preview [T-NNNN]              Local previews: every preview, or those of one task with the
                                 note to test and the feedback (served by the background runner
@@ -269,7 +289,7 @@ When the default branch moved, the change is synced with it first (at most 3 tim
 Tasks of one product whose plans name the same files take turns (apptoria turn).
 
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
-ready for review, 2 blocked, 3 cancelled. approve: 0 merged or syncing, 2 refused (the task is unchanged). turn: 2 refused (the task does not wait). backup: 0 complete, 2 partial or
+ready for review, 2 blocked, 3 cancelled. approve: 0 merged or syncing, 2 refused (the task is unchanged). accept: 0 recorded or listed, 2 refused (nothing written). turn: 2 refused (the task does not wait). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. preview: 2 refused (no runner, previews off,
@@ -299,6 +319,8 @@ Environment:
   APPTORIA_LEARNING      off (or 0, false): no learning step in this session; tasks end done
                          with "learning is off"
   APPTORIA_PREVIEWS      off (or 0, false): no preview is recorded or started in this session
+  APPTORIA_NOTIFICATIONS  off (or 0, false): no desktop notification from the runner (a toast
+                         on Windows when a task waits for you, is blocked, or is done)
   APPTORIA_TURNS         off (or 0, false): no file turns in this session; every approved plan
                          builds at once
   APPTORIA_SYNC          off (or 0, false): no sync in this session; a change whose default
@@ -331,6 +353,19 @@ async function statusDetails(runsDir: string, records: TaskRecord[]): Promise<St
     });
   }
   return details;
+}
+
+/** The daily cap the live runner recorded when it started (milestone 8 item 31). */
+async function runnerDailyCap(
+  env: RuntimeEnv,
+  runnerId: string,
+): Promise<{ capUsd?: number; source: string } | undefined> {
+  const registry = new SqliteRunnerRegistry({ path: env.dbPath });
+  try {
+    return await registry.dailyCap(env.tenantId, runnerId);
+  } finally {
+    await registry.close();
+  }
 }
 
 /** The live runner and the live leases, for the board of `apptoria status` (design 6.3). */
@@ -369,7 +404,12 @@ async function reviewDetails(
   runLog: RunLog,
   ref: TaskRef,
   round: number | undefined,
-): Promise<{ reviews: Review[]; verdict?: Verdict; backlogCount: number }> {
+): Promise<{
+  reviews: Review[];
+  verdict?: Verdict;
+  backlogCount: number;
+  accepted: OperatorAcceptedFinding[];
+}> {
   const read = (path: string) => runLog.readJson(ref, path).catch(() => undefined);
   const reviews: Review[] = [];
   let verdict: Verdict | undefined;
@@ -385,7 +425,8 @@ async function reviewDetails(
   }
   const backlog = (await runLog.readText(ref, RUN_PATHS.backlog).catch(() => undefined)) ?? "";
   const backlogCount = backlog.split("\n").filter((l) => l.trim()).length;
-  return { reviews, ...(verdict ? { verdict } : {}), backlogCount };
+  const accepted = await readOperatorAccepted(runLog, ref);
+  return { reviews, ...(verdict ? { verdict } : {}), backlogCount, accepted };
 }
 
 /** The task's failure records by class, as recorded; undefined when the task has none. */
@@ -485,15 +526,26 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
     });
     const shownRows = previewRows.filter((r) => r.status !== "removed");
     const showPreviews = record.task.previews.mode !== "off" || previewRows.length > 0;
-    const brainWaiting = proposal.success
-      ? proposal.data.entries.some(
+    const planned = await plannedPreviewsLine(runLog, ref, record);
+    // Milestone 8 item 31: what still waits comes from the brain index, not the note.
+    const brainKinds = (await waitingRows(env)).filter((r) => r.taskId === id).map((r) => r.kind);
+    const brainWaiting = existsSync(env.dbPath)
+      ? brainKinds.length > 0
+      : proposal.success &&
+        proposal.data.entries.some(
           (e) => e.status === "pending_approval" || e.status === "pending_apply",
-        )
-      : false;
+        );
+    const shown = (() => {
+      const note = liveNote(record, {
+        ...(turn.claim ? { turns: [{ claim: turn.claim, blockers: turn.blockers }] } : {}),
+        brainWaiting: kindCounts(brainKinds),
+      });
+      return note === undefined ? record : { ...record, note };
+    })();
     io.out(
       renderTaskDetail(
         {
-          record,
+          record: shown,
           ...(run.success ? { run: run.data } : {}),
           ...(cost.success ? { cost: cost.data } : {}),
           denied: mergeDenied(metas, events),
@@ -514,12 +566,13 @@ async function statusOfTask(id: string, io: Io): Promise<number> {
                   mode: previewModeText(record),
                   lines: previewStatusLines(shownRows, liveRunnerId),
                   feedback: feedbackLine(await feedbackState(runLog, ref)),
+                  ...(planned ? { planned } : {}),
                 },
               }
             : {}),
         },
         nextStepHints(
-          record,
+          shown,
           commandPrefix(io.env),
           gate.success ? gate.data.risk : undefined,
           brainWaiting,
@@ -583,8 +636,17 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         }
         const ledger = new SqliteCostLedger({ path: env.dbPath });
         try {
-          const cap = report.config ? dailyCapUsd(report.config, env) : undefined;
-          io.out(todayLine(await spentToday(ledger, env.tenantId), cap));
+          // Milestone 8 item 31: the runner's cap, or this shell's when no runner runs.
+          const runnerCap = board.runner
+            ? await runnerDailyCap(env, board.runner.runnerId)
+            : undefined;
+          io.out(
+            capLine(await spentToday(ledger, env.tenantId), {
+              ...(runnerCap ? { runner: runnerCap } : {}),
+              runnerLive: board.runner !== undefined,
+              shell: dailyCapWithSource(report.config, env),
+            }),
+          );
         } finally {
           await ledger.close();
         }
@@ -592,13 +654,26 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         const providers = report.config ? providersInUse(report.config) : catalog.providers();
         for (const line of apiKeyLines(providers, catalog, io)) io.out(line);
         for (const line of report.lines) io.out(line);
+        // Milestone 8 item 31: brain entries that still wait, from the index, per task.
+        const brainRows = await waitingRows(env);
+        const details = await statusDetails(env.runsDir, records);
+        for (const record of records) {
+          const kinds = brainRows.filter((r) => r.taskId === record.task.id).map((r) => r.kind);
+          details.set(record.task.id, {
+            ...details.get(record.task.id),
+            brainWaiting: kindCounts(kinds),
+          });
+        }
         io.out(
-          renderStatus(
-            records,
-            await statusDetails(env.runsDir, records),
-            prefix,
-            board,
-            (record) => nextStepHints(record, prefix),
+          renderStatus(records, details, prefix, board, (record) =>
+            nextStepHints(
+              record,
+              prefix,
+              undefined,
+              record.state === "done"
+                ? brainRows.some((r) => r.taskId === record.task.id)
+                : undefined,
+            ),
           ),
         );
         if (served.length > 0) {
@@ -610,7 +685,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
             );
           }
         }
-        for (const line of renderBrainWaiting(await waitingRows(env), prefix)) io.out(line);
+        for (const line of renderBrainWaiting(brainRows, prefix)) io.out(line);
       } finally {
         await store.close();
       }
@@ -626,6 +701,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return approveCommand(rest, io);
     case "reject":
       return rejectCommand(rest, io);
+    case "accept":
+      return acceptCommand(rest, io);
     case "doctor":
       return doctorCommand(rest, io);
     case "cost":
@@ -663,7 +740,7 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       const risk = riskSettings(config);
       const why = env.autoMergeOff ? " (off in this session: APPTORIA_AUTO_MERGE)" : "";
       io.out(
-        `risk: autoMerge ${risk.autoMerge}${why}, installHook ${risk.installHook}, skipModelWhenRulesHigh ${risk.skipModelWhenRulesHigh}, maxPatchChars ${risk.maxPatchChars}, mediumLines ${risk.mediumLines}, mediumFiles ${risk.mediumFiles}`,
+        `risk: autoMerge ${risk.autoMerge}${why}, installHook ${risk.installHook}, skipModelWhenRulesHigh ${risk.skipModelWhenRulesHigh}, maxPatchChars ${risk.maxPatchChars}, mediumLines ${risk.mediumLines}, mediumFiles ${risk.mediumFiles}, boundedMediumAutoMerge ${risk.boundedMediumAutoMerge}`,
       );
       const learning = learningSettings(config);
       io.out(`learning: ${JSON.stringify(learning)}`);
@@ -678,6 +755,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         `sync: ${JSON.stringify(syncSettings(config))}${env.syncOff ? " (off in this session: APPTORIA_SYNC)" : ""}`,
       );
       for (const line of turnSwitchLines(env, config)) io.out(line);
+      const desktop = config.notifications?.desktop ?? true;
+      io.out(
+        `desktop notifications: ${desktop && !env.notificationsOff ? "on (a toast on Windows, sent by the runner)" : "off"}${desktop && env.notificationsOff ? " (off in this session: APPTORIA_NOTIFICATIONS)" : ""}`,
+      );
       const note = config.machines.previewNote;
       io.out(`preview note: ${note.provider}/${note.model}, max $${note.maxBudgetUsd} per note`);
       const writer = config.machines.brainWriter;

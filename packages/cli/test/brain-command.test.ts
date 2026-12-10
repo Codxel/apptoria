@@ -7,7 +7,7 @@ import type { BrainEntryRow } from "@apptoria/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kindCounts, renderBrainWaiting, waitingForTaskLine } from "../src/brain-command.js";
 import { learningLines } from "../src/doctor.js";
-import { groupFailures, renderDefectReport } from "../src/failures-command.js";
+import { groupFailures, renderDefectReport, renderGroup } from "../src/failures-command.js";
 import { nextStepHints, noteSaysBrainWaiting } from "../src/hints.js";
 import type { Io } from "../src/io.js";
 import { run } from "../src/run.js";
@@ -205,7 +205,7 @@ describe("apptoria brain and apptoria failures (fake engine)", { timeout: 180_00
     expect(approved.out).toContain("Applied the brain entries of T-0001 to main of learn-app");
     expect(approved.out).toContain(`  E1  ${DECISION}`);
     expect(approved.out).toContain("Nothing was pushed.");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0001");
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes");
     expect(git(repo, "show", `main:${DECISION}`)).toContain("- Status: accepted");
     expect((await cli(["brain", "approve", "T-0001"])).out).toContain(
       "Nothing of T-0001 waits for your approval.",
@@ -253,7 +253,7 @@ describe("apptoria brain and apptoria failures (fake engine)", { timeout: 180_00
     const applied = await cli(["brain", "apply", "T-0003"]);
     expect(applied.code, applied.err).toBe(0);
     expect(applied.out).toMatch(/ {2}E1 {2}brain\/lessons\/\d{4}-\d{2}-\d{2}-T-0003-do-not-push/);
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes from T-0003");
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge project notes");
 
     const all = await cli(["brain", "list", "learn-app", "--all"]);
     expect(all.out).toContain("E1  lesson  project  applied  Do not push from a task");
@@ -262,9 +262,7 @@ describe("apptoria brain and apptoria failures (fake engine)", { timeout: 180_00
     const reverted = await cli(["brain", "revert", "T-0003"]);
     expect(reverted.code, reverted.err).toBe(0);
     expect(reverted.out).toContain("Nothing was pushed.");
-    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
-      "Merge withdrawn project notes from T-0003",
-    );
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("Merge withdrawn project notes");
     expect((await cli(["brain", "revert", "T-0003"])).out).toContain(
       "Nothing of T-0003 is applied; nothing was reverted.",
     );
@@ -295,6 +293,8 @@ describe("apptoria brain and apptoria failures (fake engine)", { timeout: 180_00
     const defects = await cli(["failures"]);
     expect(defects.code).toBe(0);
     expect(defects.out).toContain("No defects.");
+    // Milestone 8 item 34: the factory defect count and cost come first.
+    expect(defects.out.split("\n")[0]).toBe("Factory defects: 0 records, $0.00");
     expect(defects.out).toMatch(/Records by class: guidance [1-9]\d*, defect 0, environment \d+/);
     const all = await cli(["failures", "--class", "all", "--project", "learn-app"]);
     expect(all.out).toMatch(/[0-9a-f]{16} {2}guidance G1 {2}1 record in 1 task {2}step build/);
@@ -423,5 +423,22 @@ describe("pure parts of the milestone 5 CLI", () => {
     expect(text).toContain("## abcd");
     expect(text).toContain("- Rule: D1");
     expect(text).toContain("- Denied tools: StructuredOutput x2 (rule engine_permission)");
+    // Milestone 8 item 34: grouped by class, factory defects first, with their cost.
+    const mixed = groupFailures([
+      record("T-0003#1", "T-0003", "2026-12-03T00:00:00.000Z"),
+      {
+        ...record("T-0003#2", "T-0003", "2026-12-03T00:00:00.000Z"),
+        signature: "fdef",
+        class: "factory_defect" as const,
+        classRule: "F1",
+        code: "budget_cut",
+        costUsd: 1.25,
+      },
+    ]);
+    expect(mixed.map((g) => [g.signature, g.class, g.costUsd])).toEqual([
+      ["fdef", "factory_defect", 1.25],
+      ["abcd", "defect", 0],
+    ]);
+    expect(renderGroup(mixed[0] as (typeof mixed)[number])).toContain("  Cost: $1.25");
   });
 });

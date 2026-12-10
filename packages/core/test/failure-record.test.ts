@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FACTORY_DEFECT_CODES, factoryDefectCode } from "../src/failure.js";
 import {
   classifyFailureRecord,
   type FailureHistory,
@@ -228,5 +229,95 @@ describe("FailureRecordSchema and failureWorthLearning", () => {
         { ...opts, recordsInProduct: 9 },
       ),
     ).toBe(false);
+  });
+});
+
+describe("factory defects (milestone 8 item 34)", () => {
+  it("classifies every factory defect code as factory_defect, before the other rules", () => {
+    for (const code of FACTORY_DEFECT_CODES) {
+      expect(classifyFailureRecord({ ...rec({ cause: "unknown", kind: "limit" }), code })).toEqual({
+        class: "factory_defect",
+        rule: "F1",
+      });
+    }
+    expect(
+      classifyFailureRecord({
+        ...rec({ kind: "tool_denied", denied: deny("B9") }),
+        code: "refusal_now_allowed",
+      }),
+    ).toEqual({ class: "factory_defect", rule: "F1" });
+    expect(
+      classifyFailureRecord({ ...rec({ kind: "capture_failed" }), code: "capture_failed" }).class,
+    ).toBe("factory_defect");
+  });
+
+  it("keeps preview and sync codes in their own rules", () => {
+    expect(
+      classifyFailureRecord({ ...rec({ kind: "preview_failed" }), code: "internal_error" }).rule,
+    ).toBe("D10");
+    expect(
+      classifyFailureRecord({ ...rec({ kind: "preview_failed" }), code: "budget_cut" }).class,
+    ).not.toBe("factory_defect");
+    expect(classifyFailureRecord({ ...rec({ kind: "limit" }) }).rule).toBe("E3");
+  });
+
+  it("names the code of a failed step by rule", () => {
+    expect(factoryDefectCode({ kind: "step_failed", result: "budget_exceeded" })).toBe(
+      "budget_cut",
+    );
+    expect(factoryDefectCode({ kind: "step_failed", result: "error", validResultSeen: true })).toBe(
+      "kept_result_rejected",
+    );
+    expect(
+      factoryDefectCode({
+        kind: "step_failed",
+        machine: "supervisor",
+        result: "validation",
+        errors: ['affectedFiles[1] "../x.ts": climbs out of the repository; use a path'],
+      }),
+    ).toBe("plan_path_rule");
+    expect(
+      factoryDefectCode({
+        kind: "step_failed",
+        machine: "builder",
+        errors: ['affectedFiles[1] "../x.ts"'],
+      }),
+    ).toBeUndefined();
+    expect(factoryDefectCode({ kind: "step_failed", result: "invalid_output" })).toBeUndefined();
+    expect(factoryDefectCode({ kind: "verify_failed", result: "budget_exceeded" })).toBeUndefined();
+  });
+
+  it("never learns from a factory defect, and old records still parse", () => {
+    expect(
+      failureWorthLearning(
+        { kind: "step_failed", class: "factory_defect" },
+        { recordsInProduct: 9, stepFailed: true, guidanceRepeat: 2 },
+      ),
+    ).toBe(false);
+    const old = {
+      schemaVersion: 1,
+      id: "T-0001#1",
+      taskId: "T-0001",
+      tenantId: "local",
+      projectId: "p",
+      at: "2026-12-01T00:00:00.000Z",
+      kind: "step_failed",
+      denied: [],
+      summary: "x",
+      signature: "abc",
+      class: "defect",
+      classRule: "D7",
+    };
+    expect(FailureRecordSchema.safeParse(old).success).toBe(true);
+    expect(
+      FailureRecordSchema.safeParse({
+        ...old,
+        class: "factory_defect",
+        classRule: "F1",
+        code: "budget_cut",
+        costUsd: 1.5,
+        call: { tool: "Bash", input: '{"command":"ls"}' },
+      }).success,
+    ).toBe(true);
   });
 });

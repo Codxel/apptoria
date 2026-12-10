@@ -76,7 +76,13 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     writeFileSync(configPath, `export default ${JSON.stringify(CONFIG)};\n`);
     // A plan that touches auth parks at plan_review after the answers.
     const full = JSON.parse(readFileSync(EXAMPLE_SCRIPT, "utf8"));
-    const plan = { ...full["supervisor:plan"][0], sensitiveAreas: ["auth"] };
+    // Milestone 8 item 8: the area holds only when an affected file or a touching point backs it.
+    const first = full["supervisor:plan"][0];
+    const plan = {
+      ...first,
+      sensitiveAreas: ["auth"],
+      affectedFiles: [...first.affectedFiles, "src/auth/session.mjs"],
+    };
     planScript = join(base, "plan-script.json");
     writeFileSync(planScript, JSON.stringify({ ...full, "supervisor:plan": [plan] }));
     dbPath = join(base, "home", "factory.db");
@@ -174,7 +180,7 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
       ),
     ).toBe(0);
     const id = createdId(c.text());
-    expect(c.text()).toContain("priority urgent)");
+    expect(c.text()).toContain("priority urgent, previews: auto)");
     expect(c.out).toContain(`${id} is queued for the runner (0 of 3 slots in use)`);
     expect(c.out).toContain(
       "The runner is not running. Start it with: corepack pnpm apptoria runner start",
@@ -202,6 +208,14 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     expect(await run(["resume", id, "--foreground", "--no-input"], fg.io)).toBe(0);
     expect(fg.text()).toContain(`${id} is awaiting_answers`);
     expect(await recordOf(id)).toMatchObject({ state: "awaiting_answers", dispatch: "manual" });
+
+    // Milestone 8 item 30: with no file, answer shows the questions and the two commands.
+    const shown = io();
+    expect(await run(["answer", id], shown.io)).toBe(0);
+    expect(shown.out).toContain(`${id}, round 1: 1 question(s).`);
+    expect(shown.out.some((l) => l.includes("(recommended)"))).toBe(true);
+    expect(shown.out).toContain(`  corepack pnpm apptoria answer ${id} --template answers.json`);
+    expect(shown.out).toContain(`  corepack pnpm apptoria answer ${id} --answers answers.json`);
 
     // The answers are recorded here; the rest of the run goes to the runner.
     const template = join(base, "answers.json");
@@ -282,7 +296,7 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     expect(await run(["status"], s.io)).toBe(0);
     const text = s.text();
     expect(text).toMatch(
-      /Runner: running \(pid 1, 1 of 3 slots, since \d\d:\d\d, previews: 0 of 3\)/,
+      /Runner: running \(pid 1, 1 of 3 slots, since \d{4}-\d\d-\d\d \d\d:\d\d, previews: 0 of 3\)/,
     );
     expect(text).toMatch(new RegExp(`${runningId} .*\\[running\\]`));
     expect(text).toMatch(

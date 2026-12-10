@@ -6,5 +6,6 @@
     "url": "http://localhost:3000",
     "pages": [{ "name": "home", "path": "/" }]
   },
+  "files": { "shared": [{ "path": "PREVIEW.md", "rule": "markdown_sections" }] },
   "risk": { "critical": [] }
 }

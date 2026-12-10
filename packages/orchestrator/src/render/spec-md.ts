@@ -33,6 +33,7 @@ export function renderSpecMarkdown(spec: Spec): string {
     "",
     `Sensitive areas: ${spec.sensitiveAreas.length > 0 ? spec.sensitiveAreas.join(", ") : "none"}`,
   ];
+  for (const d of spec.droppedSensitiveAreas ?? []) lines.push(`- ${d.note}`);
   if (spec.contradictsBrain.length > 0) {
     lines.push("", "## Contradicts the brain");
     for (const c of spec.contradictsBrain) lines.push(`- ${c.layer}: ${c.path}: ${c.explanation}`);

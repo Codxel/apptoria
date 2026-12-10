@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { StepResultSchema } from "./audit.js";
 import { MachineSchema } from "./config.js";
-import { ENGINE_PERMISSION_RULE, type FailureCause, FailureCauseSchema } from "./failure.js";
+import {
+  ENGINE_PERMISSION_RULE,
+  FACTORY_DEFECT_CODES,
+  type FailureCause,
+  FailureCauseSchema,
+} from "./failure.js";
 
 /** What went wrong (milestone 5 design 3.2 and 5.1). */
 export const FAILURE_KINDS = [
@@ -18,12 +23,24 @@ export const FAILURE_KINDS = [
   "preview_failed",
   /** Milestone 7 design 3.5: a sync that needed the builder; `code` holds the reason. */
   "sync_integrate",
+  /** Milestone 8 item 34: the screenshot capture of a review round could not run. */
+  "capture_failed",
 ] as const;
 export const FailureKindSchema = z.enum(FAILURE_KINDS);
 export type FailureKind = z.infer<typeof FailureKindSchema>;
 
-/** Who has to act on it: an agent (guidance), the factory code (defect), the Operator (environment). */
-export const FAILURE_CLASSES = ["guidance", "defect", "environment", "none"] as const;
+/**
+ * Who has to act on it: an agent (guidance), the factory code (defect), the Operator
+ * (environment). `factory_defect` (milestone 8 item 34) is a failure code itself recognized as
+ * caused by the factory, not by an agent or the product (`FACTORY_DEFECT_CODES`).
+ */
+export const FAILURE_CLASSES = [
+  "guidance",
+  "defect",
+  "environment",
+  "none",
+  "factory_defect",
+] as const;
 export const FailureClassSchema = z.enum(FAILURE_CLASSES);
 export type FailureClass = z.infer<typeof FailureClassSchema>;
 
@@ -58,11 +75,20 @@ export const FailureRecordSchema = z.strictObject({
     .max(20),
   /**
    * preview_failed: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). sync_integrate:
-   * the `SYNC_INTEGRATE_REASONS` value (milestone 7 design 3.5).
+   * the `SYNC_INTEGRATE_REASONS` value (milestone 7 design 3.5). Other kinds: a
+   * `FACTORY_DEFECT_CODES` value (milestone 8 item 34).
    */
   code: z.string().optional(),
   /** One sentence, at most 300 characters, scrubbed (design 5.4). */
   summary: z.string().max(MAX_FAILURE_SUMMARY),
+  /** Milestone 8 item 34: what the failed step cost, when known. */
+  costUsd: z.number().min(0).optional(),
+  /**
+   * Milestone 8 item 34, tool_denied only: the refused call, scrubbed (the worktree is
+   * `<worktree>`, other absolute paths `/outside`, secret values `***`), so the refusal can be
+   * checked again against later tool rules. At most 2,000 characters of JSON.
+   */
+  call: z.strictObject({ tool: z.string(), input: z.string().max(2000) }).optional(),
   /** What groups repeats of the same failure in the same context (design 5.2). */
   signature: z.string(),
   class: FailureClassSchema,
@@ -186,9 +212,16 @@ const GUARD_RULE = /^(G|B|MCP)\d+[a-z]?$/;
 const hasDenial = (r: ClassifyInput, rule: string) => r.denied.some((d) => d.ruleId === rule);
 const previewCode = (r: ClassifyInput, codes: readonly string[]) =>
   r.kind === "preview_failed" && r.code !== undefined && codes.includes(r.code);
+const isFactoryDefect = (r: ClassifyInput) =>
+  r.kind !== "preview_failed" &&
+  r.kind !== "sync_integrate" &&
+  r.code !== undefined &&
+  (FACTORY_DEFECT_CODES as readonly string[]).includes(r.code);
 
 /** Design 5.2, in order. The first matching row wins. */
 const CLASS_RULES: readonly ClassRule[] = [
+  // Milestone 8 item 34: caused by the factory, recognized by code.
+  { rule: "F1", class: "factory_defect", when: (r) => isFactoryDefect(r) },
   // Milestone 7 design 3.5: an overlap of two tasks is not a mistake of an agent.
   { rule: "N2", class: "none", when: (r) => r.kind === "sync_integrate" },
   { rule: "D1", class: "defect", when: (r) => hasDenial(r, ENGINE_PERMISSION_RULE) },

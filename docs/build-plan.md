@@ -151,6 +151,32 @@ Added at the Operator's request after milestone 6. It takes over the item deferr
 
 **Done when:** two tasks of one product that touch the same file finish one after the other (the second waits without using a slot and starts from the updated default branch) with no conflict for the Operator to resolve, and two tasks that each only add a dependency to `package.json` run at the same time and both reach the default branch with the lockfile regenerated and the tests passing.
 
+### Milestone 8. Corrections from the first real trial (in review)
+
+Design: [design/milestone-8.md](design/milestone-8.md). Decisions 0027, 0028, and 0029.
+
+The first real trial built one product in six tasks. The factory worked end to end but missed four of its targets: tasks without intervention, cost per task, no factory traces in the product, and no task without a way out. This milestone fixes what the trial found, in 35 items:
+
+- No dead ends: screenshots of the routes the plan lists, no screenshot criterion that cannot be captured, Operator instructions that reach the reviewers and the approver, `apptoria accept` for a review finding, a fix round with nothing to change, bracket routes in the plan, a free port for screenshots.
+- Fewer interventions: sensitive areas only when touched, size rules without test lines, scripts of a new `package.json`, `PREVIEW.md` as a shared file, a plan refresh when the base moved, bounded medium auto merge, and Operator acceptance that does not raise risk.
+- Cost: a budget reserve per step, reviews reused on resume, reviewers that run only when their scope changed, a light path for small tasks, a project map made by code, a bounded plan adjustment for preview feedback, trimming instead of rejecting, the builder's first valid result kept, and default budgets by task kind.
+- No factory traces in the product: clean commit messages, a neutral commit author, no task ids in product files, and project-only brain search for the builder and the reviewers.
+- Operation: desktop notifications on Windows, one answer field per question, a faithful `status`, a title that follows the plan, fewer false refusals of tool calls, a "factory defect" failure class, and automatic previews by plan size.
+
+Built after the repeat trial (decision 0030): `apptoria resume T-NNNN --reduce-scope "<text>"`, so the Operator can make the approved plan of a stopped task smaller without losing what is built (built parts frozen and nothing added, checked in code; no new plan approval). Also from the repeat trial: questions of a light answer are asked from it and the light analysis is reused after the answers, and a task with nothing to build closes by itself with "Nothing to change: <reason>".
+
+**Done when:** the task the trial left blocked finishes with `accept`, and a repeat trial of six small features under a $30 cap ends with at least four of six without intervention other than previews, an average cost under $4, no factory trace in the product, and no task without a way out.
+
+### Milestone 9. More autonomy with the Operator in control (planned, not designed)
+
+Approved in principle by the Operator on 2026-12-09, to be designed after milestone 8 and a short trial. The principle: the factory is semi-automatic, and it never loses the human control that corrects unintended drift from the goal.
+
+- The factory approves the plan on its own for small and medium tasks and writes a report of the decisions it took, for the Operator to read afterward.
+- Lessons enter the brain on their own, and the Operator reviews them from time to time instead of approving each one.
+- A daily report of what the factory did.
+- Metrics per stage of the line (time, cost, retries, failures).
+- The Operator's approval stays for high risk, new projects, publishing, and anything over the cap.
+
 Total estimate: 5 to 6 weeks of work, with Claude building and the Operator reviewing.
 
 ## How we measure that it works

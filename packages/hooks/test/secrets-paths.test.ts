@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isInside, isSecretGlob, isSecretPath, resolveInside, resolvePath } from "../src/index.js";
+import {
+  expandPathBraces,
+  isInside,
+  isSecretGlob,
+  isSecretPath,
+  resolveInside,
+  resolvePath,
+} from "../src/index.js";
 
 describe("isSecretPath", () => {
   it.each([
@@ -187,5 +194,27 @@ describe("resolveInside", () => {
 
   it.skipIf(process.platform === "win32")("is case-sensitive elsewhere", () => {
     expect(isInside(root, path.join(root.toUpperCase(), "x"))).toBe(false);
+  });
+});
+
+describe("brace lists that hold paths (repeat trial)", () => {
+  it("checks each alternative as a path of its own", () => {
+    expect(
+      isSecretGlob(
+        "{README.md,PREVIEW.md,src/app/layout.test.tsx,src/app/not-found*.tsx,src/lib/summary*.ts}",
+      ),
+    ).toBe(false);
+    expect(isSecretGlob("{PREVIEW.md,README.md,src/**/*.{ts,tsx},scripts/**}")).toBe(false);
+    expect(isSecretGlob("{README.md,config/.env}")).toBe(true);
+    expect(isSecretGlob("{README.md,src/*.pem}")).toBe(true);
+    expect(isSecretGlob("{src/a,{b/.env,c}}")).toBe(true);
+  });
+
+  it("refuses unbalanced braces and very long lists", () => {
+    expect(expandPathBraces("{a/b,c")).toBeNull();
+    expect(isSecretGlob("{a/b,c")).toBe(true);
+    const many = `{${Array.from({ length: 70 }, (_, i) => `d${i}/x`).join(",")}}`;
+    expect(isSecretGlob(many)).toBe(true);
+    expect(expandPathBraces("src/*.{ts,tsx}")).toEqual(["src/*.{ts,tsx}"]);
   });
 });

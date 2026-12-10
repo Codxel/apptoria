@@ -42,12 +42,15 @@ export const refusedPushBuilder: FakeHandler = async (req, i) => {
   return buildStep(copyChange(req.taskId))(req, i);
 };
 
-/** The copy change of milestone 4, with the task id in the text. */
+/**
+ * The copy change of milestone 4, with the task's number in the text (a task id in a product
+ * file fails verification since milestone 8 item 26).
+ */
 export function copyChange(taskId: string): Record<string, string> {
   if (taskId === "T-0001") return COPY_CHANGE_FILES;
   return {
     ...COPY_CHANGE_FILES,
-    "src/components/Welcome.tsx": `export function Welcome() {\n  return <h1>Welcome back (${taskId})</h1>;\n}\n`,
+    "src/components/Welcome.tsx": `export function Welcome() {\n  return <h1>Welcome back (${taskId.replace("T-", "run ")})</h1>;\n}\n`,
   };
 }
 

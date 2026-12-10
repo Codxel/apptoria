@@ -1,4 +1,7 @@
 import {
+  applyAdjust,
+  applyReduce,
+  applyRefresh,
   type BrainEntry,
   type BrainLayer,
   findLeaks,
@@ -7,8 +10,12 @@ import {
   normalizePlanPath,
   type ScopeRulingOutput,
   type Spec,
+  type SupervisorAdjustOutput,
   type SupervisorAnalyzeOutput,
+  type SupervisorLightOutput,
   type SupervisorPlanOutput,
+  type SupervisorReduceOutput,
+  type SupervisorRefreshOutput,
   searchEntries,
   tokenize,
   validateSpec,
@@ -202,6 +209,18 @@ export async function validateAnalysis(
   }
   errors.push(...(await missingBrainPaths(brainRefs, input.brainExists)));
 
+  // Nothing to change: a closing reason, never with questions.
+  if (output.nothingToChange !== undefined) {
+    if (output.nothingToChange.trim() === "") {
+      errors.push("nothingToChange is empty; give the reason, or leave it out when there is work");
+    }
+    if (output.questions.length > 0) {
+      errors.push(
+        "nothingToChange is set while questions are asked; ask the questions and leave nothingToChange out",
+      );
+    }
+  }
+
   // Closing rule.
   if (input.round >= 3 && output.questions.length > 0 && !output.proposeClosing) {
     errors.push(
@@ -213,6 +232,7 @@ export async function validateAnalysis(
   const fields: Field[] = [
     { where: "summary", text: output.summary },
     { where: "closingNote", text: output.closingNote },
+    { where: "nothingToChange", text: output.nothingToChange },
   ];
   for (const p of output.points) {
     fields.push({ where: `point ${p.id} statement`, text: p.statement });
@@ -353,6 +373,94 @@ export async function validatePlan(
   errors.push(...leakErrors(fields, input.leakOptions));
   errors.push(...affectedFileErrors(output.affectedFiles));
   return errors;
+}
+
+/**
+ * Semantic checks on a plan refresh (milestone 8 item 12): ids the plan has, the spec rules
+ * (captures and screenshot routes), valid plan paths, no scope change, and the leak filter over
+ * the new increment descriptions.
+ */
+export function validateRefresh(
+  output: SupervisorRefreshOutput,
+  input: { spec: Spec; leakOptions?: LeakOptions },
+): string[] {
+  const applied = applyRefresh(input.spec, output);
+  const errors = [...applied.problems, ...validateSpec(applied.spec)];
+  errors.push(...affectedFileErrors(output.affectedFiles));
+  errors.push(
+    ...leakErrors(
+      output.increments.map((inc) => ({
+        where: `increment ${inc.id} description`,
+        text: inc.description,
+      })),
+      input.leakOptions,
+    ),
+  );
+  return errors;
+}
+
+/**
+ * Semantic checks on an adjust (milestone 8 item 20). An answer that asks for the full replan is
+ * not checked further. Otherwise: the bounds of `applyAdjust` (at most 2 new increments, built
+ * increments unchanged, the spec rules), valid plan paths, and the leak filter over the new
+ * client-facing texts.
+ */
+export function validateAdjust(
+  output: SupervisorAdjustOutput,
+  input: { spec: Spec; builtCount: number; leakOptions?: LeakOptions },
+): string[] {
+  if (output.needsFullReplan) return [];
+  const applied = applyAdjust(input.spec, output, input.builtCount);
+  const errors = [...applied.problems];
+  errors.push(...affectedFileErrors(output.affectedFiles));
+  const fields: Field[] = [
+    ...[...output.newIncrements, ...output.editedIncrements].flatMap((inc) => [
+      { where: `increment ${inc.id} title`, text: inc.title },
+      { where: `increment ${inc.id} description`, text: inc.description },
+    ]),
+    ...output.newCriteria.map((c) => ({ where: `criterion ${c.id}`, text: c.text })),
+  ];
+  errors.push(...leakErrors(fields, input.leakOptions));
+  return errors;
+}
+
+/**
+ * Semantic checks on a scope reduction (decision 0030): every rule of `applyReduce` (built
+ * increments frozen, the others only dropped or shrunk, nothing added, the spec rules) and the
+ * leak filter over the client-facing texts. The supervisor gets these problems in its one retry.
+ */
+export function validateReduce(
+  output: SupervisorReduceOutput,
+  input: { spec: Spec; builtCount: number; leakOptions?: LeakOptions },
+): string[] {
+  const errors = [...applyReduce(input.spec, output, input.builtCount).problems];
+  const fields: Field[] = [
+    ...output.increments.flatMap((inc) => [
+      { where: `increment ${inc.id} title`, text: inc.title },
+      { where: `increment ${inc.id} description`, text: inc.description },
+    ]),
+    ...output.acceptanceCriteria.map((c) => ({ where: `criterion ${c.id}`, text: c.text })),
+    ...output.scope.map((text, i) => ({ where: `scope[${i}]`, text })),
+    ...output.outOfScope.map((text, i) => ({ where: `outOfScope[${i}]`, text })),
+  ];
+  errors.push(...leakErrors(fields, input.leakOptions));
+  return errors;
+}
+
+/**
+ * Semantic checks on a light answer (milestone 8 item 18): the analysis checks of round 1 and
+ * the plan checks, each on its half.
+ */
+export async function validateLight(
+  output: SupervisorLightOutput,
+  input: Parameters<typeof validateAnalysis>[1] & Parameters<typeof validatePlan>[1],
+): Promise<{ errors: string[]; warnings: string[] }> {
+  const analysis = await validateAnalysis(output.analysis, input);
+  const plan = await validatePlan(output.plan, input);
+  return {
+    errors: [...analysis.errors.map((e) => `analysis: ${e}`), ...plan.map((e) => `plan: ${e}`)],
+    warnings: analysis.warnings,
+  };
 }
 
 /**

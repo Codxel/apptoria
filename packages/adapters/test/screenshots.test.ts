@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,10 +10,12 @@ import {
   browserInstallHint,
   type DriverRoute,
   findBrowsers,
+  freeCapturePort,
   isLoopbackUrl,
   loadPlaywrightCore,
   PlaywrightScreenshotCapturer,
   type ScreenshotDriver,
+  withPort,
 } from "../src/screenshots/playwright-capturer.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -69,7 +71,12 @@ type Recorded = {
 /** A fake `playwright-core`: fetches each page for real, returns a tiny PNG. */
 function fakeDriver(
   rec: Recorded,
-  opts: { failLaunch?: (o: Record<string, unknown>) => boolean; failPath?: string } = {},
+  opts: {
+    failLaunch?: (o: Record<string, unknown>) => boolean;
+    failPath?: string;
+    /** The status the main response reports; the real fetch still runs. */
+    statusFor?: (url: string) => number | undefined;
+  } = {},
 ): ScreenshotDriver {
   return {
     chromium: {
@@ -106,7 +113,8 @@ function fakeDriver(
                       throw new Error("net::ERR_ABORTED");
                     }
                     rec.visited.push({ url, status: await httpStatus(url) });
-                    return null;
+                    const status = opts.statusFor?.(url);
+                    return status === undefined ? null : { status: () => status };
                   },
                   async waitForTimeout() {},
                   async evaluate() {
@@ -269,7 +277,12 @@ describe("PlaywrightScreenshotCapturer", () => {
       "home-mobile",
       "about-mobile",
     ]);
-    expect(result.shots[1]?.url).toBe(`http://127.0.0.1:${port}/about`);
+    // Milestone 8 design item 7: the server runs on a free port, not the product's own.
+    const used = Number(new URL(result.baseUrl ?? "").port);
+    expect(used).not.toBe(port);
+    expect(used < 4300 || used > 4399).toBe(true);
+    expect(result.notes).toEqual([]);
+    expect(result.shots[1]?.url).toBe(`http://127.0.0.1:${used}/about`);
     expect(result.shots[0]?.png).toEqual(PNG);
     expect(rec.visited.every((v) => v.status === 200)).toBe(true);
     expect(rec.contexts.map((c) => c.viewport)).toEqual([
@@ -303,7 +316,7 @@ describe("PlaywrightScreenshotCapturer", () => {
     // The server got PORT, CI, BROWSER, the temp folder, and no ANTHROPIC variable.
     const serverEnv = JSON.parse(readFileSync(join(dir, "server.env"), "utf8"));
     expect(serverEnv).toEqual({
-      port: String(port),
+      port: String(used),
       ci: "1",
       browser: "none",
       tmp: tempDir,
@@ -329,6 +342,100 @@ describe("PlaywrightScreenshotCapturer", () => {
     expect(result.problems).toHaveLength(2);
     expect(result.problems[0]).toContain("about (desktop)");
     expect(result.problems[0]).toContain("net::ERR_ABORTED");
+  });
+
+  it("records a page that answers with an error status as not captured and keeps the others", async () => {
+    const start = script(
+      "server.cjs",
+      "require('node:http').createServer((req, res) => res.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');",
+    );
+    const c = capturer({
+      loadDriver: async () =>
+        fakeDriver(rec, { statusFor: (url) => (url.endsWith("/about") ? 404 : 200) }),
+    });
+    const result = await c.capture(input(start, `http://127.0.0.1:${await freePort()}`));
+    expect(result.status).toBe("captured");
+    if (result.status !== "captured") return;
+    expect(result.shots.map((s) => `${s.page}-${s.viewport}`)).toEqual([
+      "home-desktop",
+      "home-mobile",
+    ]);
+    expect(result.missed?.map((m) => `${m.page} ${m.viewport} ${m.reason}`)).toEqual([
+      "about desktop HTTP 404",
+      "about mobile HTTP 404",
+    ]);
+  });
+
+  it("opens each page only at the viewports it asks for", async () => {
+    const start = script(
+      "server.cjs",
+      "require('node:http').createServer((req, res) => res.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');",
+    );
+    const result = await capturer({}).capture({
+      ...input(start, `http://127.0.0.1:${await freePort()}`),
+      pages: [
+        { name: "orders-42", path: "/orders/42", viewports: ["mobile"] },
+        { name: "home", path: "/", viewports: ["desktop", "mobile"] },
+      ],
+    });
+    expect(result.status).toBe("captured");
+    if (result.status !== "captured") return;
+    expect(result.shots.map((s) => `${s.page}-${s.viewport}`)).toEqual([
+      "home-desktop",
+      "orders-42-mobile",
+      "home-mobile",
+    ]);
+    expect(rec.contexts).toHaveLength(2);
+  });
+
+  it("uses the product's own URL when the start command ignores PORT, and says so", async () => {
+    const own = await freePort();
+    const start = script(
+      "server.cjs",
+      `require('node:http').createServer((req, res) => res.end('ok')).listen(${own}, '127.0.0.1');`,
+    );
+    const free = await freePort();
+    const result = await capturer({ pickPort: async () => free }).capture(
+      input(start, `http://127.0.0.1:${own}`),
+    );
+    expect(result.status).toBe("captured");
+    if (result.status !== "captured") return;
+    expect(result.baseUrl).toBe(`http://127.0.0.1:${own}`);
+    expect(result.notes).toEqual([
+      `the start command ignored PORT=${free}; used http://127.0.0.1:${own}`,
+    ]);
+    expect(result.shots[0]?.url).toBe(`http://127.0.0.1:${own}/`);
+  });
+
+  it("never captures a server that already answered at the product's URL before the start", async () => {
+    const own = await freePort();
+    const other = createHttpServer((_req, res) => res.end("someone else"));
+    await new Promise<void>((r) => other.listen(own, "127.0.0.1", () => r()));
+    try {
+      const result = await capturer({ pickPort: async () => freePort() }).capture(
+        input('node -e "setTimeout(() => {}, 60000)"', `http://127.0.0.1:${own}`, 1500),
+      );
+      expect(result).toMatchObject({ status: "skipped", code: "not_ready" });
+    } finally {
+      await new Promise<void>((r) => other.close(() => r()));
+    }
+  });
+});
+
+describe("freeCapturePort", () => {
+  it("draws again while the OS gives a preview port", async () => {
+    const draws = [4300, 4399, 4350, 5123];
+    const port = await freeCapturePort([4300, 4399], async () => draws.shift() ?? 0);
+    expect(port).toBe(5123);
+  });
+
+  it("gives up after ten draws inside the preview range", async () => {
+    expect(await freeCapturePort([4300, 4399], async () => 4310)).toBeUndefined();
+  });
+
+  it("rewrites the base URL with the port", () => {
+    expect(withPort("http://localhost:3000", 5001)).toBe("http://localhost:5001");
+    expect(withPort("http://127.0.0.1", 5001)).toBe("http://127.0.0.1:5001");
   });
 });
 

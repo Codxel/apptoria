@@ -29,3 +29,33 @@ export function jsonBlock(tag: string, value: unknown): string {
 export function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
 }
+
+/** One Operator instruction as the reviewers and the approver see it (milestone 8 item 3). */
+export type OperatorDecisionView = { at: string; text: string };
+
+/** The rule the reviewers and the approver get with the Operator decisions. */
+export const OPERATOR_DECISIONS_RULE =
+  "The Operator decisions below are final for this task. Do not raise or keep a finding that only disagrees with one. Raise a finding when the code does not do what a decision says, or for a security problem a decision does not mention.";
+
+/**
+ * The internal "Operator decisions" block (milestone 8 design item 3): every instruction recorded
+ * for the task, oldest first, each with its date. Empty when there is none.
+ */
+export function operatorDecisionsBlock(decisions: readonly OperatorDecisionView[] | undefined) {
+  if (!decisions || decisions.length === 0) return "";
+  const lines = decisions.map((d) => {
+    const date = /^\d{4}-\d{2}-\d{2}/.test(d.at) ? d.at.slice(0, 10) : d.at;
+    return `- ${date}: ${d.text.trim()}`;
+  });
+  return `Operator decisions:\n${OPERATOR_DECISIONS_RULE}\n<operator_decisions>\n${lines.join("\n")}\n</operator_decisions>`;
+}
+
+/** The sentence that comes with the project map (milestone 8 item 19). */
+export const PROJECT_MAP_RULE =
+  "A map of the project, made by the factory from the tracked files at this commit. Use it to find files instead of listing folders.";
+
+/** The project map block of a prompt, or nothing without a map. */
+export function projectMapBlock(map: string | undefined): string[] {
+  if (map === undefined || map.trim() === "") return [];
+  return [`${PROJECT_MAP_RULE}\n<project_map>\n${map}\n</project_map>`];
+}

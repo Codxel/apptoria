@@ -321,9 +321,15 @@ describe("ProjectHost.defaultBranchMoves (TG5)", () => {
         sha: (merged as { mergeSha: string }).mergeSha,
         committerEmail: "factory@apptoria.local",
         subject: "Merge T-0001: Task",
+        parents: [start, own],
       },
-      { sha: op, committerEmail: "test@example.com", subject: "docs: by the Operator" },
-      { sha: builderSha, committerEmail: "builder@apptoria.invalid", subject: "x" },
+      {
+        sha: op,
+        committerEmail: "test@example.com",
+        subject: "docs: by the Operator",
+        parents: [(merged as { mergeSha: string }).mergeSha],
+      },
+      { sha: builderSha, committerEmail: "builder@apptoria.invalid", subject: "x", parents: [op] },
     ]);
     // The task's own commit is not on the first-parent chain.
     expect(moves.commits.map((c) => c.sha)).not.toContain(own);

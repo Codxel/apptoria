@@ -211,6 +211,8 @@ describe("feedback on previews (milestone 6 WP7)", { timeout: 300_000 }, () => {
       text: "A new app",
       project: h.project,
       kind: "new_project",
+      // Milestone 8 item 35: the default is auto now; this scenario is the per_milestone one.
+      previews: { mode: "per_milestone" },
     });
     expect(task.previews).toEqual({ mode: "per_milestone" });
     expect((await run(h, task.id)).state).toBe("plan_review");

@@ -28,6 +28,25 @@ describe("planApprovalReasons", () => {
     expect(planApprovalReasons(task, analysis, spec(1), "operator")).toEqual([area]);
   });
 
+  it("ignores the areas of a point that excludes them (milestone 8 item 8)", () => {
+    const analysis = {
+      points: [
+        point("P1", { areas: ["auth", "payments"], areaEffect: "excludes" }),
+        point("P2", { areas: ["data_model"], areaEffect: "touches" }),
+      ],
+    };
+    expect(planApprovalReasons(task, analysis, spec(1), "operator")).toEqual(["data_model"]);
+    // The path rules still apply.
+    expect(
+      planApprovalReasons(
+        task,
+        analysis,
+        spec(1, { affectedFiles: ["src/auth/login.ts"] }),
+        "operator",
+      ),
+    ).toEqual(["data_model", "auth"]);
+  });
+
   it.each([
     ["db/migrations/001_init.sql", "data_model"],
     ["prisma/schema.prisma", "data_model"],

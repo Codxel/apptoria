@@ -177,7 +177,7 @@ describe("engine selection (APPTORIA_AGENT_RUNNER)", () => {
     expect(text).toMatch(/builder +anthropic\/claude-opus-5-5 {2}max \$1/);
     expect(text).toMatch(/riskClassifier +anthropic\/claude-opus-5-5 {2}max \$1/);
     expect(text).toContain(
-      "risk: autoMerge true, installHook true, skipModelWhenRulesHigh true, maxPatchChars 100000, mediumLines 400, mediumFiles 15",
+      "risk: autoMerge true, installHook true, skipModelWhenRulesHigh true, maxPatchChars 100000, mediumLines 400, mediumFiles 15, boundedMediumAutoMerge true",
     );
     expect(text).not.toContain("Engine problem");
 
@@ -433,7 +433,7 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
     );
     expect(code).toBe(0);
     expect(git(repo, "log", "--format=%s", "main..factory/T-0001-add-a-health-endpoint")).toBe(
-      "feat(T-0001): add a health endpoint",
+      "feat: add a health endpoint",
     );
   });
 
@@ -458,7 +458,7 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
   it("runs a whole task in one call when the terminal answers", async () => {
     const c = io({ tty: true, input: "a\nalso fine\n" });
     const code = await run(
-      ["task", "add a health endpoint", "--repo", repo, "--budget", "2"],
+      ["task", "add a health endpoint", "--repo", repo, "--budget", "6"],
       c.io,
     );
     expect(c.err).toEqual([]);
@@ -470,9 +470,10 @@ describe("apptoria task, resume, cancel (fake runner)", { timeout: 120_000 }, ()
     const c = io();
     expect(await run(["status"], c.io)).toBe(0);
     expect(c.text()).toMatch(
-      /T-0001 {2}demo-app {2}Add a health endpoint {2}\$0\.\d\d of \$10\.00 {2}factory\/T-0001-add-a-health-endpoint/,
+      // Milestone 8 item 32: the title shown follows the approved plan; the branch keeps the task title.
+      /T-0001 {2}demo-app {2}[^\n]+? {2}\$0\.\d\d of \$8\.00 {2}factory\/T-0001-add-a-health-endpoint/,
     );
-    expect(c.text()).toContain("$0.08 of $2.00");
+    expect(c.text()).toMatch(/\$0\.\d\d of \$6\.00/);
   });
 
   it("parks without a terminal and cancels with exit code 0", async () => {

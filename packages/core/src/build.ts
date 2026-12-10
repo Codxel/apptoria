@@ -38,7 +38,8 @@ export const BuildReportSchema = z.strictObject({
 });
 export type BuildReport = z.infer<typeof BuildReportSchema>;
 
-export const CiCheckNameSchema = z.enum(["commit", "install", "lint", "types", "test"]);
+/** `traces` (milestone 8 item 26): task ids and the factory name in the added lines. */
+export const CiCheckNameSchema = z.enum(["commit", "traces", "install", "lint", "types", "test"]);
 export type CiCheckName = z.infer<typeof CiCheckNameSchema>;
 
 export const CiCheckSchema = z.strictObject({
@@ -64,6 +65,12 @@ export const CiReportSchema = z
     commandsResolvedFrom: z.enum(["brain", "base", "head", "default", "none"]),
     checks: z.array(CiCheckSchema),
     passed: z.boolean(),
+    /**
+     * A fix unit with no new commit that passed because every requested change was accepted by
+     * the Operator or settled by an Operator decision (milestone 8 design item 5).
+     */
+    noChange: z.boolean().optional(),
+    noChangeReason: z.string().optional(),
   })
   .refine((r) => r.passed === !r.checks.some((c) => c.status === "failed"), {
     message: "passed must be true exactly when no check failed",

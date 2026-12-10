@@ -151,7 +151,7 @@ describe("the first Done criterion of milestone 7 (TO1)", { timeout: 300_000 }, 
     expect(t2Head).toBe(t2Tip);
     const state = RunStateSchema.parse(await readJson(h, t2, "run.json"));
     expect(state.workspace?.baseSha).toBe(t2Head);
-    expect(git(h.repo, "log", "-1", "--format=%s", t2Head)).toMatch(new RegExp(`^Merge ${t1}: `));
+    expect(git(h.repo, "log", "-1", "--format=%s", t2Head)).toMatch(/^Merge: /);
     expect(TurnStartSchema.parse(await readJson(h, t2, "01-spec/turn.json"))).toMatchObject({
       waited: true,
       behind: [t1],

@@ -859,8 +859,8 @@ describe("revert and promote helpers (milestone 5 WP7)", () => {
 
   it("withdrawnStatus and the revert messages are fixed texts", () => {
     expect(withdrawnStatus("T-0007")).toBe("withdrawn (T-0007 reverted)");
-    expect(brainRevertCommitMessage("T-0007")).toBe("Withdraw project notes from T-0007");
-    expect(brainRevertMergeMessage("T-0007")).toBe("Merge withdrawn project notes from T-0007");
+    expect(brainRevertCommitMessage("T-0007")).toBe("Withdraw project notes");
+    expect(brainRevertMergeMessage("T-0007")).toBe("Merge withdrawn project notes");
     expect(() => brainRevertCommitMessage("nope")).toThrow();
   });
 

@@ -135,10 +135,10 @@ Without the variables, in the factory folder:
 
 ```powershell
 corepack pnpm apptoria new notes-real --stack web --dir ..\testing-ground\notes-real
-corepack pnpm apptoria task "a page that lists notes; ask me where notes are stored" --repo ..\testing-ground\notes-real --kind new_project --budget 3 --foreground
+corepack pnpm apptoria task "a page that lists notes; ask me where notes are stored" --repo ..\testing-ground\notes-real --kind new_project --budget 8 --foreground
 corepack pnpm apptoria brain show T-NNNN
 corepack pnpm apptoria brain approve T-NNNN
-corepack pnpm apptoria task "add a button to delete a note" --repo ..\testing-ground\notes-real --budget 2 --foreground
+corepack pnpm apptoria task "add a button to delete a note" --repo ..\testing-ground\notes-real --budget 5 --foreground
 corepack pnpm apptoria cost --by machine --period today
 ```
 

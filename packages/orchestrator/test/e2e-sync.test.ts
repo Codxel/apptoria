@@ -161,7 +161,7 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
         ),
       ),
     ).toBe(true);
-    expect(git(h.repo, "log", "--format=%s", "main")).not.toContain(`Merge ${id}`);
+    expect(git(h.repo, "log", "--format=%s", "main")).not.toContain("Merge: ");
   });
 
   it("TO16: a move in another file is synced, verified, carried, gated for the new head, and merged", async () => {
@@ -198,7 +198,7 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
     const synced = record.syncedHeadSha as string;
     expect(git(h.repo, "rev-list", "--parents", "-n", "1", synced).split(" ")).toHaveLength(3);
     expect(git(h.repo, "log", "-1", "--format=%s", synced)).toBe(
-      `Sync ${id} with main at ${record.defaultSha.slice(0, 12)}`,
+      `Merge main at ${record.defaultSha.slice(0, 12)}`,
     );
 
     // The round the sync opened, the code-written build report, and the carried approval.
@@ -310,7 +310,7 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
     });
     const synced = record.syncedHeadSha as string;
     expect(git(h.repo, "log", "-1", "--format=%s", synced)).toBe(
-      `chore(${id}): regenerate the lockfile after the sync`,
+      "chore: regenerate the lockfile after the sync",
     );
     const pkg = JSON.parse(fileAt(h.repo, synced, "package.json", git)) as {
       dependencies: Record<string, string>;
@@ -474,7 +474,7 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
     expect(deferred?.notBefore).toBeDefined();
     await held?.release();
     expect((await drive(h, id)).state).toBe("done");
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(new RegExp(`^Merge ${id}: `));
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toMatch(/^Merge: /);
   });
 
   describe("TO25: a crash at each step boundary of the sync", () => {
@@ -539,8 +539,8 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
       expect(record).toMatchObject({ n: 1, status: "verified", install: { exitCode: 0 } });
       const branch = (await runState(h, id)).workspace?.branch as string;
       const subjects = git(h.repo, "log", "--format=%s", branch).split("\n");
-      expect(subjects.filter((s) => s.startsWith(`Sync ${id} `))).toHaveLength(1);
-      expect(subjects.filter((s) => s.startsWith(`chore(${id}): regenerate`))).toHaveLength(1);
+      expect(subjects.filter((s) => s.startsWith("Merge main at "))).toHaveLength(1);
+      expect(subjects.filter((s) => s.startsWith("chore: regenerate"))).toHaveLength(1);
       expect((await runState(h, id)).syncCount).toBe(1);
     });
 
@@ -561,7 +561,7 @@ describe("the merge-time sync (milestone 7 WP4)", { timeout: 300_000 }, () => {
         ]);
         expect((await runState(h, id)).syncCount).toBe(1);
         const syncs = git(h.repo, "log", "--format=%s", "main").split("\n");
-        expect(syncs.filter((s) => s.startsWith(`Sync ${id} `))).toHaveLength(1);
+        expect(syncs.filter((s) => s.startsWith("Merge main at "))).toHaveLength(1);
         expect(git(h.repo, "rev-parse", "main^2")).toBe(record.syncedHeadSha);
       });
     }

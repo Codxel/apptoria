@@ -75,7 +75,7 @@ A task goes through analysis (with questions when something is ambiguous), a pla
 Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `corepack pnpm apptoria resume T-NNNN` continues it later. Without a terminal, use files instead:
 
 ```sh
-corepack pnpm apptoria answer T-NNNN --template answers.json    # suggested options selected; edit it
+corepack pnpm apptoria answer T-NNNN --template answers.json    # one "answer" per question: a letter, empty, or your words
 corepack pnpm apptoria answer T-NNNN --answers answers.json     # submit, then the run continues
 corepack pnpm apptoria plan T-NNNN --show                       # the plan and why it needs approval
 corepack pnpm apptoria plan T-NNNN --approve                    # or --refine "<comments>" or --refine-file <path>
@@ -101,6 +101,7 @@ corepack pnpm apptoria turn T-NNNN --skip            # start a waiting task now,
 corepack pnpm apptoria reject T-NNNN --comments "<what to change>"
 corepack pnpm apptoria cost                          # spend today, this week, this month, all time
 corepack pnpm apptoria resume T-NNNN --add-budget 3  # raise a blocked task's budget and continue
+corepack pnpm apptoria resume T-NNNN --reduce-scope "<what to leave out>"  # make a blocked task's approved plan smaller, then continue
 corepack pnpm apptoria backup                        # database, run folders, and product repos (also daily)
 corepack pnpm apptoria projects                      # products, remotes, last publication
 corepack pnpm apptoria publish <project> --dry-run   # what would be pushed to GitHub; then without --dry-run

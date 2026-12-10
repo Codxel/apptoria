@@ -106,7 +106,7 @@ describe("FakeAgentRunner", () => {
     const result = await runner.run(request({ machine: "builder", guard }));
     expect(result.text).toBe("1/2");
     expect(result.deniedToolCalls).toEqual([
-      { tool: "Bash", ruleId: "B1", reason: "no push" },
+      { tool: "Bash", ruleId: "B1", reason: "no push", input: { command: "git push" } },
       { tool: "Bash", ruleId: "guard_error", reason: "evaluator crashed" },
     ]);
   });

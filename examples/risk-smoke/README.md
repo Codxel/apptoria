@@ -118,8 +118,8 @@ If something fails, send the output of `corepack pnpm apptoria status T-NNNN`, `
 Without the variables, in the factory folder:
 
 ```powershell
-corepack pnpm apptoria task "Change the heading on the home page to 'Welcome back'" --repo ..\testing-ground\demo-app --budget 2 --foreground
+corepack pnpm apptoria task "Change the heading on the home page to 'Welcome back'" --repo ..\testing-ground\demo-app --budget 5 --foreground
 corepack pnpm apptoria cost --by machine
 ```
 
-Expected: either `done` with a merge commit on `main` (the rules and the model both said low), or `human_review` with the reasons. Both are correct; which one depends on what the builder touched. `cost` shows one `riskClassifier` row well under $0.25. To see the other side with a real model, run a task that adds a database table with `--budget 3`; it must stop at `human_review` with `Risk high` and `main` must not move.
+Expected: either `done` with a merge commit on `main` (the rules and the model both said low), or `human_review` with the reasons. Both are correct; which one depends on what the builder touched. `cost` shows one `riskClassifier` row well under $0.25. To see the other side with a real model, run a task that adds a database table with `--budget 5`; it must stop at `human_review` with `Risk high` and `main` must not move.

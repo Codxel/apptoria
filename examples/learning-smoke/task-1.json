@@ -21,7 +21,8 @@
             "quote": "add notes to the app"
           },
           "impact": "low",
-          "areas": ["ui"]
+          "areas": ["ui"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -33,7 +34,8 @@
             "questionId": "Q1"
           },
           "impact": "medium",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         },
         {
           "id": "P3",
@@ -46,7 +48,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [
@@ -92,7 +95,8 @@
             "quote": "add notes to the app"
           },
           "impact": "low",
-          "areas": ["ui"]
+          "areas": ["ui"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -105,7 +109,8 @@
             "answerTo": "Q1"
           },
           "impact": "medium",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         },
         {
           "id": "P3",
@@ -118,7 +123,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],
@@ -252,6 +258,20 @@
       ],
       "covered": [],
       "summary": "The Operator settled where notes are stored."
+    }
+  ],
+  "previewNote": [
+    {
+      "summary": "This preview adds the notes list.",
+      "steps": [
+        {
+          "title": "Open the notes page",
+          "action": "Open the app.",
+          "expected": "You see the banner and the list of notes.",
+          "criteria": ["AC1"]
+        }
+      ],
+      "limitations": ["Notes cannot be deleted yet."]
     }
   ]
 }

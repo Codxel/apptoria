@@ -74,9 +74,7 @@ describe("merge hooks installed by the first worktree (WP6)", { timeout: 120_000
       expect(text).toContain(`# apptoria-risk-gate v1 ${name}`);
       expect(text).toContain("--tenant 'local' --project 'demo'");
     }
-    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe(
-      `Merge ${id}: Add a greeting helper`,
-    );
+    expect(git(h.repo, "log", "-1", "--format=%s", "main")).toBe("Merge: Add a greeting helper");
     expect(existsSync(join(stubDir, "calls.txt"))).toBe(false);
     expect(
       (await notices(h, id)).filter((n) => n.data && "mergeGate" in (n.data as object)),

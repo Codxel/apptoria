@@ -229,6 +229,9 @@ describe.skipIf(!built)(
         repo,
         "--kind",
         "new_project",
+        // Milestone 8 item 35: the default is auto now; this scenario is about per_milestone.
+        "--previews",
+        "per_milestone",
         "--foreground",
         "--no-input",
       ]);

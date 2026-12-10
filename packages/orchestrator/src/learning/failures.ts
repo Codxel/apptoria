@@ -15,6 +15,8 @@ import {
 } from "@apptoria/core";
 import type { Ctx } from "../context.js";
 import { event } from "../context.js";
+import { readRunState } from "../run-state.js";
+import { scrubRefusedCall } from "./recheck.js";
 
 /** The run folder file with one failure record per line (milestone 5 design 3.2). */
 export const FAILURES_FILE = "failures.jsonl";
@@ -36,8 +38,15 @@ export type FailureInput = {
   reason: string;
   /** The text of the summary, when it is not `reason`. Scrubbed (design 5.4). */
   summary?: string;
-  /** preview_failed only: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). */
+  /**
+   * preview_failed: the `PREVIEW_FAILURE_REASONS` value (milestone 6 design 3.5). Other kinds: a
+   * `FACTORY_DEFECT_CODES` value (milestone 8 item 34).
+   */
   code?: string;
+  /** Milestone 8 item 34: what the failed step cost. */
+  costUsd?: number;
+  /** Milestone 8 item 34, tool_denied only: the refused call, already scrubbed. */
+  call?: { tool: string; input: string };
 };
 
 /** Refused tool calls grouped by tool and rule, in order of first appearance, at most 20. */
@@ -176,6 +185,8 @@ export async function recordFailure(ctx: Ctx, input: FailureInput): Promise<Fail
     ...(input.result !== undefined ? { result: input.result } : {}),
     denied,
     ...(input.code !== undefined ? { code: input.code } : {}),
+    ...(input.costUsd !== undefined ? { costUsd: Math.max(0, input.costUsd) } : {}),
+    ...(input.call !== undefined ? { call: input.call } : {}),
     summary: scrubFailureText(input.summary ?? input.reason, {
       secrets: ctx.d.secrets ?? [],
       roots,
@@ -192,7 +203,7 @@ export async function recordFailure(ctx: Ctx, input: FailureInput): Promise<Fail
       await indexNotice(ctx, error);
     }
   }
-  if (record.class === "defect" && !seenBefore) {
+  if ((record.class === "defect" || record.class === "factory_defect") && !seenBefore) {
     const message = `Factory defect ${signature}: ${record.summary}. See apptoria failures`;
     await event(ctx, {
       type: "notice",
@@ -211,7 +222,18 @@ export async function recordDenials(
   denials: readonly AgentRunResult["deniedToolCalls"][number][],
 ): Promise<void> {
   const roots = failureRoots(ctx);
-  const groups = new Map<string, { tool: string; ruleId: string; reason: string; n: number }>();
+  // Milestone 8 item 34: the first refused call of each group is kept, scrubbed, so the refusal
+  // can be checked again against later tool rules.
+  const worktree = (await readRunState(ctx.d.runLog, ctx.ref).catch(() => undefined))?.workspace
+    ?.path;
+  type Group = {
+    tool: string;
+    ruleId: string;
+    reason: string;
+    n: number;
+    call?: { tool: string; input: string };
+  };
+  const groups = new Map<string, Group>();
   for (const d of denials) {
     const key = [
       d.tool,
@@ -220,7 +242,22 @@ export async function recordDenials(
     ].join("\u0000");
     const group = groups.get(key);
     if (group) group.n += 1;
-    else groups.set(key, { tool: d.tool, ruleId: d.ruleId, reason: d.reason, n: 1 });
+    else {
+      const kept =
+        d.input !== undefined
+          ? scrubRefusedCall(d.tool, d.input, {
+              ...(worktree !== undefined ? { worktree } : {}),
+              secrets: ctx.d.secrets ?? [],
+            })
+          : undefined;
+      groups.set(key, {
+        tool: d.tool,
+        ruleId: d.ruleId,
+        reason: d.reason,
+        n: 1,
+        ...(kept ? { call: kept } : {}),
+      });
+    }
   }
   for (const g of groups.values()) {
     await recordFailure(ctx, {
@@ -230,6 +267,7 @@ export async function recordDenials(
       denied: Array.from({ length: g.n }, () => ({ tool: g.tool, ruleId: g.ruleId })),
       reason: g.reason,
       summary: `${g.tool} refused by ${g.ruleId} (${g.n}x): ${g.reason}`,
+      ...(g.call ? { call: g.call } : {}),
     });
   }
 }

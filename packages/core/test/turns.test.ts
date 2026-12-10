@@ -63,6 +63,42 @@ describe("normalizePlanPath (TK1)", () => {
     expect(reason("   ")).toBe("invalid");
   });
 
+  it("keeps Next.js route folders literal and refuses any other bracket (milestone 8 item 6)", () => {
+    expect(ok("app/orders/[id]/page.tsx")).toEqual({
+      path: "app/orders/[id]/page.tsx",
+      key: "app/orders/[id]/page.tsx",
+      kind: "file",
+    });
+    expect(ok("app/docs/[...slug]/page.tsx")).toMatchObject({ kind: "file" });
+    expect(ok("app/shop/[[...slug]]/page.tsx")).toMatchObject({ kind: "file" });
+    expect(ok("app/(marketing)/about/page.tsx")).toMatchObject({ kind: "file" });
+    expect(ok("app/orders/[order_id-2]/")).toMatchObject({
+      path: "app/orders/[order_id-2]",
+      kind: "folder",
+    });
+    expect(reason("app/[a.b]/page.tsx")).toBe("invalid");
+    expect(reason("app/[!x]/page.tsx")).toBe("invalid");
+    expect(reason("app/x[id]/page.tsx")).toBe("invalid");
+    expect(reason("app/[id].tsx")).toBe("invalid");
+    expect(reason("app/[[id]]/page.tsx")).toBe("invalid");
+    expect(reason("app/[...]/page.tsx")).toBe("invalid");
+    expect(reason("app/[id]/*.tsx")).toBe("invalid");
+    expect(reason("app/[id]/{a,b}.tsx")).toBe("invalid");
+    expect(reason("app/[id]/a?.tsx")).toBe("invalid");
+  });
+
+  it("compares a route folder literally in claims", () => {
+    const a = normalizePlanPath("app/orders/[id]/page.tsx");
+    const b = normalizePlanPath("app/orders/[ID]/page.tsx");
+    const folder = normalizePlanPath("app/orders/[id]/");
+    if (!a.ok || !b.ok || !folder.ok) throw new Error("refused");
+    expect(entriesOverlap(a, b)).toBe(true);
+    expect(entriesOverlap(folder, a)).toBe(true);
+    const other = normalizePlanPath("app/orders/i/page.tsx");
+    if (!other.ok) throw new Error("refused");
+    expect(entriesOverlap(a, other)).toBe(false);
+  });
+
   it("refuses the repository root", () => {
     expect(reason(".")).toBe("repo_root");
     expect(reason("./")).toBe("repo_root");

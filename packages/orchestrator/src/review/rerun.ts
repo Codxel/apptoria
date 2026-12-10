@@ -1,8 +1,10 @@
 import {
+  codeScopeChanged,
   FINDING_PREFIX,
   type Review,
   type ReviewerKind,
   ReviewerKindSchema,
+  securityScopeChanged,
   type Verdict,
 } from "@apptoria/core";
 import { isUiPath } from "./ui-detect.js";
@@ -63,11 +65,15 @@ function namedInVerdict(kind: ReviewerKind, verdict: Verdict | undefined): boole
 /**
  * Decides, per reviewer, whether to run it, reuse a review on disk, skip it by rule, or carry
  * the previous review forward:
- * - a valid review with the same round and head is never rerun;
- * - security and code run every round;
- * - ux and ui are skipped by rule when the change has no UI;
- * - from round 2, ux and ui rerun only when the previous verdict named one of their findings or
- *   a UI file changed since the last review; otherwise the previous review is carried forward.
+ * - a valid review with the same round and head is never rerun (milestone 8 item 16);
+ * - round 1 always runs security and code;
+ * - from round 2 (milestone 8 item 17), code reruns when a file that is not a test or a doc
+ *   changed since its last review, security when a sensitive, manifest, lock, server, API route,
+ *   config, or env file changed, and either one when the previous verdict named one of its
+ *   findings; otherwise the previous review is carried forward;
+ * - ux and ui are skipped by rule when the change has no UI; from round 2 they rerun only when
+ *   the previous verdict named one of their findings or a UI file changed since the last review;
+ * - in a round with changes at least one reviewer runs: when the rules carry all four, code runs.
  */
 export function planReviewers(input: {
   taskId: string;
@@ -81,13 +87,31 @@ export function planReviewers(input: {
   previousVerdict?: Verdict;
   changedSinceLastReview: readonly string[];
 }): ReviewerPlan[] {
-  const uiChanged = input.changedSinceLastReview.some(isUiPath);
-  return ReviewerKindSchema.options.map((kind): ReviewerPlan => {
+  const changed = input.changedSinceLastReview;
+  const uiChanged = changed.some(isUiPath);
+  const carryable = (kind: ReviewerKind): Review | undefined => {
+    const previous = input.previous[kind];
+    if (input.round < 2 || previous === undefined || previous.status === "skipped") {
+      return undefined;
+    }
+    return namedInVerdict(kind, input.previousVerdict) ? undefined : previous;
+  };
+  const carry = (kind: ReviewerKind, previous: Review): ReviewerPlan => ({
+    kind,
+    action: "carry",
+    review: carriedReview(previous, input.round, input.headSha),
+  });
+  const plans = ReviewerKindSchema.options.map((kind): ReviewerPlan => {
     const onDisk = input.existing[kind];
     if (onDisk && onDisk.round === input.round && onDisk.headSha === input.headSha) {
       return { kind, action: "reuse", review: onDisk };
     }
-    if (kind === "security" || kind === "code") return { kind, action: "run" };
+    if (kind === "security" || kind === "code") {
+      const previous = carryable(kind);
+      const inScope =
+        kind === "security" ? securityScopeChanged(changed) : codeScopeChanged(changed);
+      return previous !== undefined && !inScope ? carry(kind, previous) : { kind, action: "run" };
+    }
     if (!input.hasUi) {
       return {
         kind,
@@ -100,16 +124,12 @@ export function planReviewers(input: {
         }),
       };
     }
-    const previous = input.previous[kind];
-    if (
-      input.round >= 2 &&
-      previous !== undefined &&
-      previous.status !== "skipped" &&
-      !uiChanged &&
-      !namedInVerdict(kind, input.previousVerdict)
-    ) {
-      return { kind, action: "carry", review: carriedReview(previous, input.round, input.headSha) };
-    }
-    return { kind, action: "run" };
+    const previous = carryable(kind);
+    return previous !== undefined && !uiChanged ? carry(kind, previous) : { kind, action: "run" };
   });
+  const anyRuns = plans.some((p) => p.action === "run" || p.action === "reuse");
+  if (changed.length > 0 && !anyRuns) {
+    return plans.map((p) => (p.kind === "code" ? { kind: "code", action: "run" } : p));
+  }
+  return plans;
 }

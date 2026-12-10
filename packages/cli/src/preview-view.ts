@@ -3,8 +3,10 @@ import {
   PreviewFeedbackFileSchema,
   type PreviewRow,
   PreviewSchema,
+  plannedPreviewsText,
   type RunLog,
   RunStateSchema,
+  SpecSchema,
   type TaskRecord,
   type TaskRef,
 } from "@apptoria/core";
@@ -73,6 +75,30 @@ export function notUsedLine(waiting: WaitingFeedback[]): string {
 export function previewModeText(record: TaskRecord): string {
   const config = record.task.previews;
   return config.mode === "every_n_tasks" ? `every_n_tasks, n ${config.n}` : config.mode;
+}
+
+/**
+ * Milestone 8 item 35: how many previews the plan implies in mode `auto`, for example
+ * `previews: after part 2 and at the end`. Undefined for other modes or without a plan. A
+ * criterion checked by screenshot means UI; otherwise the changed files decide later.
+ */
+export async function plannedPreviewsLine(
+  runLog: Pick<RunLog, "readJson">,
+  ref: TaskRef,
+  record: TaskRecord,
+): Promise<string | undefined> {
+  if (record.task.previews.mode !== "auto") return undefined;
+  const spec = SpecSchema.safeParse(
+    await runLog.readJson(ref, "01-spec/spec.json").catch(() => undefined),
+  );
+  if (!spec.success) return undefined;
+  const screenshots = spec.data.acceptanceCriteria.some((c) => c.checkedBy === "screenshot");
+  const text = plannedPreviewsText(
+    record.task.previews,
+    spec.data.increments.length,
+    screenshots ? true : undefined,
+  );
+  return text === undefined ? undefined : `previews: ${text}`;
 }
 
 /** Whether the row is served now: running under the live runner. */

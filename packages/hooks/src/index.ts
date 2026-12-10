@@ -34,12 +34,14 @@ export {
   type ToolPolicy,
 } from "./policies.js";
 export {
+  expandPathBraces,
   globSegmentMatches,
   globSegmentToRegExp,
   hasGlobChars,
   isSecretGlob,
   isSecretName,
   isSecretPath,
+  isSecretSearchGlob,
   splitSegments,
 } from "./secrets.js";
 export {

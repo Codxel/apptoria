@@ -313,6 +313,8 @@ describe("Spec additions", () => {
     expect(spec.acceptanceCriteria[0]?.pointIds).toEqual([]);
     expect(spec.language).toBeUndefined();
     expect(spec.increments[0]?.description).toBeUndefined();
+    expect(spec.captures).toEqual([]);
+    expect(spec.acceptanceCriteria[0]?.route).toBeUndefined();
   });
 
   it("accepts the new fields", () => {
@@ -320,6 +322,7 @@ describe("Spec additions", () => {
       ...v1,
       acceptanceCriteria: [{ ...v1.acceptanceCriteria[0], pointIds: ["P1"] }],
       increments: [{ ...v1.increments[0], description: "Login screen" }],
+      captures: [],
       sensitiveAreas: ["auth"],
       contradictsBrain: [
         { layer: "project", path: "brain/decisions/0002-db.md", explanation: "Other database" },

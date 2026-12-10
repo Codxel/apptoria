@@ -6,7 +6,7 @@ import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
 import { clipPatch, patchSections } from "./patch.js";
 import { type RiskClassifierOutput, RiskClassifierOutputSchema } from "./schema.js";
-import { validateRiskOutput } from "./validate.js";
+import { MAX_RISK_REASON_CHARS, MAX_RISK_REASONS, validateRiskOutput } from "./validate.js";
 
 const ROLE =
   "You classify the risk of merging one reviewed change without a human looking at it. You have no tools: you answer from the text below only.";
@@ -124,6 +124,11 @@ export function riskClassifierCall(input: {
     wireSchema: WIRE_SCHEMAS.riskClassifier,
     schema: RiskClassifierOutputSchema,
     validate: validateRiskOutput,
+    // Milestone 8 item 21: too many or too long reasons are trimmed, never rejected.
+    limits: [
+      { path: "reasons", maxItems: MAX_RISK_REASONS },
+      { path: "reasons[]", maxChars: MAX_RISK_REASON_CHARS },
+    ],
     patchTruncated: clipped.patchTruncated,
   };
 }

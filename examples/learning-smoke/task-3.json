@@ -21,7 +21,8 @@
             "quote": "change the welcome text"
           },
           "impact": "low",
-          "areas": ["copy", "ui"]
+          "areas": ["copy", "ui"],
+          "areaEffect": "touches"
         },
         {
           "id": "P2",
@@ -34,7 +35,8 @@
             "path": "brain/conventions.md"
           },
           "impact": "low",
-          "areas": ["other"]
+          "areas": ["other"],
+          "areaEffect": "touches"
         }
       ],
       "questions": [],
@@ -171,6 +173,20 @@
       ],
       "covered": [],
       "summary": "The builder was refused the same command twice."
+    }
+  ],
+  "previewNote": [
+    {
+      "summary": "This preview changes the welcome text.",
+      "steps": [
+        {
+          "title": "Read the welcome text",
+          "action": "Open the app.",
+          "expected": "You see the new welcome heading.",
+          "criteria": ["AC1"]
+        }
+      ],
+      "limitations": ["Only the heading changed."]
     }
   ]
 }

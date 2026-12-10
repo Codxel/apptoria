@@ -35,6 +35,16 @@ export const ReviewerOutputSchema = z.strictObject({
 });
 export type ReviewerOutput = z.infer<typeof ReviewerOutputSchema>;
 
+/**
+ * The reviewer wire schema sent to the engine (milestone 8 item 21): the finding title has no
+ * length bound there, so an over-long title reaches the factory, which trims it to 200 before
+ * `ReviewerOutputSchema` parses it.
+ */
+export const ReviewerOutputWireSchema = z.strictObject({
+  summary: z.string().min(1),
+  findings: z.array(z.strictObject({ ...findingShape, title: z.string().min(1) })),
+});
+
 /** `04-review/round-N/<reviewer>/review.json`, written for each reviewer with a clean context. */
 export const ReviewSchema = z.strictObject({
   schemaVersion: z.literal(1),

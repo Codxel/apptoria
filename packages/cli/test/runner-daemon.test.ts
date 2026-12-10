@@ -450,7 +450,7 @@ describe.skipIf(!built)("runner daemon and worker (child processes)", { timeout:
       60_000,
       () => statesOf(fx),
     );
-    expect(mainOf(copyRepo)).toBe(`Merge ${copyId}: Change the welcome text`);
+    expect(mainOf(copyRepo)).toBe("Merge: Change the welcome text");
     expect(cli(fx, ["runner", "stop"]).status).toBe(0);
 
     expect(cli(fx, ["runner", "start"], smoke("schema-change")).status).toBe(0);

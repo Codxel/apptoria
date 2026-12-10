@@ -54,6 +54,7 @@ export {
   type FakeHandlers,
   type FakeResult,
   type FakeToolCall,
+  FULL_REPLAN,
   fakeMcpCall,
   fakeToolCalls,
 } from "./fake/fake-agent-runner.js";
@@ -155,6 +156,13 @@ export {
 } from "./process/local-command-runner.js";
 export { beforeBoot, bootTime, isAlive, localLiveness } from "./process/pid.js";
 export {
+  type AgentSpawnOptions,
+  descendantsOf,
+  parsePsTable,
+  spawnAgentProcess,
+  stopProcessTree,
+} from "./process/stop-tree.js";
+export {
   appendCapped,
   type DevServer,
   type DevServerStart,
@@ -189,6 +197,14 @@ export { SqlitePreviewStore } from "./sqlite/sqlite-preview-store.js";
 export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
+export {
+  TOAST_SCRIPT,
+  TOAST_TIMEOUT_MS,
+  type ToastCommand,
+  type ToastSpawn,
+  toastCommand,
+  WindowsToastNotifier,
+} from "./system/desktop-notifier.js";
 export {
   type BrowserCommand,
   browserCommand,
