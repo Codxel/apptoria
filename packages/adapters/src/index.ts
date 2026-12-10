@@ -198,6 +198,14 @@ export { SqliteProjectRegistry } from "./sqlite/sqlite-project-registry.js";
 export { SqliteRunnerRegistry } from "./sqlite/sqlite-runner-registry.js";
 export { type SqliteOptions, SqliteTaskStore } from "./sqlite/sqlite-task-store.js";
 export {
+  TOAST_SCRIPT,
+  TOAST_TIMEOUT_MS,
+  type ToastCommand,
+  type ToastSpawn,
+  toastCommand,
+  WindowsToastNotifier,
+} from "./system/desktop-notifier.js";
+export {
   type BrowserCommand,
   browserCommand,
   LocalUrlOpener,

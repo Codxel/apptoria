@@ -7,6 +7,7 @@ import {
   type RunnerRegistry,
   type RunningTask,
   type TaskQueue,
+  type TaskRecord,
   type TaskRunner,
   type WorkerExit,
 } from "@apptoria/core";
@@ -69,6 +70,8 @@ export type LoopDeps = Omit<ExitDeps, "queue" | "settings"> & {
   previews?: { tick(): Promise<void>; shutdown(): Promise<unknown> };
   /** File turns (milestone 7 design 5.5): the repair pass, ticked after the previews. */
   turns?: { tick(): Promise<void> };
+  /** Desktop notifications (milestone 8 item 28): the daily spend warning, ticked last. */
+  alerts?: { settled(record: TaskRecord): Promise<void>; tick(): Promise<void> };
 };
 
 type Running = { lease: Lease; task: RunningTask; exit?: WorkerExit; yieldAsked?: boolean };
@@ -286,6 +289,11 @@ export async function runnerTick(
       log(deps, `Turn tick failed: ${(error as Error).message}`);
     }
   }
+
+  // 7d. Desktop notifications (milestone 8 item 28): the 80 percent warning, once a day.
+  await deps.alerts?.tick().catch((error: unknown) => {
+    log(deps, `Desktop notification tick failed: ${(error as Error).message}`);
+  });
 
   // 8. --once: exit when idle.
   if (options.once && state.running.size === 0 && !claimed) return { exit: true, reason: "idle" };

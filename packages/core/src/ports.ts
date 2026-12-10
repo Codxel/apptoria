@@ -709,6 +709,14 @@ export interface Notifier {
   notify(n: { taskId: string; level: "info" | "warn" | "blocked"; message: string }): Promise<void>;
 }
 
+/**
+ * A desktop notification (milestone 8 item 28): a toast on Windows, nothing elsewhere. Never
+ * throws; a failure is logged once by the adapter.
+ */
+export interface DesktopNotifier {
+  show(n: { title: string; body: string }): Promise<void>;
+}
+
 // Milestone 5 ports (design 4.2).
 
 /** A failure record as listed from the store, with what learning did with it. */

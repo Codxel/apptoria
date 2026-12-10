@@ -216,6 +216,14 @@ export {
   writeRunState,
 } from "./run-state.js";
 export {
+  DAILY_SPEND_ALERT_SHARE,
+  type DesktopAlertKind,
+  DesktopAlerts,
+  type DesktopAlertText,
+  dailySpendAlertText,
+  taskAlertText,
+} from "./runner/desktop-alerts.js";
+export {
   deferBriefly,
   type ExitDeps,
   handleAbandon,

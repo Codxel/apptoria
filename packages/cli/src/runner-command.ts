@@ -21,6 +21,7 @@ import {
   SystemClock,
   secretNeedles,
   tailLines,
+  WindowsToastNotifier,
 } from "@apptoria/adapters";
 import {
   type Lease,
@@ -34,6 +35,7 @@ import {
 } from "@apptoria/core";
 import {
   backfillSpend,
+  DesktopAlerts,
   dailyCapUsd,
   dailyCapWithSource,
   every,
@@ -241,6 +243,25 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
     });
     const clock = new SystemClock();
     const hints = (record: TaskRecord) => nextStepHints(record, commandPrefix(io.env));
+    // Milestone 8 item 28: desktop notifications from the runner (a toast on Windows).
+    const desktopOn = (config.notifications?.desktop ?? true) && env.notificationsOff !== true;
+    const alerts = desktopOn
+      ? new DesktopAlerts({
+          tenantId: env.tenantId,
+          notifier: new WindowsToastNotifier({ log }),
+          clock,
+          prefix: commandPrefix(io.env),
+          ledger: app.ledger,
+          ...(cap !== undefined ? { dailyCapUsd: cap } : {}),
+          hints,
+          log,
+        })
+      : undefined;
+    if (!desktopOn) {
+      log(
+        `Desktop notifications off (${env.notificationsOff === true ? "APPTORIA_NOTIFICATIONS" : "notifications.desktop"}).`,
+      );
+    }
     const housekeeping = new Housekeeping(
       [
         dailyBackupJob({
@@ -296,6 +317,14 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
       liveness: (now) => localLiveness(now),
       enabled: previewConfig.enabled && !env.previewsOff,
       log,
+      ...(alerts
+        ? {
+            onReady: async (taskId: string, previewId: string) => {
+              const record = await app.store.get(env.tenantId, taskId);
+              if (record) await alerts.previewReady(record, previewId);
+            },
+          }
+        : {}),
     });
     try {
       await previews.startup();
@@ -337,6 +366,7 @@ async function foreground(io: Io, options: { slots?: number; once: boolean }): P
           previews,
           // Milestone 7 design 5.5: the repair pass over file turns.
           turns: { tick: () => app.orchestrator.tickTurns(env.tenantId) },
+          ...(alerts ? { alerts } : {}),
         },
         { once: options.once, localStop: () => localStop },
       );

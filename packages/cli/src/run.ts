@@ -316,6 +316,8 @@ Environment:
   APPTORIA_LEARNING      off (or 0, false): no learning step in this session; tasks end done
                          with "learning is off"
   APPTORIA_PREVIEWS      off (or 0, false): no preview is recorded or started in this session
+  APPTORIA_NOTIFICATIONS  off (or 0, false): no desktop notification from the runner (a toast
+                         on Windows when a task waits for you, is blocked, or is done)
   APPTORIA_TURNS         off (or 0, false): no file turns in this session; every approved plan
                          builds at once
   APPTORIA_SYNC          off (or 0, false): no sync in this session; a change whose default
@@ -750,6 +752,10 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
         `sync: ${JSON.stringify(syncSettings(config))}${env.syncOff ? " (off in this session: APPTORIA_SYNC)" : ""}`,
       );
       for (const line of turnSwitchLines(env, config)) io.out(line);
+      const desktop = config.notifications?.desktop ?? true;
+      io.out(
+        `desktop notifications: ${desktop && !env.notificationsOff ? "on (a toast on Windows, sent by the runner)" : "off"}${desktop && env.notificationsOff ? " (off in this session: APPTORIA_NOTIFICATIONS)" : ""}`,
+      );
       const note = config.machines.previewNote;
       io.out(`preview note: ${note.provider}/${note.model}, max $${note.maxBudgetUsd} per note`);
       const writer = config.machines.brainWriter;

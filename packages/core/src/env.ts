@@ -70,6 +70,11 @@ export type RuntimeEnv = {
    */
   previewsOff: boolean;
   /**
+   * `APPTORIA_NOTIFICATIONS` is `0`, `off`, or `false`: no desktop notification from the runner
+   * in this session (milestone 8 item 28).
+   */
+  notificationsOff?: boolean;
+  /**
    * `APPTORIA_TURNS` is `0`, `off`, or `false`: no turn check in this session (milestone 7 design
    * 3.6). Every plan builds at once; existing claims are still released.
    */
@@ -133,6 +138,9 @@ export function loadRuntimeEnv(env: Env, homeDir: string, factoryRoot: string): 
     autoMergeOff: ["0", "off", "false"].includes(value("APPTORIA_AUTO_MERGE")?.toLowerCase() ?? ""),
     learningOff: ["0", "off", "false"].includes(value("APPTORIA_LEARNING")?.toLowerCase() ?? ""),
     previewsOff: ["0", "off", "false"].includes(value("APPTORIA_PREVIEWS")?.toLowerCase() ?? ""),
+    notificationsOff: ["0", "off", "false"].includes(
+      value("APPTORIA_NOTIFICATIONS")?.toLowerCase() ?? "",
+    ),
     turnsOff: ["0", "off", "false"].includes(value("APPTORIA_TURNS")?.toLowerCase() ?? ""),
     syncOff: ["0", "off", "false"].includes(value("APPTORIA_SYNC")?.toLowerCase() ?? ""),
     ...(fakeScript ? { fakeScriptPath: absolute(fakeScript, homeDir) } : {}),

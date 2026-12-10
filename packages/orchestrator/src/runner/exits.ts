@@ -60,6 +60,8 @@ export type ExitDeps = {
   /** The last line of the task's worker log, for the note of a block. */
   lastLogLine?: (taskId: string) => Promise<string | undefined>;
   log?: (line: string) => void;
+  /** Desktop notifications (milestone 8 item 28), when on. */
+  alerts?: { settled(record: TaskRecord): Promise<void> };
 };
 
 /** How long a task waits when another process holds its task lock or it was killed on request. */
@@ -99,8 +101,10 @@ export async function handleExit(deps: ExitDeps, lease: Lease, exit: WorkerExit)
   switch (exit.kind) {
     case "settled": {
       const record = await deps.store.get(deps.tenantId, lease.taskId);
-      if (!record || record.state === "blocked" || isRunnable(record.state)) return;
+      if (!record || isRunnable(record.state)) return;
+      await deps.alerts?.settled(record);
       // blocked was notified by block(); a runnable task was deferred (the daily cap).
+      if (record.state === "blocked") return;
       if (WAITING_STATES.has(record.state) || TERMINAL_STATES.has(record.state)) {
         await deps.notifier.notify({
           taskId: lease.taskId,
@@ -151,6 +155,8 @@ export async function handleAbandon(
         crashLimit: { abandons: abandonCount },
       });
       deps.log?.(`Blocked ${id}: ${note}`);
+      const blocked = await deps.store.get(deps.tenantId, id);
+      if (blocked) await deps.alerts?.settled(blocked);
       return;
     } catch (error) {
       deps.log?.(`Could not block ${id}: ${(error as Error).message}`);

@@ -112,6 +112,17 @@ export const FactoryConfigSchema = z
         defaultByKind: z.partialRecord(z.enum(BUDGET_KINDS), z.number().positive()).optional(),
       })
       .optional(),
+    /** Notifications (milestone 8 item 28). */
+    notifications: z
+      .strictObject({
+        /**
+         * Desktop notifications from the runner (default true): a toast on Windows when a task
+         * waits for the Operator, is blocked, or is done, and when the day's spend passes 80
+         * percent of the daily cap. `APPTORIA_NOTIFICATIONS=off` turns them off for a session.
+         */
+        desktop: z.boolean().optional(),
+      })
+      .optional(),
     /** Supervisor settings (milestone 8 item 18). */
     supervisor: z
       .strictObject({
