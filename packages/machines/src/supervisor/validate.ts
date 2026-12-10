@@ -207,6 +207,18 @@ export async function validateAnalysis(
   }
   errors.push(...(await missingBrainPaths(brainRefs, input.brainExists)));
 
+  // Nothing to change: a closing reason, never with questions.
+  if (output.nothingToChange !== undefined) {
+    if (output.nothingToChange.trim() === "") {
+      errors.push("nothingToChange is empty; give the reason, or leave it out when there is work");
+    }
+    if (output.questions.length > 0) {
+      errors.push(
+        "nothingToChange is set while questions are asked; ask the questions and leave nothingToChange out",
+      );
+    }
+  }
+
   // Closing rule.
   if (input.round >= 3 && output.questions.length > 0 && !output.proposeClosing) {
     errors.push(
@@ -218,6 +230,7 @@ export async function validateAnalysis(
   const fields: Field[] = [
     { where: "summary", text: output.summary },
     { where: "closingNote", text: output.closingNote },
+    { where: "nothingToChange", text: output.nothingToChange },
   ];
   for (const p of output.points) {
     fields.push({ where: `point ${p.id} statement`, text: p.statement });

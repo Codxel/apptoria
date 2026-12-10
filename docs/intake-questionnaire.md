@@ -128,6 +128,7 @@ Format rules (schema-validated):
 - `answer` and `instruction` (milestone 8): `answer` is the one answer field as written; `instruction` is the requester's own words that bind, from the interpretation of a free text answer (see below).
 - `answered_by` and `on_behalf_of` record who answered (in phase 2 the Operator answers on behalf of the Client). They are internal fields and don't appear in the client version.
 - `why_it_matters` appears in both versions, written for the reader. The internal reason (what the factory did or didn't know) only goes in `questionnaire.internal.json`.
+- `no_work_options` (internal, optional): the ids of options that mean nothing is to be built, for example "Nothing more, it already works". When the answer chooses only such options, with no free text of its own, the task closes at once in `done` with the note `Nothing to change: <the question and the option chosen>`; no other model call runs. It never appears in the client version.
 
 Other guidelines:
 

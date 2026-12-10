@@ -73,6 +73,13 @@ export const ASK_CONDITIONS = [
   "   Do not ask what has an obvious standard answer, and do not ask about cosmetic details (exact colors, button copy) unless the requester raised them.",
 ].join("\n");
 
+/**
+ * When a task has nothing to build (repeat trial of milestone 8): the analysis says so and the
+ * task closes without a plan, a build, or a review. Shared by the analyze and light modes.
+ */
+export const NOTHING_TO_CHANGE_RULE =
+  'Nothing to change: when the product already does what the request asks (check it in the repository first), or an answer says that nothing more is wanted, set nothingToChange to a short reason for the requester and ask no questions; the task then closes without a build. Leave nothingToChange out whenever anything is to be built. When a question offers an option that means nothing is to be built (for example "Nothing more, it already works"), list its id in no_work_options; leave no_work_options out otherwise.';
+
 export const ROUND_3_CLOSING_RULE =
   'This is round 3 or later. If anything is still open, set proposeClosing to true, write a closingNote, keep only the questions that still change what gets built, and make every if_unanswered an explicit assumption ("We will assume ...") so the requester can close in one step.';
 
@@ -88,10 +95,11 @@ function analyzeInstructions(round: number, language: string): string {
       "   - question: nothing above resolves it. The point references a question in this output, its resolution may be empty, and that question lists the point in point_ids.",
     ].join("\n"),
     ASK_CONDITIONS,
-    "Each question: type single or multiple, at least one option, a suggestion using option ids (exactly one for single), a free_text label, if_unanswered, why_it_matters written for the requester, and internal_reason describing what the factory knew and did not know. Group questions by topic, highest impact first. New question ids continue from the last one used. Never repeat an answered question; if a free text answer is ambiguous, ask a new, narrower question. Free text wins over a selection when they conflict; an answer's instruction is the requester's own words and binds.",
+    NOTHING_TO_CHANGE_RULE,
+    "Each question: type single or multiple, at least one option, a suggestion using option ids (exactly one for single), a free_text label, if_unanswered, why_it_matters written for the requester, internal_reason describing what the factory knew and did not know, and no_work_options when an option means that nothing is to be built. Group questions by topic, highest impact first. New question ids continue from the last one used. Never repeat an answered question; if a free text answer is ambiguous, ask a new, narrower question. Free text wins over a selection when they conflict; an answer's instruction is the requester's own words and binds.",
     ...(round >= 3 ? [ROUND_3_CLOSING_RULE] : []),
     "Set impact (the cost of getting the point wrong) and areas honestly. Set areaEffect for every point: touches when the task creates or changes what the areas name; excludes when the point states that the task does not change those areas (for example: no users and no payments lists auth and payments with excludes). Set contradictsBrain, with the exact path and an explanation, when the request conflicts with an accepted decision.",
-    `statement, resolution, summary, closingNote, and every question field except internal_reason and point_ids ${fill(CLIENT_SAFE_RULE, { language })} internalNote and internal_reason.`,
+    `statement, resolution, summary, closingNote, nothingToChange, and every question field except internal_reason, point_ids, and no_work_options ${fill(CLIENT_SAFE_RULE, { language })} internalNote and internal_reason.`,
   ];
   return ["<instructions>", ...items.map((text, i) => `${i + 1}. ${text}`), "</instructions>"].join(
     "\n",

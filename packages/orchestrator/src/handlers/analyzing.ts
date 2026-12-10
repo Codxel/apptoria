@@ -1,8 +1,10 @@
 import {
   type Analysis,
   AnalysisSchema,
+  AnswersSchema,
   InternalQuestionnaireSchema,
   isDecisionPath,
+  noWorkAnswer,
   type RunState,
   type Spec,
   SpecSchema,
@@ -42,6 +44,7 @@ import { requireRunState, without, writeRunState } from "../run-state.js";
 import { interpretAnswers } from "./interpret-answers.js";
 import { lightFollowUp, lightStep } from "./light.js";
 import { loadHistory, outputOf, requireAnalysis } from "./load.js";
+import { closeNothingToChange } from "./nothing.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
 
@@ -86,6 +89,14 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
   if (startRound) {
     if (state.roundStatus === "answered" && !(await interpretAnswers(ctx, ws, state.round))) {
       return "park";
+    }
+    // An answer that chose only an option meaning "nothing to build" closes the task now. Never
+    // once increments are built (preview feedback): that work waits for its review and merge.
+    if (state.roundStatus === "answered" && !state.feedbackResume) {
+      const noWork = await noWorkFromAnswers(ctx, state.round);
+      if (noWork !== undefined) {
+        return closeNothingToChange(ctx, "analyzing", { reason: noWork, source: "answer" });
+      }
     }
     // The answers to questions of a light answer go back to a light call, with its analysis.
     if (state.roundStatus === "answered" && state.pendingFeedback === undefined) {
@@ -146,6 +157,14 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
       );
       return "continue";
     }
+    // The Supervisor found nothing to build: no plan, no build, no review (never once
+    // increments are built; the plan step keeps them).
+    if (analysis.nothingToChange !== undefined && !state.feedbackResume) {
+      return closeNothingToChange(ctx, "analyzing", {
+        reason: analysis.nothingToChange,
+        source: "analysis",
+      });
+    }
     const planned = await planStep(ctx, ws, state);
     if (!planned) return "park";
     state = planned;
@@ -156,6 +175,24 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
     return "continue";
   }
   throw new Error(`${ctx.task.id}: unexpected round status ${state.roundStatus} in analyzing`);
+}
+
+/**
+ * The reason to close when the answers of `round` chose only options their questions mark as
+ * meaning nothing is to be built, or undefined.
+ */
+async function noWorkFromAnswers(ctx: Ctx, round: number): Promise<string | undefined> {
+  const answers = AnswersSchema.safeParse(
+    await ctx.d.runLog.readJson(ctx.ref, paths.answers(round)),
+  );
+  const questionnaire = InternalQuestionnaireSchema.safeParse(
+    await ctx.d.runLog.readJson(ctx.ref, paths.questionnaireInternal(round)),
+  );
+  if (!answers.success || !questionnaire.success) return undefined;
+  const hit = noWorkAnswer(questionnaire.data.questions, answers.data.answers);
+  if (!hit) return undefined;
+  const chose = hit.options.map((o) => `"${o}"`).join(", ");
+  return `the answer to ${hit.questionId} (${hit.question}) chose ${chose}`;
 }
 
 /** Runs Supervisor analyze for the open round. Returns false when the task was blocked. */

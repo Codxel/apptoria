@@ -275,7 +275,11 @@ increments, or more than 20 affected files (raised from 2 and 8 during the repea
 UI feature named 13 files and the light answer was thrown away). Built after the repeat trial: a
 question no longer throws the light answer away. The questions are asked from the light analysis,
 and the answers go back to one more light call; only its plan falls back to the full plan step
-when it is over the limits. `new_project` never takes it. Config
+when it is over the limits. `new_project` never takes it. Also built after the repeat trial (task T-0017):
+a task with nothing to build closes by itself in `done` with the note "Nothing to change: <reason>"
+(the analysis says the request is already satisfied, an answer picks an option marked as no work,
+or the builder finished with no file changed on the task branch), with no review, risk gate, or
+merge. Config
 `supervisor.lightPath` (default `true`). The plan record says which path ran.
 
 ### Item 19. A project map made by code

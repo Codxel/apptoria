@@ -23,6 +23,7 @@ import {
   CLIENT_SAFE_RULE,
   historyJson,
   lastQuestionNumber,
+  NOTHING_TO_CHANGE_RULE,
   PLAN_USER,
   planInstructionItems,
   SUPERVISOR_BRAIN_TOOLS,
@@ -44,8 +45,9 @@ function lightInstructions(language: string): string {
     ASK_CONDITIONS,
     "A question goes to the requester, and the answers come back to you with this analysis. Ask only when the conditions above really hold. Each question needs at least one option, a suggestion, a free_text label, if_unanswered, why_it_matters, and internal_reason. Return the plan as well; it is replaced once the answers arrive.",
     "When earlier rounds are given, their answers bind: never ask again what was answered, and an answer's free_text and instruction win over the text of a selected option.",
+    `${NOTHING_TO_CHANGE_RULE} With nothingToChange set, still return the smallest valid plan; it is not used.`,
     "Set impact and areas honestly, and areaEffect for every point: touches when the task creates or changes what the areas name; excludes when the point states that the task does not change those areas. Set contradictsBrain, with the exact path and an explanation, when the request conflicts with an accepted decision.",
-    `In analysis, statement, resolution, summary, and closingNote ${fill(CLIENT_SAFE_RULE, { language })} internalNote. Set proposeClosing to false.`,
+    `In analysis, statement, resolution, summary, closingNote, nothingToChange, and every question field except internal_reason, point_ids, and no_work_options ${fill(CLIENT_SAFE_RULE, { language })} internalNote and internal_reason. Set proposeClosing to false.`,
   ];
   const plan = planInstructionItems(language).map((text) => `plan: ${text}`);
   return [

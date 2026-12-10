@@ -26,6 +26,7 @@ type QuestionLike = {
   type: "single" | "multiple";
   options: { id: string }[];
   suggestion: string[];
+  no_work_options?: string[] | undefined;
 };
 
 function questionIssues(q: QuestionLike): string[] {
@@ -33,6 +34,9 @@ function questionIssues(q: QuestionLike): string[] {
   const ids = q.options.map((o) => o.id);
   if (new Set(ids).size !== ids.length) issues.push("option ids must be unique");
   if (q.suggestion.some((s) => !ids.includes(s))) issues.push("suggestion must use option ids");
+  if ((q.no_work_options ?? []).some((s) => !ids.includes(s))) {
+    issues.push("no_work_options must use option ids");
+  }
   if (q.type === "single" && q.suggestion.length !== 1) {
     issues.push("a single choice question has exactly one suggestion");
   }
@@ -51,6 +55,12 @@ export const InternalQuestionWireSchema = z.strictObject({
   internal_reason: z.string().min(1),
   point_ids: z.array(z.string().regex(/^P\d+$/)).min(1),
   impact: ImpactSchema,
+  /**
+   * Internal: the ids of options that mean nothing is to be built (for example "nothing more,
+   * it already works"). When the requester picks only such options, the task closes with
+   * nothing to change, with no further model call. Absent when no option means that.
+   */
+  no_work_options: z.array(z.string().regex(/^[a-z]$/)).optional(),
 });
 
 export const ClientQuestionSchema = ClientQuestionWireSchema.superRefine(refineQuestion);
@@ -193,4 +203,29 @@ export function validateAnswers(
     if (!seen.has(q.id)) problems.push(`${q.id}: neither answered nor left unanswered`);
   }
   return problems;
+}
+
+/**
+ * Whether the answers say that nothing is to be built (repeat trial of milestone 8): an answer
+ * that selects only options its question lists in `no_work_options`, with no free text and no
+ * instruction of its own (free text goes to the Supervisor, which decides). Returns the first
+ * such answer with the texts of the options chosen, or undefined.
+ */
+export function noWorkAnswer(
+  questions: Pick<InternalQuestion, "id" | "question" | "options" | "no_work_options">[],
+  answers: Pick<Answer, "id" | "selection" | "free_text" | "instruction">[],
+): { questionId: string; question: string; options: string[] } | undefined {
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  for (const answer of answers) {
+    const q = byId.get(answer.id);
+    const noWork = new Set(q?.no_work_options ?? []);
+    if (!q || noWork.size === 0 || answer.selection.length === 0) continue;
+    if ((answer.free_text ?? "").trim() !== "" || (answer.instruction ?? "").trim() !== "") {
+      continue;
+    }
+    if (!answer.selection.every((s) => noWork.has(s))) continue;
+    const options = answer.selection.map((s) => q.options.find((o) => o.id === s)?.text ?? s);
+    return { questionId: q.id, question: q.question, options };
+  }
+  return undefined;
 }

@@ -8,6 +8,12 @@ const analyzeShape = {
   proposeClosing: z.boolean(),
   /** Client-safe note shown when closing with assumptions is proposed. */
   closingNote: z.string().optional(),
+  /**
+   * Client-safe reason, set only when the task has nothing to build: the product already does
+   * what the request asks, or the answers say that nothing more is wanted. The task then closes
+   * without a plan, a build, or a review (repeat trial of milestone 8). Absent otherwise.
+   */
+  nothingToChange: z.string().optional(),
 };
 
 /** What the Product Supervisor returns in analyze mode (wire schema, no refinements). */

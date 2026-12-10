@@ -113,6 +113,8 @@ export const LIGHT_STATUSES = [
    * the answers go back to a light call (decision of the repeat trial: the light work is kept).
    */
   "questions",
+  /** The light analysis says there is nothing to change: the task closes without a plan. */
+  "nothing_to_change",
 ] as const;
 
 /** `01-spec/light/light.json`: what the light path did for a task. */

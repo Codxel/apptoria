@@ -68,6 +68,8 @@ stateDiagram-v2
     automerge --> human_review: merge refused
     merged --> learning: brain writer
     learning --> done
+    analyzing --> done: nothing to change (already satisfied, or the answers want nothing more)
+    verifying --> done: nothing to change (the builder changed no file)
     building --> blocked: budget exhausted or round limit
     approving --> blocked: 3 rounds without approval
     blocked --> building: Operator gives instructions
@@ -88,6 +90,7 @@ Notes:
 - `awaiting_turn` (milestone 7, decision 0026, proposed) waits for another task, not for a human: a task ahead holds a file the plan names. It has no handler, so it has no lease, takes no slot, and spends nothing. It leaves only when its turn comes, the Operator skips it (`apptoria turn T-NNNN --skip`), or it is cancelled. See [File turns](#file-turns) below.
 - `previewing` doesn't block the build and never waits for a server (milestone 6, decision 0025, proposed). See [Previews](#previews) below and [previews.md](previews.md).
 - Any active state may go to `blocked` (budget, duration limit, a step that fails, the leak filter, a security tripwire), and any state that is not terminal may go to `cancelled`. A failed step gets a cause; a cause a retry cannot fix (for example a tool the engine refused or an invalid schema) is not retried, and after the same one twice `apptoria resume` needs `--force` (decision 0018).
+- A task with nothing to build closes by itself in `done` with the note `Nothing to change: <reason>`, and no plan, build, review, risk gate, or merge follows. This happens when the Supervisor's analysis (full or light) says the product already does what the request asks (`nothingToChange`), when an answer chooses only an option the question marks as meaning nothing is to be built (`no_work_options`, internal; an answer with its own free text goes to the Supervisor instead), or, as a safety net, when the builder finishes the last increment with `completed` and the task branch has no file changed against its base (the note then gives the builder's summary). The task's files are freed and its worktree is removed. A fix round with nothing to change after a review keeps its own rule (see [Accepting findings](#accepting-findings)), and once increments are built (preview feedback) the analysis never closes the task this way. `apptoria status` lists it under `done` with the note.
 - Leaving `blocked` (`apptoria resume`, instructions optional), in this order:
   - Blocked while building or verifying, with an approved plan: back to `building` (also for a fix round).
   - Blocked while reviewing or approving after the round limit (`limits.maxApprovalRounds` rounds with changes requested): back to `building` for another fix round with the Operator's instructions; rounds keep their numbers (4, 5, 6) and start a fresh cycle of the limit.

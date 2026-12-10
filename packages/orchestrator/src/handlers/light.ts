@@ -58,7 +58,7 @@ export async function lightStep(
   const { runLog } = ctx.d;
   const previous = await readLightRecord(ctx);
   if (previous) {
-    if (previous.status !== "applied" && previous.status !== "questions") return "full";
+    if (previous.status === "fallback" || previous.status === "failed") return "full";
     await writeRunState(runLog, ctx.ref, {
       ...state,
       round: previous.round ?? 1,
@@ -85,6 +85,10 @@ export async function lightStep(
   const { output, record } = run;
   if (output.analysis.questions.length > 0) {
     await askFromLight(ctx, { round: 1, output, record, finish: run.finish });
+    return "done";
+  }
+  if (output.analysis.nothingToChange !== undefined) {
+    await nothingFromLight(ctx, { round: 1, output, record, finish: run.finish });
     return "done";
   }
   const reasons = lightPlanReasons(output);
@@ -163,6 +167,10 @@ export async function lightFollowUp(
       return "full";
     }
     await askFromLight(ctx, { round, output, record, finish: run.finish, folder });
+    return "done";
+  }
+  if (output.analysis.nothingToChange !== undefined) {
+    await nothingFromLight(ctx, { round, output, record, finish: run.finish, folder });
     return "done";
   }
   const reasons = lightPlanReasons(output);
@@ -333,6 +341,31 @@ async function askFromLight(
     note: `Light analysis reused: ${n} question${n === 1 ? "" : "s"} for the requester asked from it; the full analysis does not run`,
     data: { light: "questions", reused: true, round, questions: n },
   });
+  await writeRunState(ctx.d.runLog, ctx.ref, {
+    ...(await requireRunState(ctx.d.runLog, ctx.ref)),
+    round,
+    roundStatus: "open",
+  });
+}
+
+/**
+ * A light answer that says there is nothing to change: its analysis is round `round` and the run
+ * state is at that round `open`, so the analyzing handler closes the task without a plan.
+ */
+async function nothingFromLight(
+  ctx: Ctx,
+  input: {
+    round: number;
+    output: LightOutput;
+    record: RecordFn;
+    finish: FinishFn;
+    folder?: string;
+  },
+): Promise<void> {
+  const { round, output } = input;
+  await writeLightAnalysis(ctx, round, output);
+  await input.finish(input.folder ?? lightFolder);
+  await input.record("nothing_to_change", []);
   await writeRunState(ctx.d.runLog, ctx.ref, {
     ...(await requireRunState(ctx.d.runLog, ctx.ref)),
     round,

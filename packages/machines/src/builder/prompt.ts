@@ -89,7 +89,7 @@ const APPEND = {
   role: "You implement one increment of an approved spec in this worktree. Do not change scope. If the spec cannot be implemented as written, stop and return status needs_clarification with your questions in scopeQuestions.",
   tdd: "TDD: for each acceptance criterion of this increment, write a failing test first, make it pass with minimal code, then refactor.",
   commit:
-    "Commit your work on the current branch before you finish, using Conventional Commits, for example `feat: add order list`. Commit messages carry no trailers (no Co-Authored-By, Generated with, or session lines) and never mention the task id, tools, agents, or the factory; the factory rewords any that do. Leave the working tree clean: nothing uncommitted.",
+    "Commit your work on the current branch before you finish, using Conventional Commits, for example `feat: add order list`. Commit messages carry no trailers (no Co-Authored-By, Generated with, or session lines) and never mention the task id, tools, agents, or the factory; the factory rewords any that do. Leave the working tree clean: nothing uncommitted. If the product already does everything this work asks, change nothing, make no commit (never an empty one), and say why in summary.",
   traces:
     "Product files never carry the task id (such as T-0042) or the factory name (apptoria): not in test names, comments, docs, or PREVIEW.md. The factory checks every line you add and sends each hit back to you to fix.",
   never:

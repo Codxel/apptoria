@@ -4,6 +4,7 @@ import {
   type CiCheck,
   type CiReport,
   CiReportSchema,
+  type Spec,
   type SyncRecord,
   type Workspace,
 } from "@apptoria/core";
@@ -24,6 +25,7 @@ import { discoverVerification } from "../verify/discover.js";
 import { runChecks } from "../verify/run-checks.js";
 import { isLastAttemptOfCycle } from "./cursor.js";
 import { readSpec } from "./load.js";
+import { closeNothingToChange } from "./nothing.js";
 import { paths } from "./paths.js";
 import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
@@ -149,6 +151,32 @@ export async function noChangeReason(ctx: Ctx, round: number): Promise<string | 
   return `every change of the verdict of round ${round} is covered (${parts.join("; ")})`;
 }
 
+/**
+ * Why the task has nothing to review, or undefined: the last increment is built, the builder
+ * finished (`completed`), the working tree is clean, and the task branch has no file changed
+ * against its base. Only for increments: a fix round that legitimately changes nothing (design
+ * item 5) and a sync round keep their own checks.
+ */
+async function emptyTaskReason(
+  ctx: Ctx,
+  input: {
+    ws: Workspace;
+    spec: Spec;
+    unit: BuildUnit;
+    start: Awaited<ReturnType<typeof unitStart>>;
+  },
+): Promise<string | undefined> {
+  const { ws, spec, unit, start } = input;
+  if (unit.kind !== "increment" || unit.index !== spec.increments.length - 1) return undefined;
+  if (start.sync !== undefined) return undefined;
+  if (!start.report.success || start.report.data.status !== "completed") return undefined;
+  const head = await ctx.d.host.head(ws);
+  if (!head.clean) return undefined;
+  const changed = await ctx.d.host.changedFiles(ws, ws.baseSha);
+  if (changed.length > 0) return undefined;
+  return `the builder made no change: ${start.report.data.summary}`;
+}
+
 /** The three commit-check rules of a sync round (milestone 7 design 6.4), as sentences. */
 async function syncCommitProblems(
   ctx: Ctx,
@@ -224,6 +252,12 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
     report = existing.data;
   } else {
     const start = await unitStart(ctx, unit, state.attempt);
+    // The safety net of the repeat trial (T-0017): the whole task changed no file. No review and
+    // no risk gate for an empty change; the task closes with the builder's reason.
+    const empty = await emptyTaskReason(ctx, { ws, spec, unit, start });
+    if (empty !== undefined) {
+      return closeNothingToChange(ctx, "verifying", { reason: empty, source: "builder" });
+    }
     // Milestone 8 items 24 and 25: the unit's commit messages lose factory traces first, and a
     // reworded commit keeps the product's neutral author.
     const { author } = await commitAuthorFor(ctx, project);

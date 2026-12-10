@@ -245,6 +245,8 @@ describe("supervisor light mode (milestone 8 item 18)", () => {
     expect(c.prompt).toContain("This is analysis round 2.");
     expect(c.prompt).toContain("<earlier_rounds>");
     expect(systemOf(c)).toContain("their answers bind");
+    expect(systemOf(c)).toContain("set nothingToChange");
+    expect(systemOf(c)).toContain("no_work_options");
   });
 
   it("validates both halves and names the half of each error", async () => {
