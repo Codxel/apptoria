@@ -77,6 +77,13 @@ describe("a budget block (point 2)", () => {
       "resume T-0009 to retry",
     );
   });
+
+  it("suggests an amount when an older note has no command", () => {
+    const old = record("blocked", "Budget exhausted: spent $12.78 of $12.50");
+    expect(nextStepHints(old, "apptoria")[0]).toBe(
+      "Run: apptoria resume T-0009 --add-budget 2.50  (the budget ran out; a suggested amount, raise or lower it)",
+    );
+  });
 });
 
 describe("a long question (point 3)", () => {

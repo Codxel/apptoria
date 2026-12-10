@@ -118,6 +118,19 @@ export function nextStepHints(
           `Or: ${prefix} cancel ${id}`,
         ];
       }
+      // A step that the budget cut in the middle, or a block written before milestone 8: the note
+      // has the amounts but no command. Suggest what covers the overrun plus about one step.
+      const exhausted = /Budget exhausted: spent \$(\d+(?:\.\d+)?) of \$(\d+(?:\.\d+)?)/.exec(
+        record.note ?? "",
+      );
+      if (exhausted) {
+        const over = Math.max(0, Number(exhausted[1]) - Number(exhausted[2]));
+        const suggested = (Math.ceil(over * 2 - 1e-9) / 2 + 2).toFixed(2);
+        return [
+          `Run: ${prefix} resume ${id} --add-budget ${suggested}  (the budget ran out; a suggested amount, raise or lower it)`,
+          `Or: ${prefix} cancel ${id}`,
+        ];
+      }
       return [
         `Run: ${prefix} resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>  (or ${prefix} cancel ${id})`,
         // Milestone 8 design item 4: a review finding the Operator considers fine is accepted.
