@@ -7,6 +7,7 @@ import type {
   Task,
   ToolGuard,
 } from "@apptoria/core";
+import { MAX_CAPTURES_PER_ROUND } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
 import { fill, jsonBlock, LANGUAGE_NAMES, RULES_BLOCK } from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
@@ -224,6 +225,8 @@ function planInstructions(language: string): string {
     "Write the spec from the analysis points and nothing else. Do not add scope the points do not support.",
     "Choose the stack with a client-safe reason: the existing codebase first, then the product brain, then the default web stack.",
     "Write verifiable acceptance criteria (ids AC1, AC2, ...), each with checkedBy and the pointIds it covers.",
+    `List captures: the routes a reviewer must see on screen to judge this task, each with viewport (desktop, mobile, or both) and an optional note on what to look at. Use concrete paths only, such as /orders or /orders/42; a dynamic route needs a real id that the seed data has, or it is not listed. At most ${MAX_CAPTURES_PER_ROUND} images: both counts 2. Leave captures empty when the task changes nothing on screen.`,
+    "A criterion checked by screenshot names its route, and that route must be in captures. A state that needs interaction (an open dialog, a sorted column, a filled form) cannot be captured: check it by test.",
     "Split the work into usable increments in build order (ids I1, I2, ...), each listing its criteria and a short description of what to build. Every criterion belongs to at least one increment. Small tasks get exactly one increment.",
     "List affectedFiles: every file you expect to create or change, as a path from the repository root with forward slashes. Name a folder (ending in /) only when this task creates several new files in it that you cannot name yet. Other tasks of this product wait for the files you list, so do not list files you only read, and do not list a parent folder to be safe.",
     "Declare sensitiveAreas (data_model, auth, payments) honestly, and contradictsBrain with the exact path and an explanation for every conflict with an accepted decision.",

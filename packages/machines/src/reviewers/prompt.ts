@@ -12,7 +12,15 @@ import type {
 } from "@apptoria/core";
 import { FINDING_PREFIX } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
-import { fill, jsonBlock, LANGUAGE_NAMES, RULES_BLOCK } from "../prompt-common.js";
+import {
+  fill,
+  jsonBlock,
+  LANGUAGE_NAMES,
+  OPERATOR_DECISIONS_RULE,
+  type OperatorDecisionView,
+  operatorDecisionsBlock,
+  RULES_BLOCK,
+} from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
@@ -67,6 +75,8 @@ const USER = {
   noScreenshots:
     "No screenshots are available ({reason}). Review from the code only and say so in the summary.",
   screenshots: "Screenshots of the running product (absolute paths; open them with Read):",
+  notCaptured:
+    "These pages could not be captured; review them from the code and do not report the missing screenshot as a finding:",
   scope:
     "This change was approved at review round {reviewedRound}. The default branch was merged in since then, and only the files in <changed_files> changed: {files}. Review these files and how they fit the rest of the change. Do not report on files outside the list unless a listed file breaks them. The rest of the change is unchanged since round {reviewedRound} and is in the working directory; read any file you need.",
 };
@@ -77,6 +87,7 @@ export const PROMPT_VERSION = promptVersion(
     RULES_BLOCK,
     JSON.stringify(INSTRUCTIONS),
     JSON.stringify(USER),
+    OPERATOR_DECISIONS_RULE,
   ].join("\n"),
 );
 
@@ -84,6 +95,10 @@ export type ReviewerScreenshots = {
   /** Absolute folder that holds the PNG files. */
   dir: string;
   shots: { file: string; page: string; viewport: string }[];
+  /** Pages that did not load, as "not captured: reason" lines (milestone 8 item 1). */
+  notCaptured?: string[];
+  /** What the plan asked the reviewer to look at on a page, by page name. */
+  notes?: { page: string; route: string; note: string }[];
 };
 
 function specJson(spec: Spec): Record<string, unknown> {
@@ -98,8 +113,8 @@ function specJson(spec: Spec): Record<string, unknown> {
 
 /**
  * One reviewer with a clean context (design 7.1). By construction of the input type it never
- * sees build reports, builder output, transcripts, Operator instructions, other reviewers'
- * findings, or earlier verdicts.
+ * sees build reports, builder output, transcripts, other reviewers' findings, or earlier
+ * verdicts. Since milestone 8 (design item 3) it sees the Operator decisions of the task.
  */
 export function reviewerCall(input: {
   kind: ReviewerKind;
@@ -111,6 +126,8 @@ export function reviewerCall(input: {
   /** This reviewer's own findings of the previous round. */
   previousFindings: Finding[];
   screenshots?: ReviewerScreenshots;
+  /** Every Operator instruction of the task, oldest first (milestone 8 design item 3). */
+  operatorDecisions?: OperatorDecisionView[];
   cwd: string;
   tools: string[];
   guard: ToolGuard;
@@ -164,6 +181,9 @@ export function reviewerCall(input: {
       : []),
     jsonBlock("test_results", tests),
     jsonBlock("previous_findings", input.previousFindings),
+    ...(operatorDecisionsBlock(input.operatorDecisions)
+      ? [operatorDecisionsBlock(input.operatorDecisions)]
+      : []),
     `<diff>\n${input.diff}\n</diff>`,
   ];
   if (visual) {
@@ -175,11 +195,18 @@ export function reviewerCall(input: {
         viewport: s.viewport,
       }));
       blocks.push(`${USER.screenshots}\n${jsonBlock("screenshots", list)}`);
+      if (shots.notes && shots.notes.length > 0) {
+        blocks.push(jsonBlock("capture_notes", shots.notes));
+      }
     } else {
       const reason =
         bundle.ui.screenshotsReason ??
         (bundle.ui.screenshots === "not_applicable" ? "not configured" : bundle.ui.screenshots);
       blocks.push(fill(USER.noScreenshots, { reason }));
+    }
+    const missed = input.screenshots?.notCaptured ?? [];
+    if (missed.length > 0) {
+      blocks.push(`${USER.notCaptured}\n${missed.map((m) => `- ${m}`).join("\n")}`);
     }
   }
 

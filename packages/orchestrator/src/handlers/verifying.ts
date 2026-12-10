@@ -1,4 +1,5 @@
 import {
+  acceptedInRound,
   BuildReportSchema,
   type CiCheck,
   type CiReport,
@@ -9,6 +10,7 @@ import {
 import { writeCost } from "../budget.js";
 import { block, type Ctx, ensureWorkspace, event, loadProject, moveTask } from "../context.js";
 import { recordFailure } from "../learning/failures.js";
+import { readAccepted, readInstructions } from "../operator.js";
 import { afterGreen } from "../preview/advance.js";
 import { requireRunState, writeRunState } from "../run-state.js";
 import { syncRoundOf } from "../sync/carry.js";
@@ -17,6 +19,7 @@ import { runChecks } from "../verify/run-checks.js";
 import { isLastAttemptOfCycle } from "./cursor.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
+import { readReviews, readVerdict } from "./reviewing.js";
 import type { Outcome } from "./types.js";
 import { type BuildUnit, currentUnit } from "./unit.js";
 
@@ -44,7 +47,7 @@ async function commitCheck(
   ws: Workspace,
   unit: BuildUnit,
   attempt: number,
-): Promise<{ check: CiCheck; headSha: string }> {
+): Promise<{ check: CiCheck; headSha: string; noChange?: string }> {
   const unitId = unit.id;
   const started = Date.now();
   const head = await ctx.d.host.head(ws);
@@ -57,10 +60,14 @@ async function commitCheck(
     sync?.reviewedHeadSha ?? (await unitStartSha(ctx, unitId)) ?? report.data?.headShaBefore;
   const commits = startSha ? await ctx.d.host.commitsSince(ws, startSha) : [];
   const problems: string[] = [];
+  let noChange: string | undefined;
   if (commits.length === 0) {
-    problems.push(
-      "No commit since this increment started. Commit your work on the current branch with a Conventional Commit that includes the task id.",
-    );
+    noChange = unit.kind === "fix" && !sync ? await noChangeReason(ctx, unit.round) : undefined;
+    if (noChange === undefined) {
+      problems.push(
+        "No commit since this increment started. Commit your work on the current branch with a Conventional Commit that includes the task id.",
+      );
+    }
   }
   if (!head.clean) {
     problems.push(
@@ -76,9 +83,11 @@ async function commitCheck(
     `HEAD ${head.sha}`,
     `${commits.length} commit(s) since ${startSha ?? "the increment start"}`,
     ...commits.map((c) => `${c.sha.slice(0, 12)} ${c.subject}`),
+    ...(noChange !== undefined ? [`No change needed: ${noChange}`] : []),
   ].join("\n");
   return {
     headSha: head.sha,
+    ...(noChange !== undefined ? { noChange } : {}),
     check: {
       name: "commit",
       status: problems.length === 0 ? "passed" : "failed",
@@ -87,6 +96,41 @@ async function commitCheck(
       ...(problems.length > 0 ? { reason: problems.join(" ") } : {}),
     },
   };
+}
+
+/**
+ * Why a fix unit with no new commit passes (milestone 8 design item 5), or undefined when it
+ * does not: every change the verdict asked for is covered by a finding the Operator accepted or
+ * by an Operator decision recorded after that verdict.
+ */
+export async function noChangeReason(ctx: Ctx, round: number): Promise<string | undefined> {
+  const verdict = await readVerdict(ctx, round);
+  if (verdict?.decision !== "changes_requested" || verdict.decidedBy === "factory") {
+    return undefined;
+  }
+  const reviews = Object.values(await readReviews(ctx, round));
+  const accepted = acceptedInRound(reviews, round, await readAccepted(ctx));
+  const decisions = (await readInstructions(ctx)).filter((i) => (i.afterVerdict ?? 0) >= round);
+  const byAcceptance: string[] = [];
+  let byDecision = 0;
+  for (const change of verdict.changes) {
+    if (change.findingId !== undefined && accepted.has(change.findingId)) {
+      byAcceptance.push(change.findingId);
+    } else if (decisions.length > 0) {
+      byDecision += 1;
+    } else {
+      return undefined;
+    }
+  }
+  const parts = [
+    ...(byAcceptance.length > 0 ? [`accepted by the Operator: ${byAcceptance.join(", ")}`] : []),
+    ...(byDecision > 0
+      ? [
+          `${byDecision} change(s) settled by the Operator decision of ${decisions.at(-1)?.at.slice(0, 10)}`,
+        ]
+      : []),
+  ];
+  return `every change of the verdict of round ${round} is covered (${parts.join("; ")})`;
 }
 
 /** The three commit-check rules of a sync round (milestone 7 design 6.4), as sentences. */
@@ -187,6 +231,7 @@ export async function handleVerifying(ctx: Ctx): Promise<Outcome> {
       commandsResolvedFrom: plan.resolvedFrom,
       checks,
       passed: !checks.some((c) => c.status === "failed"),
+      ...(commit.noChange !== undefined ? { noChange: true, noChangeReason: commit.noChange } : {}),
     });
     await runLog.writeJson(ctx.ref, reportPath, report, "internal");
     await writeCost(runLog, ctx.ref, ctx.task);

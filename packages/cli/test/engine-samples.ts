@@ -38,6 +38,7 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     ],
     increments: [{ id: "I1", title: "Health endpoint", criteria: ["AC1"], usable: true }],
     affectedFiles: ["src/server.js"],
+    captures: [{ route: "/health", viewport: "desktop", note: "The status text" }],
     sensitiveAreas: [],
     contradictsBrain: [],
     language: "en",

@@ -59,6 +59,7 @@ describe("Spec", () => {
     ],
     increments: [{ id: "I1", title: "Endpoint", criteria: ["AC1"], usable: true }],
     affectedFiles: ["src/server.ts"],
+    captures: [],
     sensitiveAreas: [],
     contradictsBrain: [],
   };

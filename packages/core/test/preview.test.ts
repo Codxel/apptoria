@@ -541,6 +541,7 @@ function spec(over: Partial<Spec> = {}): Spec {
       { id: "I3", title: "Edit", criteria: ["AC3"], usable: true, description: "Edit form" },
     ],
     affectedFiles: [],
+    captures: [],
     sensitiveAreas: [],
     contradictsBrain: [],
     ...over,

@@ -140,6 +140,7 @@ export const spec: Spec = {
     { id: "I2", title: "Visibility", criteria: ["AC2"], usable: true },
   ],
   affectedFiles: ["src/orders.ts"],
+  captures: [],
   sensitiveAreas: [],
   contradictsBrain: [],
 };

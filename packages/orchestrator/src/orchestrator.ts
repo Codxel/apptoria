@@ -12,6 +12,7 @@ import {
 import { writeCost } from "./budget.js";
 import { block, event, moveTask, type OrchestratorDeps, refOf, resolveDeps } from "./context.js";
 import { type DriveOptions, drive, withTaskLock } from "./driver.js";
+import { type AcceptInput, type AcceptResult, acceptNow } from "./handlers/accept.js";
 import { submitAnswersNow } from "./handlers/awaiting-answers.js";
 import { LearnRefusedError, runLearning } from "./handlers/closing.js";
 import { nextCycleAttempt } from "./handlers/cursor.js";
@@ -36,6 +37,7 @@ import { readVerdict } from "./handlers/reviewing.js";
 import { recordFailure } from "./learning/failures.js";
 import { type IntakeResult, intakeItem, type PollSummary, pollIntake } from "./learning/intake.js";
 import { learningSwitches } from "./learning/switches.js";
+import { recordInstruction } from "./operator.js";
 import { markTaskPreviewsRemoved } from "./preview/cleanup.js";
 import { type AddFeedbackInput, type AddFeedbackResult, addFeedback } from "./preview/feedback.js";
 import { type PreviewRequestResult, requestPreviewImpl } from "./preview/request.js";
@@ -126,6 +128,13 @@ export type Orchestrator = {
    * afterwards to continue.
    */
   rejectChange(tenantId: string, taskId: string, input: OperatorDecisionInput): Promise<TaskRecord>;
+  /**
+   * The Operator accepts review findings with a reason (milestone 8 design item 4), at `blocked`
+   * or `human_review`. When every change of the current verdict is accepted, a blocked task moves
+   * to `reviewing` and the round's reviews and verdict are reused. Under the task lock. Throws
+   * `AcceptRefusedError` with nothing written. Call `run` afterwards when it moved.
+   */
+  acceptFindings(tenantId: string, taskId: string, input: AcceptInput): Promise<AcceptResult>;
   /**
    * The Operator applies waiting brain entries of a finished task (milestone 5 design 7.2, 7.4):
    * one commit on `factory/brain/T-NNNN`, the brain gate, and a merge commit. Never pushes. Under
@@ -226,6 +235,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         }
         const text = instructions?.trim() || undefined;
         const state = await requireRunState(d.runLog, ctx.ref);
+        if (text !== undefined) {
+          // Milestone 8 design item 3: reviewers and the approver see every instruction.
+          await recordInstruction(ctx, {
+            text,
+            by: d.env.operator,
+            ...(state.blockedFrom !== undefined ? { from: state.blockedFrom } : {}),
+          });
+        }
         const approval = await readApproval(ctx);
         const approved =
           state.planVersion > 0 &&
@@ -290,6 +307,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         });
         await moveTask(ctx, "blocked", "analyzing", "unblocked by the Operator");
       }),
+
+    acceptFindings: (tenantId, taskId, input) =>
+      withTaskLock(d, ref(tenantId, taskId), (ctx, record) => acceptNow(ctx, record, input)),
 
     cancel: (tenantId, taskId, by) =>
       withTaskLock(d, ref(tenantId, taskId), async (ctx, record) => {

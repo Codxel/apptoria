@@ -406,6 +406,7 @@ describe.skipIf(bin === undefined)(
         ],
         increments: [{ id: "I1", title: "Text", criteria: ["AC1"], usable: true }],
         affectedFiles: ["src/components/Welcome.tsx"],
+        captures: [],
         sensitiveAreas: [],
         contradictsBrain: [],
       };
@@ -517,6 +518,7 @@ describe.skipIf(bin === undefined)(
         ],
         increments: [increment],
         affectedFiles: ["src/app/health/page.tsx"],
+        captures: [],
         sensitiveAreas: [],
         contradictsBrain: [],
       };

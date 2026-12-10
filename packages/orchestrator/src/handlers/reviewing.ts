@@ -4,6 +4,9 @@ import {
   blockingFindings,
   type CiReport,
   CiReportSchema,
+  capturePageName,
+  captureTargets,
+  MAX_CAPTURES_PER_ROUND,
   NON_RETRYABLE,
   type Project,
   type ProjectVerifyConfig,
@@ -19,6 +22,7 @@ import {
   ScreenshotRecordSchema,
   type Spec,
   type SyncRecord,
+  sameCaptureTargets,
   type Verdict,
   VerdictSchema,
   type Workspace,
@@ -46,6 +50,7 @@ import {
 } from "../context.js";
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
+import { operatorDecisionViews } from "../operator.js";
 import { splitAllowance } from "../review/allowance.js";
 import { buildReviewBundle, filterDiff, type HostDiff, shapeDiff } from "../review/bundle.js";
 import { planReviewers } from "../review/rerun.js";
@@ -59,11 +64,10 @@ import type { Outcome } from "./types.js";
 
 /** Default parallel reviewer runs (4 means all at once). */
 export const DEFAULT_PARALLEL_REVIEWS = 4;
-/** Most screenshots kept per round (design 10). */
-export const MAX_SCREENSHOTS = 8;
+/** Most screenshots kept per round (design 10, milestone 8 design item 1). */
+export const MAX_SCREENSHOTS = MAX_CAPTURES_PER_ROUND;
 /** How long the product UI may take to answer when `ui.readyTimeoutMs` is not set. */
 export const DEFAULT_UI_READY_TIMEOUT_MS = 60_000;
-const DEFAULT_PAGES = [{ name: "home", path: "/" }];
 
 type Denial = AgentRunResult["deniedToolCalls"][number];
 type UiState = ReviewBundle["ui"];
@@ -163,18 +167,34 @@ function uiState(hasUi: boolean, reason: string, record: ScreenshotRecord | unde
 }
 
 /**
- * Screenshots of the round (design 8.4 step 4): `capture.json` is reused when present; otherwise
- * the capturer runs when the change has a UI, `ui.start` and `ui.url` are set, and the run log
- * is on local disk. Returns undefined when nothing was attempted.
+ * Screenshots of the round (design 8.4 step 4, milestone 8 design items 1 and 7): the plan's
+ * `captures` when it has any, else `ui.pages`, else `/`. `capture.json` is reused only when it
+ * was made for the same pages and the same head; otherwise the capturer runs when the change has
+ * a UI, `ui.start` and `ui.url` are set, and the run log is on local disk. Returns undefined when
+ * nothing was attempted.
  */
 async function screenshotsFor(
   ctx: Ctx,
-  input: { round: number; ws: Workspace; hasUi: boolean; ui: ProjectVerifyConfig["ui"] },
+  input: {
+    round: number;
+    ws: Workspace;
+    headSha: string;
+    hasUi: boolean;
+    ui: ProjectVerifyConfig["ui"];
+    captures: Spec["captures"];
+  },
 ): Promise<ScreenshotRecord | undefined> {
   const { runLog } = ctx.d;
   const recordPath = paths.screenshotRecord(input.round);
+  const targets = captureTargets(input.captures, input.ui?.pages);
   const existing = ScreenshotRecordSchema.safeParse(await runLog.readJson(ctx.ref, recordPath));
-  if (existing.success) return existing.data;
+  if (
+    existing.success &&
+    existing.data.headSha === input.headSha &&
+    sameCaptureTargets(existing.data.targets, targets)
+  ) {
+    return existing.data;
+  }
   const ui = input.ui;
   if (!input.hasUi || ui?.start === undefined || ui.url === undefined) return undefined;
   const dir = await runLog.localDir(ctx.ref, paths.screenshots(input.round));
@@ -187,7 +207,7 @@ async function screenshotsFor(
       cwd: input.ws.path,
       start: ui.start,
       baseUrl: ui.url,
-      pages: ui.pages ?? DEFAULT_PAGES,
+      pages: targets.map((t) => ({ name: t.name, path: t.path, viewports: t.viewports })),
       readyTimeoutMs: ui.readyTimeoutMs ?? DEFAULT_UI_READY_TIMEOUT_MS,
     });
   } catch (error) {
@@ -197,6 +217,7 @@ async function screenshotsFor(
       reason: error instanceof Error ? error.message : String(error),
     };
   }
+  const common = { headSha: input.headSha, targets };
   if (capture.status === "skipped") {
     record = {
       schemaVersion: 1,
@@ -205,6 +226,9 @@ async function screenshotsFor(
       code: capture.code,
       shots: [],
       problems: [],
+      missed: [],
+      notes: [],
+      ...common,
     };
     await event(ctx, {
       type: "notice",
@@ -214,7 +238,7 @@ async function screenshotsFor(
   } else {
     const shots: ScreenshotRecord["shots"] = [];
     for (const shot of capture.shots.slice(0, MAX_SCREENSHOTS)) {
-      const file = `${shot.page}-${shot.viewport}.png`;
+      const file = `${capturePageName(shot.page)}-${shot.viewport}.png`;
       await runLog.writeBytes(
         ctx.ref,
         `${paths.screenshots(input.round)}/${file}`,
@@ -230,10 +254,27 @@ async function screenshotsFor(
         sha256: createHash("sha256").update(shot.png).digest("hex"),
       });
     }
-    record = { schemaVersion: 1, status: "captured", shots, problems: capture.problems };
+    record = {
+      schemaVersion: 1,
+      status: "captured",
+      shots,
+      problems: capture.problems,
+      missed: capture.missed ?? [],
+      notes: capture.notes ?? [],
+      ...(capture.baseUrl !== undefined ? { baseUrl: capture.baseUrl } : {}),
+      ...common,
+    };
+    for (const note of record.notes) {
+      await event(ctx, { type: "notice", step: "review", note: `UI screenshots: ${note}` });
+    }
   }
   await runLog.writeJson(ctx.ref, recordPath, record, "internal");
   return record;
+}
+
+/** "not captured: reason" lines for the reviewers (design item 1). */
+export function notCapturedLines(record: Pick<ScreenshotRecord, "missed">): string[] {
+  return record.missed.map((m) => `${m.page} (${m.viewport}) ${m.url}: not captured: ${m.reason}`);
 }
 
 /**
@@ -295,7 +336,14 @@ async function prepareBundle(
       changedPaths: diff.files.map((f) => f.path),
       criteria: input.spec.acceptanceCriteria,
     });
-    const record = await screenshotsFor(ctx, { round, ws, hasUi: ui.hasUi, ui: plan.ui });
+    const record = await screenshotsFor(ctx, {
+      round,
+      ws,
+      headSha: input.headSha,
+      hasUi: ui.hasUi,
+      ui: plan.ui,
+      captures: input.spec.captures,
+    });
     const built = buildReviewBundle({
       taskId: ctx.task.id,
       round,
@@ -323,9 +371,18 @@ async function prepareBundle(
     );
     const dir = await runLog.localDir(ctx.ref, paths.screenshots(round));
     if (record.success && record.data.shots.length > 0 && dir !== undefined) {
+      const missed = notCapturedLines(record.data);
+      const byPage = new Map((record.data.targets ?? []).map((t) => [t.name, t.path]));
+      const notes = input.spec.captures.flatMap((c) => {
+        if (c.note === undefined) return [];
+        const page = [...byPage.entries()].find(([, path]) => path === c.route)?.[0];
+        return page !== undefined ? [{ page, route: c.route, note: c.note }] : [];
+      });
       screenshots = {
         dir,
         shots: record.data.shots.map((s) => ({ file: s.file, page: s.page, viewport: s.viewport })),
+        ...(missed.length > 0 ? { notCaptured: missed } : {}),
+        ...(notes.length > 0 ? { notes } : {}),
       };
     }
   }
@@ -374,6 +431,7 @@ async function runReviewers(
   const allowanceOf = new Map(split.allowances.map((a) => [a.machine, a.allowanceUsd]));
   const brain = brainTools(ctx, ws);
   const snapshot = await taskBrainView(ctx, ws, "securityReviewer");
+  const operatorDecisions = await operatorDecisionViews(ctx);
 
   const persist = async (done: Finished, shots: ReviewerScreenshots | undefined) => {
     const folder = paths.reviewer(round, done.kind);
@@ -431,6 +489,7 @@ async function runReviewers(
       brain: snapshot,
       previousFindings: input.previous[kind]?.findings ?? [],
       ...(shots ? { screenshots: shots } : {}),
+      ...(operatorDecisions.length > 0 ? { operatorDecisions } : {}),
       cwd: ws.path,
       tools: [...policy.tools],
       guard: guardFor(policy),

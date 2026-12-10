@@ -19,6 +19,7 @@ import {
   loadRuntimeEnv,
   MACHINES,
   MergeDecisionSchema,
+  type OperatorAcceptedFinding,
   type PreviewRow,
   previewSettings,
   type Review,
@@ -30,6 +31,7 @@ import {
   type RunLog,
   RunStateSchema,
   type RuntimeEnv,
+  readOperatorAccepted,
   syncSettings,
   type TaskRecord,
   type TaskRef,
@@ -44,6 +46,7 @@ import {
   readMetas,
   riskSettings,
 } from "@apptoria/orchestrator";
+import { acceptCommand } from "./accept-command.js";
 import { answerCommand } from "./answer-command.js";
 import { backupCommand, lastBackupLine } from "./backup-command.js";
 import { brainCommand, renderBrainWaiting, waitingRows } from "./brain-command.js";
@@ -155,6 +158,14 @@ Commands:
                                 paragraph of your comments, then a fresh review
       --comments "<text>"                       What to change (this or --comments-file is required)
       --comments-file <path>                    The same, read from a text file
+      --foreground                              Continue here, even when a runner runs
+  accept T-NNNN [<id>...]       Accept review findings of the latest round as they are, with a
+                                reason: they are closed for the rest of the task, the approver may
+                                not ask for them again, and a blocked task whose requested changes
+                                are all accepted moves on with no new review. Without ids, list
+                                the findings. A critical security finding cannot be accepted
+      --reason "<text>"                         Why the findings are fine (required with ids)
+      --reason-file <path>                      The same, read from a text file
       --foreground                              Continue here, even when a runner runs
   preview [T-NNNN]              Local previews: every preview, or those of one task with the
                                 note to test and the feedback (served by the background runner
@@ -269,7 +280,7 @@ When the default branch moved, the change is synced with it first (at most 3 tim
 Tasks of one product whose plans name the same files take turns (apptoria turn).
 
 Exit codes for task, resume, answer, plan, and reject: 0 handed to the runner, parked, or
-ready for review, 2 blocked, 3 cancelled. approve: 0 merged or syncing, 2 refused (the task is unchanged). turn: 2 refused (the task does not wait). backup: 0 complete, 2 partial or
+ready for review, 2 blocked, 3 cancelled. approve: 0 merged or syncing, 2 refused (the task is unchanged). accept: 0 recorded or listed, 2 refused (nothing written). turn: 2 refused (the task does not wait). backup: 0 complete, 2 partial or
 the off-machine copy failed (the local backup stands), 1 failed. publish: 0 pushed, up to date,
 or dry run, 2 the remote refused, 1 a check failed. cancel: 1 the running task did not stop within 30 seconds. doctor: 0 ready for a real run, 1 not ready. runner status: 0 running, 4 not
 running. runner stop: 1 still running after the wait. preview: 2 refused (no runner, previews off,
@@ -369,7 +380,12 @@ async function reviewDetails(
   runLog: RunLog,
   ref: TaskRef,
   round: number | undefined,
-): Promise<{ reviews: Review[]; verdict?: Verdict; backlogCount: number }> {
+): Promise<{
+  reviews: Review[];
+  verdict?: Verdict;
+  backlogCount: number;
+  accepted: OperatorAcceptedFinding[];
+}> {
   const read = (path: string) => runLog.readJson(ref, path).catch(() => undefined);
   const reviews: Review[] = [];
   let verdict: Verdict | undefined;
@@ -385,7 +401,8 @@ async function reviewDetails(
   }
   const backlog = (await runLog.readText(ref, RUN_PATHS.backlog).catch(() => undefined)) ?? "";
   const backlogCount = backlog.split("\n").filter((l) => l.trim()).length;
-  return { reviews, ...(verdict ? { verdict } : {}), backlogCount };
+  const accepted = await readOperatorAccepted(runLog, ref);
+  return { reviews, ...(verdict ? { verdict } : {}), backlogCount, accepted };
 }
 
 /** The task's failure records by class, as recorded; undefined when the task has none. */
@@ -626,6 +643,8 @@ async function dispatch(command: string, rest: string[], io: Io): Promise<number
       return approveCommand(rest, io);
     case "reject":
       return rejectCommand(rest, io);
+    case "accept":
+      return acceptCommand(rest, io);
     case "doctor":
       return doctorCommand(rest, io);
     case "cost":

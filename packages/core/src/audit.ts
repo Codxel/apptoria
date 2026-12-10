@@ -88,8 +88,19 @@ export const RunEventSchema = z.strictObject({
   taskId: z.string(),
   tenantId: z.string(),
   projectId: z.string(),
-  /** `turn` (milestone 7 design 3.5): data `status`, `behind`, `paths`, `skippedBy`. */
-  type: z.enum(["transition", "step_started", "step_finished", "hook_denied", "notice", "turn"]),
+  /**
+   * `turn` (milestone 7 design 3.5): data `status`, `behind`, `paths`, `skippedBy`.
+   * `operator.accepted_finding` (milestone 8 design item 4): data `findingId`, `round`, `reason`.
+   */
+  type: z.enum([
+    "transition",
+    "step_started",
+    "step_finished",
+    "hook_denied",
+    "notice",
+    "turn",
+    "operator.accepted_finding",
+  ]),
   from: TaskStateSchema.nullable().optional(),
   to: TaskStateSchema.optional(),
   step: z.string().optional(),
@@ -99,6 +110,40 @@ export const RunEventSchema = z.strictObject({
   data: z.record(z.string(), z.unknown()).optional(),
 });
 export type RunEvent = z.infer<typeof RunEventSchema>;
+
+/**
+ * One line of `operator-instructions.jsonl` (milestone 8 design item 3): an instruction the Operator
+ * gave with `resume --instructions`. Reviewers and the approver read every line, oldest first.
+ */
+export const OperatorInstructionSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  at: z.iso.datetime(),
+  by: z.string(),
+  text: z.string().min(1),
+  /** The state the task was blocked from. */
+  from: TaskStateSchema.optional(),
+  /** The newest verdict round on disk when the decision was recorded. */
+  afterVerdict: z.number().int().min(1).optional(),
+});
+export type OperatorInstruction = z.infer<typeof OperatorInstructionSchema>;
+
+/** Run-log path of the Operator instructions. */
+export const OPERATOR_INSTRUCTIONS_PATH = "operator-instructions.jsonl";
+
+/** The decisions of a raw `operator-instructions.jsonl`, oldest first; torn lines are skipped. */
+export function parseOperatorInstructions(text: string | undefined): OperatorInstruction[] {
+  const out: OperatorInstruction[] = [];
+  for (const line of (text ?? "").split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const parsed = OperatorInstructionSchema.safeParse(JSON.parse(line));
+      if (parsed.success) out.push(parsed.data);
+    } catch {
+      // A torn line is skipped.
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
 
 /** `run.json`: the resume cursor. Lifecycle state itself lives in the task store. */
 export const RunStateSchema = z.strictObject({

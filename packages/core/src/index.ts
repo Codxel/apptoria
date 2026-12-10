@@ -7,6 +7,7 @@ export * from "./backup.js";
 export * from "./brain-change.js";
 export * from "./brain-search.js";
 export * from "./build.js";
+export * from "./captures.js";
 export * from "./config.js";
 export * from "./cost.js";
 export * from "./decision.js";

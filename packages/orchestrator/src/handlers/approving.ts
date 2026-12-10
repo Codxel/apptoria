@@ -1,7 +1,11 @@
 import {
+  acceptedInRound,
+  acceptedReasoning,
+  applyAcceptedToVerdict,
   type BacklogNote,
   BacklogNoteSchema,
   type Finding,
+  type OperatorAcceptedFinding,
   type Review,
   type ReviewerKind,
   ReviewerKindSchema,
@@ -13,6 +17,7 @@ import {
 } from "@apptoria/core";
 import { approverPolicy, guardFor, supervisorPolicy } from "@apptoria/hooks";
 import {
+  type AcceptedFindingView,
   approverCall,
   type FlaggedFinding,
   inScopeFindings,
@@ -34,6 +39,7 @@ import {
 import { recordStepFailure } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { recordFailure } from "../learning/failures.js";
+import { operatorDecisionViews, readAccepted } from "../operator.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { readSpec } from "./load.js";
 import { paths } from "./paths.js";
@@ -250,15 +256,22 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
     return undefined;
   }
 
-  const ruling = await scopeRuling(ctx, { round, spec, ws, reviews });
+  // Milestone 8 design item 4: findings the Operator accepted are closed for the rest of the task.
+  const acceptedRecords = await readAccepted(ctx);
+  const accepted = acceptedInRound(reviews, round, acceptedRecords);
+  const openReviews = withoutFindings(reviews, accepted);
+  const ruling = await scopeRuling(ctx, { round, spec, ws, reviews: openReviews });
   if (!ruling) return undefined;
   const outOfScope = ruling.rulings
     .filter((r) => r.ruling === "out_of_scope")
     .map((r) => r.findingId);
-  const inScope = inScopeFindings(reviews, ruling);
+  const inScope = inScopeFindings(openReviews, ruling);
 
   let verdict: Verdict;
   if (!inScope.some((f) => DECIDE.has(f.severity))) {
+    const settled = allFindings(reviews)
+      .filter((f) => accepted.has(f.id) && DECIDE.has(f.severity))
+      .map((f) => f.id);
     verdict = {
       schemaVersion: 1,
       taskId: ctx.task.id,
@@ -269,7 +282,10 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
       changes: [],
       waived: [],
       outOfScope,
-      reasoning: RULE_APPROVE_REASONING,
+      reasoning:
+        settled.length > 0
+          ? `${RULE_APPROVE_REASONING}. ${acceptedReasoning(settled)}`
+          : RULE_APPROVE_REASONING,
     };
     await runLog.writeJson(ctx.ref, paths.verdict(round), verdict, "internal");
     return verdict;
@@ -286,16 +302,19 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
   const brain = brainTools(ctx, ws);
   const policy = approverPolicy({ mcpTools: brain.mcpTools });
   const { cycleBase } = await requireRunState(runLog, ctx.ref);
+  const operatorDecisions = await operatorDecisionViews(ctx);
   const call = approverCall({
     task: ctx.task,
     spec,
     round,
     maxRounds: ctx.d.config.limits.maxApprovalRounds,
     ...(cycleBase !== undefined ? { cycleBase } : {}),
-    reviews,
+    reviews: openReviews,
     ruling,
     bundle: { ci: bundle?.ci ?? [] },
     previousVerdicts,
+    ...(accepted.size > 0 ? { accepted: acceptedViews(reviews, accepted) } : {}),
+    ...(operatorDecisions.length > 0 ? { operatorDecisions } : {}),
     brain: await taskBrainView(ctx, ws, "approver"),
     cwd: ws.path,
     guard: guardFor(policy),
@@ -329,7 +348,7 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
     await block(ctx, "approving", note);
     return undefined;
   }
-  verdict = {
+  const answered: Verdict = {
     schemaVersion: 1,
     taskId: ctx.task.id,
     round,
@@ -337,10 +356,15 @@ async function decide(ctx: Ctx, round: number): Promise<Verdict | undefined> {
     decision: result.output.decision,
     decidedBy: "approver",
     changes: result.output.changes,
-    waived: result.output.waived,
+    waived: result.output.waived.filter((w) => !accepted.has(w.findingId)),
     outOfScope,
     reasoning: result.output.reasoning,
   };
+  // Code enforces design item 4: changes for accepted findings are removed after the answer.
+  verdict = applyAcceptedToVerdict(answered, accepted);
+  if (verdict !== answered) {
+    await runLog.writeJson(ctx.ref, paths.verdictBeforeAccepted(round), answered, "internal");
+  }
   await runLog.writeJson(ctx.ref, paths.verdict(round), verdict, "internal");
   await finishStep(ctx, folder, call, result);
   if (verdict.decision !== "approve") await recordChangeRequests(ctx, verdict, reviews);
@@ -383,13 +407,73 @@ async function pendingSummary(ctx: Ctx, verdict: Verdict): Promise<string> {
     .join("; ");
 }
 
+/** The reviews without the findings in `ids`. */
+function withoutFindings(reviews: readonly Review[], ids: ReadonlyMap<string, unknown>): Review[] {
+  if (ids.size === 0) return [...reviews];
+  return reviews.map((r) => ({ ...r, findings: r.findings.filter((f) => !ids.has(f.id)) }));
+}
+
+/** The accepted findings of the round as the approver sees them. */
+function acceptedViews(
+  reviews: readonly Review[],
+  accepted: ReadonlyMap<string, OperatorAcceptedFinding>,
+): AcceptedFindingView[] {
+  return allFindings(reviews).flatMap((f) => {
+    const record = accepted.get(f.id);
+    if (!record) return [];
+    return [
+      {
+        id: f.id,
+        reviewer: f.reviewer,
+        severity: f.severity,
+        title: f.title,
+        ...(f.file !== undefined ? { file: f.file } : {}),
+        reason: record.reason,
+      },
+    ];
+  });
+}
+
+/**
+ * A verdict on disk with the changes for findings accepted since it was written removed (design
+ * item 4). The first version is kept in `verdict-N.approver.json`.
+ */
+export async function settleAcceptedVerdict(ctx: Ctx, verdict: Verdict): Promise<Verdict> {
+  if (verdict.decision !== "changes_requested") return verdict;
+  const records = await readAccepted(ctx);
+  if (records.length === 0) return verdict;
+  const reviews = Object.values(await readReviews(ctx, verdict.round));
+  const settled = applyAcceptedToVerdict(verdict, acceptedInRound(reviews, verdict.round, records));
+  if (settled === verdict) return verdict;
+  const { runLog } = ctx.d;
+  if ((await runLog.readJson(ctx.ref, paths.verdictBeforeAccepted(verdict.round))) === undefined) {
+    await runLog.writeJson(
+      ctx.ref,
+      paths.verdictBeforeAccepted(verdict.round),
+      verdict,
+      "internal",
+    );
+  }
+  await runLog.writeJson(ctx.ref, paths.verdict(verdict.round), settled, "internal");
+  await event(ctx, {
+    type: "notice",
+    step: "approve",
+    note:
+      settled.decision === "approve"
+        ? `Verdict of round ${verdict.round}: every requested change was accepted by the Operator; approved by rule`
+        : `Verdict of round ${verdict.round}: changes accepted by the Operator were removed (${settled.changes.length} left)`,
+  });
+  return settled;
+}
+
 /** approving (milestone 2 design 8.4): scope ruling, verdict, then risk or a fix round. */
 export async function handleApproving(ctx: Ctx): Promise<Outcome> {
   const { runLog } = ctx.d;
   const state = await requireRunState(runLog, ctx.ref);
   const round = state.reviewRound ?? 1;
 
-  const verdict = (await readVerdict(ctx, round)) ?? (await decide(ctx, round));
+  const onDisk = await readVerdict(ctx, round);
+  const verdict = onDisk ? await settleAcceptedVerdict(ctx, onDisk) : await decide(ctx, round);
   if (!verdict) return "park";
 
   if (verdict.decision === "approve") {

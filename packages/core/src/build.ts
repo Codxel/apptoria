@@ -64,6 +64,12 @@ export const CiReportSchema = z
     commandsResolvedFrom: z.enum(["brain", "base", "head", "default", "none"]),
     checks: z.array(CiCheckSchema),
     passed: z.boolean(),
+    /**
+     * A fix unit with no new commit that passed because every requested change was accepted by
+     * the Operator or settled by an Operator decision (milestone 8 design item 5).
+     */
+    noChange: z.boolean().optional(),
+    noChangeReason: z.string().optional(),
   })
   .refine((r) => r.passed === !r.checks.some((c) => c.status === "failed"), {
     message: "passed must be true exactly when no check failed",

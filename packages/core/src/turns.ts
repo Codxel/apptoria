@@ -165,7 +165,18 @@ function hasControl(text: string): boolean {
   }
   return false;
 }
-const GLOB = /[*?[{]/;
+const GLOB = /[*?{]/;
+/**
+ * A Next.js route segment kept as a literal folder name (milestone 8 design item 6): `[id]`,
+ * `[...slug]`, or `[[...slug]]`, with a name of letters, digits, `_`, and `-`.
+ */
+export const ROUTE_SEGMENT = /^(?:\[(?:\.\.\.)?[A-Za-z0-9_-]+\]|\[\[\.\.\.[A-Za-z0-9_-]+\]\])$/;
+
+/** True when the path has a glob character (`*`, `?`, `{`) or a `[` outside a route segment. */
+export function hasPlanGlob(path: string): boolean {
+  if (GLOB.test(path)) return true;
+  return path.split("/").some((segment) => segment.includes("[") && !ROUTE_SEGMENT.test(segment));
+}
 
 /**
  * One string of `affectedFiles` as a claim entry, or why it holds nothing (design 5.1). Pure.
@@ -197,7 +208,12 @@ export function normalizePlanPath(
     folder = true;
   }
   while (p.startsWith("./")) p = p.slice(2);
-  if (GLOB.test(p)) return refuse("invalid", "globs are not allowed; name files or a folder");
+  if (hasPlanGlob(p)) {
+    return refuse(
+      "invalid",
+      "globs are not allowed; name files or a folder ([id], [...slug], and [[...slug]] route folders are fine)",
+    );
+  }
   // Step 4 (before the segment checks: `.` is the repository root, not a bad segment).
   const segments = p.split("/").filter((s) => s !== ".");
   p = segments.join("/");

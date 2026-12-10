@@ -66,10 +66,16 @@ export type SyncFixItem = {
 /** One item of a fix round. */
 export type FixItem = FindingFixItem | OperatorFixItem | SyncFixItem;
 
-/** What one builder run works on: an increment of the spec or a fix round after review. */
+/** A low or info finding the reviewers saw, shown to the builder only (milestone 8 item 3). */
+export type NotedFinding = { findingId: string; file?: string; line: string };
+
+/**
+ * What one builder run works on: an increment of the spec or a fix round after review. A fix
+ * round may carry `alsoNoted`: the round's low and info findings, which stay optional.
+ */
 export type BuilderUnit =
   | { kind: "increment"; index: number }
-  | { kind: "fix"; round: number; changes: FixItem[] };
+  | { kind: "fix"; round: number; changes: FixItem[]; alsoNoted?: NotedFinding[] };
 
 const APPEND = {
   conventions:
@@ -133,6 +139,8 @@ const USER = {
   fixIntro:
     "Fix the review findings below for task {taskId}. This is fix round {round}, build attempt {attempt}. All increments of the spec are already built.",
   fixes: "The review findings to fix, highest priority first:",
+  alsoNoted:
+    "Also noted by the reviewers (low or info). They do not block; fix one only when it is small and inside the files you already change:",
   syncIntro:
     "Integrate the default branch into the change of task {taskId}. This is sync round {round}, build attempt {attempt}. All increments of the spec are already built.",
   syncWhat:
@@ -325,6 +333,12 @@ export function builderCall(input: {
       `${USER.spec}\n${jsonBlock("spec", input.spec)}`,
       `${USER.fixes}\n${jsonBlock("review_fixes", unit.changes)}`,
     );
+    if (unit.alsoNoted && unit.alsoNoted.length > 0) {
+      const lines = unit.alsoNoted.map(
+        (n) => `- ${n.findingId}${n.file ? ` ${n.file}` : ""}: ${n.line}`,
+      );
+      unitBlocks.push(`${USER.alsoNoted}\n<also_noted>\n${lines.join("\n")}\n</also_noted>`);
+    }
   }
 
   const prompt = [

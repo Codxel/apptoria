@@ -1,4 +1,9 @@
-export { approverCall, PROMPT_VERSION as APPROVER_PROMPT_VERSION } from "./approver/prompt.js";
+export {
+  type AcceptedFindingView,
+  approverCall,
+  PROMPT_VERSION as APPROVER_PROMPT_VERSION,
+  withoutAccepted,
+} from "./approver/prompt.js";
 export { type ApproverOutput, ApproverOutputSchema } from "./approver/schema.js";
 export { inScopeFindings, validateVerdict } from "./approver/validate.js";
 export {
@@ -25,6 +30,7 @@ export {
   builderCall,
   type FindingFixItem,
   type FixItem,
+  type NotedFinding,
   type OperatorFixItem,
   PREVIEW_CONVENTION,
   PROMPT_VERSION as BUILDER_PROMPT_VERSION,
@@ -49,6 +55,11 @@ export {
   MAX_NOTE_TITLE_CHARS,
   validatePreviewNote,
 } from "./preview-note/validate.js";
+export {
+  OPERATOR_DECISIONS_RULE,
+  type OperatorDecisionView,
+  operatorDecisionsBlock,
+} from "./prompt-common.js";
 export { promptVersion } from "./prompt-version.js";
 export {
   PROMPT_VERSION as REVIEWER_PROMPT_VERSION,

@@ -37,7 +37,12 @@ export function appendCapped(file: string, text: string | Buffer, maxBytes: numb
 }
 
 export type DevServerStart =
-  | { ok: true; server: DevServer }
+  | {
+      ok: true;
+      server: DevServer;
+      /** The URL that answered: `probeUrl` (or `baseUrl`), or `fallbackProbeUrl`. */
+      url: string;
+    }
   | { ok: false; code: "start_failed" | "not_ready" | "error"; reason: string };
 
 /** `PORT` for the server: the explicit port of the base URL, when it has one. */
@@ -100,6 +105,11 @@ export async function startDevServer(input: {
   pollMs?: number;
   env?: Record<string, string>;
   probeUrl?: string;
+  /**
+   * Polled after `probeUrl` (milestone 8 design item 7): the product's own URL, for a start
+   * command that ignores `PORT`. Only pass it when nothing answered there before the start.
+   */
+  fallbackProbeUrl?: string;
   logFile?: string;
   logMaxBytes?: number;
 }): Promise<DevServerStart> {
@@ -187,14 +197,19 @@ export async function startDevServer(input: {
       await stop();
       return { ok: false, code: "error", reason: "cancelled while the UI server was starting" };
     }
-    if (await answers(probeUrl)) {
+    const answered = (await answers(probeUrl))
+      ? probeUrl
+      : input.fallbackProbeUrl !== undefined && (await answers(input.fallbackProbeUrl))
+        ? input.fallbackProbeUrl
+        : undefined;
+    if (answered !== undefined) {
       const pid = child.pid;
       const server: DevServer = {
         stop,
         exited: exitedPromise.then(() => ({ code: exited?.code ?? null })),
         ...(pid !== undefined ? { pid } : {}),
       };
-      return { ok: true, server };
+      return { ok: true, server, url: answered };
     }
     if (Date.now() - started >= input.readyTimeoutMs) {
       await stop();

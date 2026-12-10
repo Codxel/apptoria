@@ -112,6 +112,12 @@ export function nextStepHints(
     case "blocked":
       return [
         `Run: ${prefix} resume ${id} to retry, optionally with --instructions "<what to change>" or --instructions-file <path>  (or ${prefix} cancel ${id})`,
+        // Milestone 8 design item 4: a review finding the Operator considers fine is accepted.
+        ...(/review rounds without approval|No commit since/.test(record.note ?? "")
+          ? [
+              `Or, when a finding is fine as it is: ${prefix} accept ${id} to list them, then ${prefix} accept ${id} <findingId> --reason "<why>"`,
+            ]
+          : []),
       ];
     default:
       return [];

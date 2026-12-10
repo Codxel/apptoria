@@ -1,4 +1,5 @@
 import {
+  acceptedInRound,
   type BuilderOutput,
   BuildReportSchema,
   builderMovedDefaultBranch,
@@ -15,6 +16,7 @@ import {
   builderCall,
   type FixItem,
   type MachineResult,
+  type NotedFinding,
   type SyncFixItem,
 } from "@apptoria/machines";
 import {
@@ -34,6 +36,7 @@ import {
 import { recordStepFailure, stepFailureNote } from "../failure-note.js";
 import { taskBrainView } from "../learning/brain-view.js";
 import { recordFailure } from "../learning/failures.js";
+import { readAccepted } from "../operator.js";
 import { requireRunState } from "../run-state.js";
 import { syncRoundOf, writeSyncRecord } from "../sync/carry.js";
 import { dropPendingApproval, ensureSyncMerge } from "../sync/sync.js";
@@ -141,9 +144,12 @@ async function builderUnit(
   const byId = new Map(
     reviews.flatMap((r) => r.findings.map((f) => [f.id, { ...f, reviewer: r.reviewer }] as const)),
   );
+  // Milestone 8 design item 4: a finding the Operator accepted is not sent to the builder.
+  const accepted = acceptedInRound(reviews, unit.round, await readAccepted(ctx));
   const changes: FixItem[] = [];
   const unknown: string[] = [];
   for (const change of verdict.changes) {
+    if (change.findingId !== undefined && accepted.has(change.findingId)) continue;
     if (verdict.decidedBy === "operator" && change.findingId === undefined) {
       // An Operator change request (`apptoria reject`): one paragraph of the comments.
       changes.push({ source: "operator", instruction: change.instruction });
@@ -172,7 +178,38 @@ async function builderUnit(
       note: `${unit.id}: the verdict of round ${unit.round} cites findings that are not in its reviews: ${summarize(unknown)}`,
     };
   }
-  return { ok: true, unit: { kind: "fix", round: unit.round, changes } };
+  const asked = new Set(verdict.changes.map((c) => c.findingId));
+  const alsoNoted: NotedFinding[] = [...byId.values()]
+    .filter(
+      (f) =>
+        (f.severity === "low" || f.severity === "info") &&
+        !asked.has(f.id) &&
+        !accepted.has(f.id) &&
+        !verdict.outOfScope.includes(f.id),
+    )
+    .slice(0, MAX_ALSO_NOTED)
+    .map((f) => ({
+      findingId: f.id,
+      ...(f.file !== undefined ? { file: f.file } : {}),
+      line: oneLine(f.title),
+    }));
+  return {
+    ok: true,
+    unit: {
+      kind: "fix",
+      round: unit.round,
+      changes,
+      ...(changes.length > 0 && alsoNoted.length > 0 ? { alsoNoted } : {}),
+    },
+  };
+}
+
+/** Low and info findings shown to the builder of a fix round (milestone 8 design item 3). */
+export const MAX_ALSO_NOTED = 20;
+
+function oneLine(text: string, max = 160): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 3)}...` : line;
 }
 
 function failedOutput(
@@ -213,6 +250,17 @@ export async function handleBuilding(ctx: Ctx): Promise<Outcome> {
   if (!builder.ok) {
     await block(ctx, "building", builder.note);
     return "park";
+  }
+  if (builder.unit.kind === "fix" && builder.unit.changes.length === 0) {
+    // Milestone 8 design items 4 and 5: every requested change was accepted by the Operator, so
+    // there is nothing to build; verification records the unit as a fix with no change.
+    await event(ctx, {
+      type: "notice",
+      step: "build",
+      note: `${unit.id}: every requested change was accepted by the Operator; nothing to build`,
+    });
+    await moveTask(ctx, "building", "verifying", `${unit.id}: nothing to build`);
+    return "continue";
   }
   const allowed = await gate(ctx, "building");
   if (!allowed.ok) return "park";

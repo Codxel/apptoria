@@ -608,6 +608,11 @@ export type ScreenshotCapture =
       status: "captured";
       shots: { page: string; viewport: "desktop" | "mobile"; url: string; png: Uint8Array }[];
       problems: string[];
+      /** Pages that did not load (non-2xx, timeout), with the reason (milestone 8 item 1). */
+      missed?: { page: string; viewport: "desktop" | "mobile"; url: string; reason: string }[];
+      /** The base URL the pages were opened at (milestone 8 item 7). */
+      baseUrl?: string;
+      notes?: string[];
     }
   | { status: "skipped"; code: ScreenshotSkipCode; reason: string };
 
@@ -617,7 +622,8 @@ export interface ScreenshotCapturer {
     cwd: string;
     start: string;
     baseUrl: string;
-    pages: { name: string; path: string }[];
+    /** Pages to open; without `viewports`, both desktop and mobile. */
+    pages: { name: string; path: string; viewports?: ("desktop" | "mobile")[] }[];
     readyTimeoutMs: number;
     signal?: AbortSignal;
   }): Promise<ScreenshotCapture>;

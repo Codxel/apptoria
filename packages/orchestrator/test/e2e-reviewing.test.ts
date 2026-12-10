@@ -21,6 +21,7 @@ import {
   ref,
   reviewerReply,
   simpleHandlers,
+  spec,
   startTask,
   stateSequence,
   testConfig,
@@ -417,6 +418,69 @@ describe("end-to-end reviewing (milestone 2 design 9)", { timeout: 120_000 }, ()
     expect(security?.additionalDirectories).toBeUndefined();
     const review = ReviewSchema.parse(await readJson(h, id, "04-review/round-1/ui/review.json"));
     expect(review.evidence).toBe("diff_and_screenshots");
+  });
+
+  it("captures the plan's routes and tells the reviewers which pages were not captured (milestone 8 item 1)", async () => {
+    const { capturer, calls } = capturerOf({
+      status: "captured",
+      shots: [
+        {
+          page: "orders-42",
+          viewport: "desktop",
+          url: "http://127.0.0.1:5001/orders/42",
+          png: PNG,
+        },
+      ],
+      problems: ["orders-42 (mobile) http://127.0.0.1:5001/orders/42: HTTP 500"],
+      missed: [
+        {
+          page: "orders-42",
+          viewport: "mobile",
+          url: "http://127.0.0.1:5001/orders/42",
+          reason: "HTTP 500",
+        },
+      ],
+      baseUrl: "http://127.0.0.1:5001",
+      notes: [],
+    });
+    const planned = spec(1, {
+      captures: [{ route: "/orders/42", viewport: "both", note: "The order total" }],
+      acceptanceCriteria: [
+        {
+          id: "AC1",
+          text: "Criterion 1 holds",
+          checkedBy: "screenshot",
+          pointIds: ["P1"],
+          route: "/orders/42",
+        },
+      ],
+    });
+    const h = await harness({
+      repoFiles: UI_CONFIG,
+      screenshots: capturer,
+      handlers: {
+        ...simpleHandlers(buildStep(passingFiles(1))),
+        "supervisor:plan": () => ({ structuredOutput: planned }),
+      },
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("human_review");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.pages).toEqual([
+      { name: "orders-42", path: "/orders/42", viewports: ["desktop", "mobile"] },
+    ]);
+    const capture = ScreenshotRecordSchema.parse(
+      await readJson(h, id, "04-review/round-1/screenshots/capture.json"),
+    );
+    expect(capture.targets).toEqual(calls[0]?.pages);
+    expect(capture.headSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(capture.missed).toHaveLength(1);
+    expect(capture.baseUrl).toBe("http://127.0.0.1:5001");
+    expect(capture.shots.map((s) => s.file)).toEqual(["orders-42-desktop.png"]);
+    const ui = h.runner.requests.find((r) => r.machine === "uiReviewer") as AgentRunRequest;
+    expect(ui.prompt).toContain("orders-42-desktop.png");
+    expect(ui.prompt).toContain("not captured: HTTP 500");
+    expect(ui.prompt).toContain("The order total");
   });
 
   it("records a skipped capture with a notice and reviews code-only (test 7)", async () => {

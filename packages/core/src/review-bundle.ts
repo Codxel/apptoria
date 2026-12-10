@@ -94,5 +94,32 @@ export const ScreenshotRecordSchema = z.strictObject({
     }),
   ),
   problems: z.array(z.string()),
+  /** The head the screenshots show (milestone 8 design item 1). Absent in older records. */
+  headSha: z.string().optional(),
+  /** The pages the capture used, in order; a record is reused only for the same list. */
+  targets: z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        path: z.string(),
+        viewports: z.array(z.enum(["desktop", "mobile"])),
+      }),
+    )
+    .optional(),
+  /** Pages that did not load (non-2xx, timeout), each with its reason. */
+  missed: z
+    .array(
+      z.strictObject({
+        page: z.string(),
+        viewport: z.enum(["desktop", "mobile"]),
+        url: z.string(),
+        reason: z.string(),
+      }),
+    )
+    .default([]),
+  /** The base URL the pages were opened at (a free port, design item 7). */
+  baseUrl: z.string().optional(),
+  /** Remarks about the capture, for example that the start command ignored `PORT`. */
+  notes: z.array(z.string()).default([]),
 });
 export type ScreenshotRecord = z.infer<typeof ScreenshotRecordSchema>;

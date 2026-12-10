@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BrainContradictionSchema, LanguageSchema } from "./analysis.js";
+import { CaptureSchema, captureProblems } from "./captures.js";
 
 export const AcceptanceCriterionSchema = z.object({
   id: z.string().regex(/^AC\d+$/),
@@ -8,6 +9,8 @@ export const AcceptanceCriterionSchema = z.object({
   checkedBy: z.enum(["test", "screenshot", "manual"]),
   /** Analysis points this criterion covers. */
   pointIds: z.array(z.string()).default([]),
+  /** The route a `screenshot` criterion is checked on; it must be in the spec's `captures`. */
+  route: z.string().optional(),
 });
 
 export const IncrementSchema = z.object({
@@ -31,6 +34,8 @@ export const SpecSchema = z.object({
   acceptanceCriteria: z.array(AcceptanceCriterionSchema).min(1),
   increments: z.array(IncrementSchema).min(1),
   affectedFiles: z.array(z.string()),
+  /** Routes the reviewers must see on screen (milestone 8 design item 1). */
+  captures: z.array(CaptureSchema).default([]),
   sensitiveAreas: z.array(z.enum(["data_model", "auth", "payments"])).default([]),
   contradictsBrain: z.array(BrainContradictionSchema).default([]),
   language: LanguageSchema.optional(),
@@ -41,8 +46,13 @@ export type Spec = z.infer<typeof SpecSchema>;
 export const SupervisorPlanOutputSchema = SpecSchema.omit({ schemaVersion: true, taskId: true });
 export type SupervisorPlanOutput = z.infer<typeof SupervisorPlanOutputSchema>;
 
-/** Semantic checks on a spec. Returns a list of problems (empty when valid). */
-export function validateSpec(spec: Pick<Spec, "acceptanceCriteria" | "increments">): string[] {
+/**
+ * Semantic checks on a spec. Returns a list of problems (empty when valid). With `captures`, the
+ * capture rules of milestone 8 (design items 1 and 2) apply too.
+ */
+export function validateSpec(
+  spec: Pick<Spec, "acceptanceCriteria" | "increments"> & { captures?: Spec["captures"] },
+): string[] {
   const problems: string[] = [];
   const criterionIds = spec.acceptanceCriteria.map((c) => c.id);
   if (new Set(criterionIds).size !== criterionIds.length) {
@@ -67,6 +77,7 @@ export function validateSpec(spec: Pick<Spec, "acceptanceCriteria" | "increments
   for (const id of criterionIds) {
     if (!covered.has(id)) problems.push(`${id} is not covered by any increment`);
   }
+  problems.push(...captureProblems(spec));
   return problems;
 }
 

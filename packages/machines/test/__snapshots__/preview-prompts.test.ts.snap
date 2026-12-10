@@ -72,6 +72,7 @@ The approved spec:
   "affectedFiles": [
     "src/orders.ts"
   ],
+  "captures": [],
   "sensitiveAreas": [],
   "contradictsBrain": []
 }
@@ -110,7 +111,7 @@ This task has previews: the requester tries the app after verified increments. M
 - \`PREVIEW.md\` at the repository root lists the test users and what the sample data contains.
 - A preview does not read \`.env\` files. Settings come from the environment and from defaults in the code.
 If these already exist, keep them working.",
-  "promptVersion": "6109a36f1d45",
+  "promptVersion": "e02e2550ba3d",
 }
 `;
 
@@ -263,6 +264,6 @@ These increments are already built and verified. Return them first and unchanged
 </built_increments>
 
 Write the client-facing fields in English.",
-  "promptVersion": "ee5ef2e1b581",
+  "promptVersion": "bb1c8343f605",
 }
 `;

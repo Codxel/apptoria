@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import type { ScreenshotCapture, ScreenshotCapturer } from "@apptoria/core";
-import { type DevServerStart, startDevServer } from "./dev-server.js";
+import { PREVIEW_DEFAULTS, type ScreenshotCapture, type ScreenshotCapturer } from "@apptoria/core";
+import { answers, type DevServerStart, startDevServer } from "./dev-server.js";
 
 /**
  * The few parts of `playwright-core` the capturer uses. Declared here so this package builds and
@@ -38,6 +39,7 @@ export type DriverContext = {
   close(): Promise<void>;
 };
 export type DriverPage = {
+  /** Playwright resolves with the main response (`status()`), or null for some navigations. */
   goto(url: string, options: { waitUntil: "load"; timeout: number }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
   evaluate(expression: string): Promise<unknown>;
@@ -301,6 +303,53 @@ function message(error: unknown): string {
   return text.split("\n")[0]?.trim() || "unknown error";
 }
 
+/** The HTTP status of a `goto` result, when it has one. */
+function responseStatus(response: unknown): number | undefined {
+  if (typeof response !== "object" || response === null) return undefined;
+  const status = (response as { status?: unknown }).status;
+  if (typeof status !== "function") return undefined;
+  const value = (status as () => unknown).call(response);
+  return typeof value === "number" ? value : undefined;
+}
+
+/** How many times a port in the preview range is drawn again before giving up. */
+const PORT_DRAWS = 10;
+
+/** One free loopback port from the OS (listen on port 0, read it, close). */
+export function osFreePort(): Promise<number> {
+  return new Promise((resolvePromise, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolvePromise(port));
+    });
+  });
+}
+
+/**
+ * A free port for the capture server (milestone 8 design item 7), never one in `avoid` (the
+ * preview ports). Undefined when the OS gives none outside it.
+ */
+export async function freeCapturePort(
+  avoid: readonly [number, number] = PREVIEW_DEFAULTS.portRange,
+  draw: () => Promise<number> = osFreePort,
+): Promise<number | undefined> {
+  for (let i = 0; i < PORT_DRAWS; i++) {
+    const port = await draw();
+    if (port > 0 && (port < avoid[0] || port > avoid[1])) return port;
+  }
+  return undefined;
+}
+
+/** `baseUrl` with another port, without a trailing slash. */
+export function withPort(baseUrl: string, port: number): string {
+  const url = new URL(baseUrl);
+  url.port = String(port);
+  return url.toString().replace(/\/+$/, "");
+}
+
 export type PlaywrightScreenshotCapturerOptions = {
   /** `<home>/browsers` (decision 0015). */
   browsersDir: string;
@@ -316,6 +365,11 @@ export type PlaywrightScreenshotCapturerOptions = {
   baseEnv?: Record<string, string | undefined>;
   /** Test seam: server poll interval in ms. */
   pollMs?: number;
+  /**
+   * Test seam: the port the capture server gets (design item 7). Defaults to a free port from the
+   * OS outside the preview ports; undefined keeps the product's own URL.
+   */
+  pickPort?: () => Promise<number | undefined>;
 };
 
 /**
@@ -390,20 +444,33 @@ export class PlaywrightScreenshotCapturer implements ScreenshotCapturer {
       };
     }
 
-    // 3. Server, 4. pages, 5. always stop the server tree.
+    // 3. Server on a free port (design item 7), 4. pages, 5. always stop the server tree.
     let started: DevServerStart | undefined;
     try {
+      const notes: string[] = [];
+      const own = input.baseUrl.replace(/\/+$/, "");
+      const port = await (this.options.pickPort ?? (() => freeCapturePort()))();
+      const freeUrl = port !== undefined ? withPort(own, port) : own;
+      if (port === undefined) notes.push(`no free port was found; used ${own}`);
+      // The product's own URL is a fallback only when nothing answered there before the start, so
+      // a server another program left running is never captured.
+      const fallback = freeUrl !== own && !(await answers(own, 1000)) ? own : undefined;
       started = await startDevServer({
         cwd: input.cwd,
         command: input.start,
-        baseUrl: input.baseUrl,
+        baseUrl: freeUrl,
+        ...(fallback !== undefined ? { fallbackProbeUrl: fallback } : {}),
         readyTimeoutMs: input.readyTimeoutMs,
         tempDir,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.options.pollMs !== undefined ? { pollMs: this.options.pollMs } : {}),
       });
       if (!started.ok) return { status: "skipped", code: started.code, reason: started.reason };
-      return await this.shoot(browser, input);
+      if (started.url !== freeUrl) {
+        notes.push(`the start command ignored PORT=${port}; used ${started.url}`);
+      }
+      const shot = await this.shoot(browser, { ...input, baseUrl: started.url });
+      return shot.status === "captured" ? { ...shot, baseUrl: started.url, notes } : shot;
     } catch (error) {
       return { status: "skipped", code: "error", reason: `screenshots failed: ${message(error)}` };
     } finally {
@@ -417,9 +484,14 @@ export class PlaywrightScreenshotCapturer implements ScreenshotCapturer {
     input: Parameters<ScreenshotCapturer["capture"]>[0],
   ): Promise<ScreenshotCapture> {
     const shots: Extract<ScreenshotCapture, { status: "captured" }>["shots"] = [];
+    const missed: NonNullable<Extract<ScreenshotCapture, { status: "captured" }>["missed"]> = [];
     const problems: string[] = [];
     const base = input.baseUrl.replace(/\/+$/, "");
     for (const viewport of ["desktop", "mobile"] as const) {
+      const pages = input.pages.filter((p) =>
+        (p.viewports ?? ["desktop", "mobile"]).includes(viewport),
+      );
+      if (pages.length === 0) continue;
       const size = VIEWPORTS[viewport];
       const context = await browser.newContext({
         viewport: size,
@@ -429,7 +501,7 @@ export class PlaywrightScreenshotCapturer implements ScreenshotCapturer {
         await context.route("**/*", (route) =>
           isLoopbackUrl(route.request().url()) ? route.continue() : route.abort(),
         );
-        for (const page of input.pages) {
+        for (const page of pages) {
           if (input.signal?.aborted) {
             problems.push("cancelled");
             break;
@@ -437,7 +509,18 @@ export class PlaywrightScreenshotCapturer implements ScreenshotCapturer {
           const url = `${base}${page.path}`;
           try {
             const tab = await context.newPage();
-            await tab.goto(url, { waitUntil: "load", timeout: NAVIGATION_TIMEOUT_MS });
+            const response = await tab.goto(url, {
+              waitUntil: "load",
+              timeout: NAVIGATION_TIMEOUT_MS,
+            });
+            const status = responseStatus(response);
+            if (status !== undefined && (status < 200 || status >= 300) && status !== 304) {
+              // Design item 1: recorded for the reviewers, never a failure of the step.
+              const reason = `HTTP ${status}`;
+              missed.push({ page: page.name, viewport, url, reason });
+              problems.push(`${page.name} (${viewport}) ${url}: ${reason}`);
+              continue;
+            }
             await tab.waitForTimeout(SETTLE_MS);
             const scrolled = Number(
               await tab.evaluate(
@@ -454,6 +537,7 @@ export class PlaywrightScreenshotCapturer implements ScreenshotCapturer {
             });
             shots.push({ page: page.name, viewport, url, png });
           } catch (error) {
+            missed.push({ page: page.name, viewport, url, reason: message(error) });
             problems.push(`${page.name} (${viewport}) ${url}: ${message(error)}`);
           }
         }
@@ -468,6 +552,6 @@ export class PlaywrightScreenshotCapturer implements ScreenshotCapturer {
         reason: `no page could be captured: ${problems.join("; ") || "no pages"}`,
       };
     }
-    return { status: "captured", shots, problems };
+    return { status: "captured", shots, problems, missed };
   }
 }

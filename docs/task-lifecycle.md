@@ -71,7 +71,7 @@ stateDiagram-v2
     building --> blocked: budget exhausted or round limit
     approving --> blocked: 3 rounds without approval
     blocked --> building: Operator gives instructions
-    blocked --> reviewing: retry a failed review or approval step
+    blocked --> reviewing: retry a failed review or approval step, or every requested change accepted
     blocked --> analyzing: Operator gives instructions (no approved plan yet)
     blocked --> risk: resume a task blocked at risk or automerge
     blocked --> verifying: resume a task blocked at previewing
@@ -91,9 +91,11 @@ Notes:
 - Leaving `blocked` (`apptoria resume`, instructions optional), in this order:
   - Blocked while building or verifying, with an approved plan: back to `building` (also for a fix round).
   - Blocked while reviewing or approving after the round limit (`limits.maxApprovalRounds` rounds with changes requested): back to `building` for another fix round with the Operator's instructions; rounds keep their numbers (4, 5, 6) and start a fresh cycle of the limit.
-  - Blocked while reviewing or approving for another reason (a failed reviewer or approver, the budget): back to `reviewing`. Every valid artifact is reused and only what is missing runs again. Reviewers and the approver never see the Operator's instructions; the next builder run does.
+  - Blocked while reviewing or approving for another reason (a failed reviewer or approver, the budget): back to `reviewing`. Every valid artifact is reused and only what is missing runs again. The next builder run gets the instructions.
   - Otherwise: back to `analyzing` with the Operator's instructions.
-- Review: the four reviewers (security, UX, UI, code) read the change with a clean context, in parallel, and never see the builder's transcript or report. UX and UI are skipped by rule when the change has no UI, and carried forward from the previous round when a fix touched no UI file and none of their findings was in the fix list. With no in-scope finding of medium severity or above, the verdict is `approve` by rule and the approver is not called; the approver can never approve over an open critical or high finding. Findings flagged as changing the scope go to the Supervisor (`scope` mode); out-of-scope ones become lines in `backlog.jsonl` and `apptoria status T-NNNN` counts them.
+  - Every instruction given with `resume --instructions` is also recorded, with its date, in `operator-instructions.jsonl` (milestone 8). From then on the reviewers and the approver get an internal "Operator decisions" block with every instruction of the task, oldest first: a decision is final for the task, so they raise no finding that only disagrees with it, but they still raise one when the code does not do what it says, or for a security problem it does not mention.
+- Leaving `blocked` with `apptoria accept T-NNNN <findingId>... --reason "..."` (milestone 8): when every change the current verdict asked for is now accepted by the Operator, the task goes `blocked -> reviewing` like a resumed review round, the round's reviews are reused (same head), and approving turns the verdict into an approval by `rule`. No builder, reviewer, or approver runs. This works for a task blocked by the round limit, and for one blocked in the fix round of that verdict when the branch has no new commit. Otherwise `accept` only records the findings and `resume` sends the rest to the builder. See [Accepting findings](#accepting-findings).
+- Review: the four reviewers (security, UX, UI, code) read the change with a clean context, in parallel, and never see the builder's transcript or report. The UI and UX reviewers get screenshots of the routes the plan lists in `captures` (at most 8 images a round; `both` viewports count 2), or of `ui.pages` from `brain/factory.json` when the plan lists none, or of `/`. A page that does not load (an error status or a timeout) is given to them as `not captured: <reason>` and never fails the step. The capture server gets a free port in `PORT` (never a preview port, 4300 to 4399); a start command that ignores `PORT` is captured at the product's own URL and `capture.json` says so. UX and UI are skipped by rule when the change has no UI, and carried forward from the previous round when a fix touched no UI file and none of their findings was in the fix list. With no in-scope finding of medium severity or above, the verdict is `approve` by rule and the approver is not called; the approver can never approve over an open critical or high finding. Findings flagged as changing the scope go to the Supervisor (`scope` mode); out-of-scope ones become lines in `backlog.jsonl` and `apptoria status T-NNNN` counts them.
 - After approval the same worker classifies the change (milestone 4, decision 0022). `approving` moves to `risk` with the note `Approved in round N. Classifying risk. Branch <branch>`, and two handlers follow:
   - `risk`: runs the code rules, then the classifier machine unless the rules already say high, writes `06-risk/risk.json`, and records the `risk-gate` check (`06-risk/risk-gate.json`). The check passes only for low risk, a branch that is up to date with the default branch, and automatic merge switched on. Passed: `risk -> automerge` (`Risk low. Merging into main automatically`). Not passed: `risk -> human_review` with the note `Risk <level>: <reason>[: files]. Waiting for your review. Branch <branch>`, or, for a low risk that is not merged for another reason, `Risk low, not merged automatically: <blocker text>. Waiting for your review. Branch <branch>`.
   - Before the classification, `risk` syncs a change whose default branch moved (milestone 7): see [Syncing at merge time](#syncing-at-merge-time) below. The classification and the gate always describe the head that would merge.
@@ -185,6 +187,20 @@ A change that did not merge on its own waits at `human_review` for the Operator 
 - `apptoria review T-NNNN`: the goal from the spec, branch, base and head, a diff summary (`--diff` for the full patch), every review round with its findings, the verdicts, the backlog count, the spend, the `Risk:` block, the decision if there is one (`auto_merged by factory` for an automatic merge), and the commands to inspect the branch by hand. The `Risk:` block shows the final level; `Rules: <level>` with each hit as `H1 <reason>: <files>`; `Model: <level>` with its reasons, or why it did not run (for a failed classifier, the step failure); and `Gate: success` or `action_required: <blockers in words>`. A milestone 3 task with no classification shows `Risk: not classified yet`.
 - `apptoria approve T-NNNN [--comments "..."]`: prints `Risk: <level>` first. When the default branch moved since the review (other than in `brain/`) and the sync is on, it does not merge the old head: it answers `syncing`, the change is synced and verified, and it merges under this approval when no builder was needed and the risk is not higher; otherwise it comes back to `human_review` (see [Syncing at merge time](#syncing-at-merge-time)). In every other case: The latest verdict must be `approve` for the current branch tip and the worktree must be clean. It writes the decision with the risk, merges the task branch into the product's local default branch with a merge commit `Merge T-NNNN: <title>` (in the main working tree when the default branch is checked out there and has no modified tracked files, otherwise in a temporary worktree), removes the task worktree, deletes the merged task branch, and finishes the task. An Operator approval merges at any level, high included. Product git hooks are disabled for this merge. A conflict, a moved branch, or modified files refuse the merge: the task stays at `human_review` with the reason in its note, nothing changed, exit 2. Nothing is ever pushed. A task at `risk` that was never classified (milestone 3) is classified by the rules alone first, so the record always names a risk.
 - `apptoria reject T-NNNN --comments "..."` (or `--comments-file`): writes the decision and a verdict for the next round by `operator`, with one change per paragraph of the comments, and starts a fresh approval cycle (`cycleBase`). The builder runs the fix unit `R<N+1>`, then every applicable reviewer runs fresh and the approver sees the Operator's verdict among the previous ones. To discard the work instead, use `apptoria cancel`.
+
+### Accepting findings
+
+`apptoria accept T-NNNN [<findingId>...] --reason "<text>"` (or `--reason-file`, milestone 8) is free: it calls no model. It works while the task is `blocked` or waits at `human_review`.
+
+- Without ids it lists the findings of the latest review round: id, severity, reviewer, one line, and whether each is accepted. Exit 0.
+- With ids it writes one record per finding to `05-approve/operator-accepted.json` (`findingId`, `reason`, `acceptedAt`, `acceptedBy`, `round`, `headSha`, and the finding's reviewer, severity, title, file, and category) and an event `operator.accepted_finding`. An id that is not in the latest round, or a critical security finding, is refused with nothing written (exit 2); for a critical security finding, use `reject --comments` or fix the code.
+- An accepted finding is closed for the rest of the task. The approver gets it under "accepted by the Operator" and may not ask for it; a later finding with the same reviewer and file and the same category or title counts as accepted too. Code enforces it: after the approver answers, changes for accepted findings are removed, and with no change left the verdict becomes `approve` by `rule`, with the reason in its reasoning (the approver's own answer stays in `verdict-N.approver.json`). A fix round sends the builder only the changes that are not accepted.
+- `apptoria status T-NNNN` and `apptoria review T-NNNN` list the accepted findings with their reasons.
+- An accepted finding is not a waiver of the approver, so it does not count as one for the risk rules.
+
+### A fix round with nothing to change
+
+A fix unit normally fails verification without a new commit (`No commit since this increment started`). It passes with no commit when every change its verdict asked for is covered by a finding the Operator accepted, or by an Operator instruction recorded after that verdict (`resume --instructions` once the verdict exists). The CI report then says `noChange: true` and `noChangeReason`. When every change is accepted, the builder is not called at all. In every other case the check stays.
 
 `apptoria approve` and the factory's automatic merge go through one merge function, which checks the gate first: the factory merges only a head whose `risk-gate` check passed, and the Operator's approval is recorded for the exact head it merges.
 
@@ -324,6 +340,22 @@ runs/T-0042/
     verdict-N.json
   backlog.jsonl              out-of-scope findings, one per line
 ```
+
+Additions in milestone 8, all `internal`:
+
+```
+runs/T-0042/
+  operator-instructions.jsonl   every resume --instructions, with its date and the newest verdict round then
+  05-approve/
+    operator-accepted.json      findings the Operator accepted (apptoria accept)
+    verdict-N.approver.json     the approver's verdict before accepted findings settled it
+  04-review/round-N/screenshots/capture.json   adds headSha, targets (the pages used), missed, baseUrl, notes
+  03-verify/<increment>-a<n>/ci-report.json      adds noChange and noChangeReason
+```
+
+- `01-spec/spec.json` gains `captures` (`route`, `viewport` desktop, mobile, or both, optional `note`; default `[]`), and an acceptance criterion gains an optional `route`. A criterion checked by `screenshot` must name a route that is in `captures`; the plan validator returns a problem to the supervisor otherwise (add the route, or check the criterion by `test`). A state that needs interaction cannot be captured and is checked by test.
+- A plan path may name Next.js route folders: a segment that is exactly `[name]`, `[...name]`, or `[[...name]]` (letters, digits, `_`, `-`) is a literal folder name. `*`, `?`, `{`, and any other `[` are still refused.
+- Screenshot files are named `<page>-<viewport>.png`, where the page name of a route is made of lower case letters, digits, and `-` only (`/orders/42` is `orders-42`, `/` is `home`). `capture.json` is reused only for the same pages and the same head.
 
 - Fix units are named `R<round>` after the verdict they answer and go through the same build and verify loop as increments.
 - `run.json` gains `reviewRound`, `fixRound`, and `lastFailure` (the last failed step, its cause, and how many times it failed in a row).

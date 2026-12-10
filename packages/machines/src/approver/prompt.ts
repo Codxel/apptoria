@@ -11,7 +11,14 @@ import type {
   Verdict,
 } from "@apptoria/core";
 import { renderBrainContext } from "../brain-context.js";
-import { fill, jsonBlock, RULES_BLOCK } from "../prompt-common.js";
+import {
+  fill,
+  jsonBlock,
+  OPERATOR_DECISIONS_RULE,
+  type OperatorDecisionView,
+  operatorDecisionsBlock,
+  RULES_BLOCK,
+} from "../prompt-common.js";
 import { promptVersion } from "../prompt-version.js";
 import type { MachineCall } from "../run-machine.js";
 import { WIRE_SCHEMAS } from "../wire-schemas.js";
@@ -30,6 +37,7 @@ const INSTRUCTIONS = [
   "Merge duplicates into the higher-severity finding and waive the other with the reason `duplicate of <id>`.",
   "If a finding repeats from the previous round, say so and be more specific about what was still wrong.",
   "Never add a change that no finding supports.",
+  "A finding accepted by the Operator is closed for this task: never put it in changes or waived. When a finding of this round repeats one the Operator accepted, it is listed as accepted too.",
 ];
 
 /** Static text of the approver user prompt; placeholders in braces. */
@@ -40,6 +48,8 @@ const USER = {
   outOfScope:
     "Findings moved to the backlog as out of scope. You cannot reference them in changes or waived:",
   noOutOfScope: "No finding was moved out of scope.",
+  accepted:
+    "Findings accepted by the Operator. They are closed: do not request a change for them and do not list them in changes or waived:",
   previous: "Your verdicts of earlier rounds:",
   noPrevious: "There are no earlier verdicts.",
 };
@@ -51,8 +61,37 @@ export const PROMPT_VERSION = promptVersion(
     RULES_BLOCK,
     JSON.stringify(INSTRUCTIONS),
     JSON.stringify(USER),
+    OPERATOR_DECISIONS_RULE,
   ].join("\n"),
 );
+
+/** A finding the Operator accepted, as the approver sees it (milestone 8 design item 4). */
+export type AcceptedFindingView = {
+  id: string;
+  reviewer: string;
+  severity: string;
+  title: string;
+  file?: string;
+  reason: string;
+};
+
+/**
+ * The output without entries that cite an accepted finding (code enforces design item 4). A
+ * change request left with no change becomes an approval.
+ */
+export function withoutAccepted(
+  output: ApproverOutput,
+  accepted: ReadonlySet<string>,
+): ApproverOutput {
+  const changes = output.changes.filter((c) => !accepted.has(c.findingId));
+  const removed = changes.length < output.changes.length;
+  return {
+    ...output,
+    decision: removed && changes.length === 0 ? "approve" : output.decision,
+    changes,
+    waived: output.waived.filter((w) => !accepted.has(w.findingId)),
+  };
+}
 
 /** The approver (design 7.3): no built-in tools, brain tools only. */
 export function approverCall(input: {
@@ -66,6 +105,13 @@ export function approverCall(input: {
   ruling?: ScopeRuling;
   bundle: Pick<ReviewBundle, "ci">;
   previousVerdicts: Verdict[];
+  /**
+   * Findings of this round the Operator accepted (milestone 8 design item 4). `reviews` should not
+   * hold them; they are shown apart and never required in changes or waived.
+   */
+  accepted?: AcceptedFindingView[];
+  /** Every Operator instruction of the task, oldest first (milestone 8 design item 3). */
+  operatorDecisions?: OperatorDecisionView[];
   brain: BrainSnapshot;
   cwd: string;
   guard: ToolGuard;
@@ -125,6 +171,12 @@ export function approverCall(input: {
     outOfScope.length > 0
       ? `${USER.outOfScope}\n${jsonBlock("out_of_scope", outOfScope)}`
       : USER.noOutOfScope,
+    ...(input.accepted && input.accepted.length > 0
+      ? [`${USER.accepted}\n${jsonBlock("accepted_by_operator", input.accepted)}`]
+      : []),
+    ...(operatorDecisionsBlock(input.operatorDecisions)
+      ? [operatorDecisionsBlock(input.operatorDecisions)]
+      : []),
     previous.length > 0
       ? `${USER.previous}\n${jsonBlock("previous_verdicts", previous)}`
       : USER.noPrevious,
@@ -132,6 +184,7 @@ export function approverCall(input: {
 
   const reviewsForCheck = input.reviews;
   const ruling = input.ruling;
+  const acceptedIds = new Set((input.accepted ?? []).map((a) => a.id));
   return {
     machine: "approver",
     step: "approve",
@@ -146,7 +199,7 @@ export function approverCall(input: {
     wireSchema: WIRE_SCHEMAS.approver,
     schema: ApproverOutputSchema,
     validate: (output) =>
-      validateVerdict(output, {
+      validateVerdict(withoutAccepted(output, acceptedIds), {
         reviews: reviewsForCheck,
         ...(ruling !== undefined ? { ruling } : {}),
       }),

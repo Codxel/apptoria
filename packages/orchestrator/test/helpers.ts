@@ -565,6 +565,7 @@ export function spec(
       description: `Build part ${n}`,
     })),
     affectedFiles: ["src/greet.mjs"],
+    captures: [],
     sensitiveAreas: [],
     contradictsBrain: [],
     language: "en",

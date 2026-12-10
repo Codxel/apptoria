@@ -22,9 +22,19 @@ export {
 export { mergeGateNote, NOT_CONFIGURED_CAPTURER, type OrchestratorDeps } from "./context.js";
 export { type DriveOptions, HANDLERS, TaskLockedError } from "./driver.js";
 export {
+  ACCEPT_STATES,
+  type AcceptInput,
+  AcceptRefusedError,
+  type AcceptResult,
+  type FindingList,
+  type ListedFinding,
+  listFindings,
+} from "./handlers/accept.js";
+export {
   approvedNote,
   isLastRoundOfCycle,
   RULE_APPROVE_REASONING,
+  settleAcceptedVerdict,
 } from "./handlers/approving.js";
 export { autoMergedNote } from "./handlers/automerge.js";
 export { BUILDER_GIT_ENV, MAX_DENIED_TOOL_CALLS, TRIPWIRE_NOTE } from "./handlers/building.js";
@@ -70,7 +80,7 @@ export {
   riskNote,
 } from "./handlers/risk.js";
 export { type BuildUnit, currentUnit, fixUnitId } from "./handlers/unit.js";
-export { reviewingNote } from "./handlers/verifying.js";
+export { noChangeReason, reviewingNote } from "./handlers/verifying.js";
 export {
   collectLearningInput,
   LEARNING_SIGNALS,
@@ -98,6 +108,12 @@ export {
   pollIntake,
 } from "./learning/intake.js";
 export { answerQuotes, buildProposal, evidenceNotes } from "./learning/proposal.js";
+export {
+  operatorDecisionViews,
+  readAccepted,
+  readInstructions,
+  recordInstruction,
+} from "./operator.js";
 export {
   type BlockByFactoryOptions,
   type BrainApplyInput,

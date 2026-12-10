@@ -6,6 +6,7 @@ import {
   type Lease,
   type LeaseHistoryEntry,
   type MergeDecision,
+  type OperatorAcceptedFinding,
   type ProposedEntry,
   type Review,
   type Risk,
@@ -161,6 +162,8 @@ export type TaskDetail = {
   verdict?: Verdict;
   /** Lines in `backlog.jsonl` (out-of-scope findings). */
   backlogCount?: number;
+  /** Findings the Operator accepted (milestone 8 design item 4). */
+  accepted?: OperatorAcceptedFinding[];
   /** The task's latest leases, newest first (design 6.3). */
   leases?: LeaseHistoryEntry[];
   /** Consecutive runs with no clean exit; shown when above zero. */
@@ -223,6 +226,22 @@ export function decisionSummary(d: MergeDecision): string {
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** Renders the detail view of one task. Pure; `hints` are the next-step lines, if any. */
+/**
+ * The findings the Operator accepted, each with its reason (milestone 8 design item 4), for
+ * `status` and `review`. Empty when there is none.
+ */
+export function acceptedLines(accepted: readonly OperatorAcceptedFinding[]): string[] {
+  if (accepted.length === 0) return [];
+  const lines = [`Accepted by you (${accepted.length}):`];
+  for (const a of accepted) {
+    const what = [a.severity, a.reviewer, a.title].filter(Boolean).join(" ");
+    lines.push(
+      `  ${a.findingId} (round ${a.round})${what ? ` ${what}` : ""}: "${a.reason}" (${a.acceptedBy}, ${a.acceptedAt.slice(0, 10)})`,
+    );
+  }
+  return lines;
+}
+
 export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): string {
   const { task, state, note, updatedAt } = detail.record;
   const { run, cost } = detail;
@@ -258,6 +277,7 @@ export function renderTaskDetail(detail: TaskDetail, hints: string[] = []): stri
         : "";
     lines.push(`Last verdict: round ${v.round}, ${v.decision} by ${v.decidedBy}${changes}`);
   }
+  lines.push(...acceptedLines(detail.accepted ?? []));
   if (detail.backlogCount !== undefined && detail.backlogCount > 0) {
     lines.push(`Backlog notes: ${detail.backlogCount}`);
   }

@@ -10,7 +10,13 @@ import {
 import { commandPrefix } from "./hints.js";
 import type { Io } from "./io.js";
 import { feedbackState, localDateTime, type WaitingFeedback } from "./preview-view.js";
-import { decisionSummary, gateSummary, modelSummary, stripPeriod } from "./status.js";
+import {
+  acceptedLines,
+  decisionSummary,
+  gateSummary,
+  modelSummary,
+  stripPeriod,
+} from "./status.js";
 import { parse, requireTaskId, setup, UsageError } from "./task-command.js";
 import { readBundle, readSyncRecords, scopedRoundLine, syncLine } from "./turn-view.js";
 
@@ -89,6 +95,7 @@ export function renderReview(
       lines.push(`    verdict: ${v.decision} by ${v.decidedBy}${changes}. ${v.reasoning}`);
     }
   }
+  lines.push(...acceptedLines(summary.accepted));
   lines.push(`Backlog: ${summary.backlogCount} items`);
   lines.push(`Spent: $${summary.spentUsd.toFixed(2)} of $${summary.budgetUsd.toFixed(2)}`);
   const waiting = record.state === "risk" || record.state === "human_review";
