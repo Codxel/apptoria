@@ -160,14 +160,17 @@ export function shownTitle(task: Pick<Task, "title" | "displayTitle">): string {
 }
 
 /**
- * Pure (milestone 8 item 32). The display title an approved plan gives a task: its goal, trimmed
- * and cut to 200 characters, or undefined when it is empty or the same as the title (ignoring
+ * Pure (milestone 8 item 32). The display title an approved plan gives a task: the first clause
+ * of its goal, at most 90 characters, or undefined when it is empty or the same as the title (ignoring
  * case, spaces, and a final period).
  */
 export function planDisplayTitle(title: string, goal: string): string | undefined {
   const trimmed = goal.replace(/\s+/g, " ").trim();
   if (trimmed === "") return undefined;
-  const cut = trimmed.length > 200 ? `${trimmed.slice(0, 197).trimEnd()}...` : trimmed;
+  // A goal is often a long sentence: the title is its first clause, at most 90 characters.
+  const clause = (/^(.{12,}?)(?:[:;]|\.\s|\s\(|$)/.exec(trimmed)?.[1] ?? trimmed).trim();
+  const words = clause.length > 90 ? clause.slice(0, 88).replace(/\s+\S*$/, "") : clause;
+  const cut = words.length < clause.length ? `${words}...` : words;
   const key = (text: string) => text.replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
   return key(cut) === key(title) ? undefined : cut;
 }

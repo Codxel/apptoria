@@ -34,6 +34,7 @@ export {
   type ToolPolicy,
 } from "./policies.js";
 export {
+  expandPathBraces,
   globSegmentMatches,
   globSegmentToRegExp,
   hasGlobChars,

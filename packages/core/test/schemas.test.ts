@@ -137,15 +137,24 @@ describe("BackupManifest", () => {
 });
 
 describe("display title (milestone 8 item 32)", () => {
-  it("takes the plan goal when it differs from the title, trimmed to 200", () => {
+  it("takes the first clause of the plan goal when it differs from the title", () => {
     expect(planDisplayTitle("Add a greeting helper", "Provide a greeting helper.")).toBe(
       "Provide a greeting helper.",
     );
     expect(planDisplayTitle("Add a greeting helper", "  add a  greeting helper. ")).toBeUndefined();
     expect(planDisplayTitle("Add a greeting helper", "   ")).toBeUndefined();
     const long = planDisplayTitle("x", "y".repeat(300));
-    expect(long?.length).toBe(200);
+    expect(long?.length).toBe(91);
     expect(long?.endsWith("...")).toBe(true);
+    expect(
+      planDisplayTitle(
+        "Add preview tables",
+        "Convertir la página de inicio en un panel de vistazo rápido: conserva arriba el panel y, debajo, muestra cuatro tablas.",
+      ),
+    ).toBe("Convertir la página de inicio en un panel de vistazo rápido");
+    expect(planDisplayTitle("x", "Show daily totals. They go above the table.")).toBe(
+      "Show daily totals",
+    );
   });
 
   it("shows the display title when set, and old task records still parse", () => {
