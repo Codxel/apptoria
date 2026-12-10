@@ -1,4 +1,15 @@
 export {
+  type AnswerToInterpret,
+  answerInterpretationCall,
+  cheapestTextMachine,
+  PROMPT_VERSION as ANSWER_INTERPRETATION_PROMPT_VERSION,
+} from "./answer-interpreter/prompt.js";
+export {
+  type AnswerInterpretationOutput,
+  AnswerInterpretationOutputSchema,
+} from "./answer-interpreter/schema.js";
+export { validateAnswerInterpretation } from "./answer-interpreter/validate.js";
+export {
   type AcceptedFindingView,
   approverCall,
   PROMPT_VERSION as APPROVER_PROMPT_VERSION,

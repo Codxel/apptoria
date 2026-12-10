@@ -5,6 +5,7 @@ import {
   SupervisorRefreshOutputSchema,
 } from "@apptoria/core";
 import type { z } from "zod";
+import { AnswerInterpretationOutputSchema } from "./answer-interpreter/schema.js";
 import { ApproverOutputSchema } from "./approver/schema.js";
 import { BrainWriterOutputSchema } from "./brain-writer/schema.js";
 import { BuilderOutputSchema } from "./builder/schema.js";
@@ -41,6 +42,8 @@ export const WIRE_SCHEMAS = {
   brainWriter: BrainWriterOutputSchema,
   /** A summary, the steps to try, and the limitations (milestone 6 design 8.1). */
   previewNote: PreviewNoteOutputSchema,
+  /** The option ids and the binding words of free text answers (milestone 8 item 29). */
+  answerInterpretation: AnswerInterpretationOutputSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type WireSchemaKey = keyof typeof WIRE_SCHEMAS;

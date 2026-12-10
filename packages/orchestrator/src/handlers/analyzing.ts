@@ -38,6 +38,7 @@ import { renderPlanInternal } from "../render/plan-internal.js";
 import { toClientQuestionnaire } from "../render/questionnaire.js";
 import { renderSpecMarkdown } from "../render/spec-md.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
+import { interpretAnswers } from "./interpret-answers.js";
 import { lightStep } from "./light.js";
 import { loadHistory, outputOf, requireAnalysis } from "./load.js";
 import { paths } from "./paths.js";
@@ -82,6 +83,9 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
       state.roundStatus === "answered" ||
       state.pendingFeedback !== undefined);
   if (startRound) {
+    if (state.roundStatus === "answered" && !(await interpretAnswers(ctx, ws, state.round))) {
+      return "park";
+    }
     const round = state.round + 1;
     const history = await loadHistory(ctx, round);
     const snapshot = await taskBrainView(ctx, ws, "supervisor");

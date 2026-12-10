@@ -9,6 +9,8 @@ export const paths = {
   questionnaireInternal: (n: number) => `00-analysis/round-${n}/questionnaire.internal.json`,
   questionnaire: (n: number) => `00-analysis/round-${n}/questionnaire.json`,
   answers: (n: number) => `00-analysis/round-${n}/answers.json`,
+  /** The step folder of the answer interpretation of a round (milestone 8 item 29). */
+  answersStep: (n: number) => `00-analysis/round-${n}/answers`,
   planInternal: "00-analysis/plan.internal.md",
   planClient: "00-analysis/plan.md",
   approval: "00-analysis/approval.json",

@@ -209,6 +209,14 @@ describe("hand-off to the runner, cancel, and status (in process)", { timeout: 1
     expect(fg.text()).toContain(`${id} is awaiting_answers`);
     expect(await recordOf(id)).toMatchObject({ state: "awaiting_answers", dispatch: "manual" });
 
+    // Milestone 8 item 30: with no file, answer shows the questions and the two commands.
+    const shown = io();
+    expect(await run(["answer", id], shown.io)).toBe(0);
+    expect(shown.out).toContain(`${id}, round 1: 1 question(s).`);
+    expect(shown.out.some((l) => l.includes("(recommended)"))).toBe(true);
+    expect(shown.out).toContain(`  corepack pnpm apptoria answer ${id} --template answers.json`);
+    expect(shown.out).toContain(`  corepack pnpm apptoria answer ${id} --answers answers.json`);
+
     // The answers are recorded here; the rest of the run goes to the runner.
     const template = join(base, "answers.json");
     expect(await run(["answer", id, "--template", template], io().io)).toBe(0);

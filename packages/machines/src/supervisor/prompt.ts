@@ -88,7 +88,7 @@ function analyzeInstructions(round: number, language: string): string {
       "   - question: nothing above resolves it. The point references a question in this output, its resolution may be empty, and that question lists the point in point_ids.",
     ].join("\n"),
     ASK_CONDITIONS,
-    "Each question: type single or multiple, at least one option, a suggestion using option ids (exactly one for single), a free_text label, if_unanswered, why_it_matters written for the requester, and internal_reason describing what the factory knew and did not know. Group questions by topic, highest impact first. New question ids continue from the last one used. Never repeat an answered question; if a free text answer is ambiguous, ask a new, narrower question. Free text wins over a selection when they conflict.",
+    "Each question: type single or multiple, at least one option, a suggestion using option ids (exactly one for single), a free_text label, if_unanswered, why_it_matters written for the requester, and internal_reason describing what the factory knew and did not know. Group questions by topic, highest impact first. New question ids continue from the last one used. Never repeat an answered question; if a free text answer is ambiguous, ask a new, narrower question. Free text wins over a selection when they conflict; an answer's instruction is the requester's own words and binds.",
     ...(round >= 3 ? [ROUND_3_CLOSING_RULE] : []),
     "Set impact (the cost of getting the point wrong) and areas honestly. Set areaEffect for every point: touches when the task creates or changes what the areas name; excludes when the point states that the task does not change those areas (for example: no users and no payments lists auth and payments with excludes). Set contradictsBrain, with the exact path and an explanation, when the request conflicts with an accepted decision.",
     `statement, resolution, summary, closingNote, and every question field except internal_reason and point_ids ${fill(CLIENT_SAFE_RULE, { language })} internalNote and internal_reason.`,
@@ -132,6 +132,7 @@ function historyJson(history: AnalysisRound[]): unknown[] {
             ? {
                 selection: a.selection,
                 ...(a.free_text !== undefined ? { free_text: a.free_text } : {}),
+                ...(a.instruction !== undefined ? { instruction: a.instruction } : {}),
               }
             : unanswered.has(q.id)
               ? ANALYZE_USER.unanswered
@@ -258,7 +259,8 @@ export function planInstructionItems(language: string): string[] {
 /** Static text of the plan user prompt; placeholders in braces. */
 export const PLAN_USER = {
   intro: "Write the spec for this task from its final analysis, which has no open questions.",
-  earlier: "Earlier analysis rounds, for context only:",
+  earlier:
+    "Earlier analysis rounds, for context only. An answer's free_text and instruction are the requester's own words: they bind, and win over the text of a selected option when they conflict.",
   language: "Write the client-facing fields in {language}.",
   /** Milestone 6 design 10.2: used when the task has previews on. */
   previews:

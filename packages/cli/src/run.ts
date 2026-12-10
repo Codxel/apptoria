@@ -135,8 +135,10 @@ Commands:
       --no-input                                Never prompt
       --foreground                              Run it here, even when a runner runs
       --add-budget <usd>                        Raise the task budget first (a budget block)
-  answer T-NNNN                 Answer the questions of a parked task without prompting
-      --template <file.json>                    Write an answers file with the suggestions selected
+  answer T-NNNN                 Show the questions of a parked task and how to answer them
+      --template <file.json>                    Write an answers file: one "answer" field per question
+                                                (an option letter, empty for the recommended one,
+                                                or your own words)
       --answers <file.json>                     Submit the edited file, then continue the run
       --no-run                                  Only record the answers
       --foreground                              Continue here, even when a runner runs

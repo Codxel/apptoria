@@ -75,7 +75,7 @@ A task goes through analysis (with questions when something is ambiguous), a pla
 Answer questions and review the plan in the terminal. With `--no-input`, or when input is not a terminal, the task parks and `corepack pnpm apptoria resume T-NNNN` continues it later. Without a terminal, use files instead:
 
 ```sh
-corepack pnpm apptoria answer T-NNNN --template answers.json    # suggested options selected; edit it
+corepack pnpm apptoria answer T-NNNN --template answers.json    # one "answer" per question: a letter, empty, or your words
 corepack pnpm apptoria answer T-NNNN --answers answers.json     # submit, then the run continues
 corepack pnpm apptoria plan T-NNNN --show                       # the plan and why it needs approval
 corepack pnpm apptoria plan T-NNNN --approve                    # or --refine "<comments>" or --refine-file <path>

@@ -265,6 +265,13 @@ describe.skipIf(bin === undefined)(
         brain: true,
       },
       previewNote: { machine: "previewNote", tools: [], policy: noToolsPolicy(), brain: false },
+      answerInterpretation: {
+        machine: "normalizer",
+        mode: "answer",
+        tools: [],
+        policy: noToolsPolicy(),
+        brain: false,
+      },
     };
 
     const request = (key: WireSchemaKey, extra: Partial<AgentRunRequest> = {}): AgentRunRequest => {

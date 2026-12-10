@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { ImpactSchema, LanguageSchema } from "./analysis.js";
 
+/** Longest text of one answer field (milestone 8 item 29). */
+export const MAX_ANSWER_CHARS = 4000;
+
 export const QuestionOptionSchema = z.strictObject({
   id: z.string().regex(/^[a-z]$/),
   text: z.string().min(1),
@@ -85,6 +88,16 @@ export const AnswerSchema = z
     free_text: z.string().optional(),
     answered_by: z.enum(["operator", "user"]),
     on_behalf_of: z.enum(["client"]).optional(),
+    /**
+     * The one answer field as written (milestone 8 item 29). Present for answers given in the one
+     * field format; `free_text` then holds the same text when it is not a letter.
+     */
+    answer: z.string().max(MAX_ANSWER_CHARS).optional(),
+    /**
+     * The requester's own words that bind, from the interpretation of a free text answer. The
+     * free text wins over the option text when they conflict.
+     */
+    instruction: z.string().max(MAX_ANSWER_CHARS).optional(),
   })
   .refine((a) => a.selection.length > 0 || (a.free_text ?? "").trim().length > 0, {
     message: "an answer needs a selection or free text",
@@ -99,8 +112,52 @@ export const AnswersSchema = z.strictObject({
   answers: z.array(AnswerSchema),
   unanswered: z.array(z.string()),
   submittedAt: z.iso.datetime(),
+  /**
+   * The interpretation of the free text answers (milestone 8 item 29): `pending` until the one
+   * small model call ran, then `done` or `failed` (the Supervisor then reads the text as written).
+   * Absent when no answer is free text.
+   */
+  interpretation: z.enum(["pending", "done", "failed"]).optional(),
 });
 export type Answers = z.infer<typeof AnswersSchema>;
+
+/**
+ * What one answer field says (milestone 8 item 29): option letters (one letter, case-insensitive,
+ * with an optional dot or parenthesis; a `multiple` question also takes several, separated by
+ * commas or spaces), empty for the recommended option, or free text.
+ */
+export type AnswerField =
+  | { kind: "options"; selection: string[] }
+  | { kind: "recommended"; selection: string[] }
+  | { kind: "text"; text: string };
+
+const LETTER = /^\(?([a-z])[.)]?$/i;
+
+export function readAnswerField(
+  raw: string,
+  q: Pick<InternalQuestion, "type" | "options" | "suggestion">,
+): AnswerField {
+  const text = raw.trim();
+  if (text === "") return { kind: "recommended", selection: [...q.suggestion] };
+  const ids = q.options.map((o) => o.id);
+  const words = q.type === "multiple" ? text.split(/[\s,]+/).filter(Boolean) : [text];
+  const letters = words.map((w) => LETTER.exec(w)?.[1]?.toLowerCase());
+  if (letters.every((l): l is string => l !== undefined && ids.includes(l))) {
+    return { kind: "options", selection: [...new Set(letters)] };
+  }
+  return { kind: "text", text };
+}
+
+/** The answers whose free text still needs the interpretation call. */
+export function answersToInterpret(answers: Answer[]): Answer[] {
+  return answers.filter(
+    (a) =>
+      a.answer !== undefined &&
+      a.instruction === undefined &&
+      a.free_text !== undefined &&
+      a.free_text.trim() !== "",
+  );
+}
 
 /** Checks answers against the questionnaire. Returns a list of problems (empty when valid). */
 export function validateAnswers(

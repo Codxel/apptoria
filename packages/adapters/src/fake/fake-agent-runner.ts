@@ -166,7 +166,14 @@ export class FakeAgentRunner implements AgentEngine, EngineCatalog {
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     this.requests.push(request);
     const specific = request.mode ? `${request.machine}:${request.mode}` : undefined;
-    const key = specific && specific in this.handlers ? specific : request.machine;
+    // Milestone 8 item 29: the answer interpretation runs on whichever machine is cheapest, so a
+    // handler or script entry under the plain key `answer` answers it on any machine.
+    const key =
+      specific && specific in this.handlers
+        ? specific
+        : request.mode === "answer" && "answer" in this.handlers
+          ? "answer"
+          : request.machine;
     const entry = this.handlers[key];
     if (!entry) {
       throw new Error(`FakeAgentRunner has no handler for ${specific ?? request.machine}`);
@@ -324,6 +331,8 @@ const SCRIPT_KEYS = [
   "brainWriter",
   // Milestone 6 design 8.4: an entry is the wire output of the "what to test" note.
   "previewNote",
+  // Milestone 8 item 29: an entry is the wire output of the answer interpretation.
+  "answer",
 ];
 
 type BuilderStep = {

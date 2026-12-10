@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   APPROVER_PROMPT_VERSION,
   adjustCall,
+  answerInterpretationCall,
   approverCall,
   BUILDER_PROMPT_VERSION,
   builderCall,
@@ -598,6 +599,7 @@ describe("WIRE_SCHEMAS", () => {
   it("holds every machine schema sent to an engine", () => {
     expect(Object.keys(WIRE_SCHEMAS).sort()).toEqual(
       [
+        "answerInterpretation",
         "approver",
         "brainWriter",
         "builder",
@@ -723,6 +725,16 @@ describe("WIRE_SCHEMAS", () => {
         brain,
         cwd: "/ws",
         guard: allowAll,
+      }),
+      answerInterpretationCall({
+        task,
+        machine: "normalizer",
+        round: 1,
+        questions: [],
+        answers: [],
+        cwd: "/ws",
+        guard: allowAll,
+        validate: () => [],
       }),
     ];
     for (const call of calls) expect(values.has(call.wireSchema)).toBe(true);

@@ -150,6 +150,9 @@ export const ENGINE_SAMPLES: Readonly<Record<WireSchemaKey, unknown>> = {
     reasoning: "A critical finding is open.",
   },
   riskClassifier: { level: "medium", reasons: ["Touches a database query."] },
+  answerInterpretation: {
+    answers: [{ id: "Q1", option_ids: ["b"], instruction: "only the status, never the version" }],
+  },
   previewNote: {
     summary: "The health page now answers.",
     steps: [
