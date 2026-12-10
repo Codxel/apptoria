@@ -20,7 +20,9 @@ import {
   point,
   question,
   readJson,
+  ref,
   reviewerReply,
+  ScriptedChannel,
   simpleHandlers,
   spec,
   startTask,
@@ -207,35 +209,110 @@ describe("milestone 8 efficiency (work package 3)", { timeout: 300_000 }, () => 
     expect(await stateSequence(h, id)).toContain("plan_ready");
   });
 
-  it("item 18: a light answer with a question falls back to the full path before any build", async () => {
+  const lightQuestion = () => ({
+    structuredOutput: {
+      analysis: analysis(
+        [
+          point("P1", { source: { kind: "user", quote: "greeting helper" } }),
+          point("P2", { resolution: "", source: { kind: "question", questionId: "Q1" } }),
+        ],
+        [question("Q1", ["P2"])],
+      ),
+      plan: spec(3),
+    },
+  });
+  const lightAnswered = (plan = spec(1)) => ({
+    structuredOutput: {
+      analysis: analysis([
+        point("P1", { source: { kind: "user", quote: "greeting helper" } }),
+        point("P2", { source: { kind: "user", quote: "Hello", answerTo: "Q1" } }),
+      ]),
+      plan,
+    },
+  });
+  const ANSWER_A = {
+    kind: "answered" as const,
+    answers: [{ id: "Q1", selection: ["a"], answered_by: "operator" as const }],
+    unanswered: [],
+  };
+
+  it("a light answer with a question asks it from the light analysis, and the answers go back to a light call", async () => {
     const h = await harness({
       handlers: {
         ...simpleHandlers(buildStep(passingFiles(1))),
-        "supervisor:light": () => ({
-          structuredOutput: {
-            analysis: analysis(
-              [
-                point("P1", { source: { kind: "user", quote: "greeting helper" } }),
-                point("P2", { resolution: "", source: { kind: "question", questionId: "Q1" } }),
-              ],
-              [question("Q1", ["P2"])],
-            ),
-            plan: spec(3),
-          },
-        }),
+        "supervisor:light": [lightQuestion, () => lightAnswered()],
       },
+      channel: new ScriptedChannel([ANSWER_A]),
       config: lightConfig(),
     });
     const { id, record } = await startTask(h, "Add a greeting helper");
     expect(record.state).toBe("human_review");
-    expect(requestsOf(h, "supervisor", "light")).toHaveLength(1);
-    expect(requestsOf(h, "supervisor", "analyze")).toHaveLength(1);
+    // No full analysis and no full plan: the light work was kept.
+    expect(requestsOf(h, "supervisor", "light")).toHaveLength(2);
+    expect(requestsOf(h, "supervisor", "analyze")).toHaveLength(0);
+    expect(requestsOf(h, "supervisor", "plan")).toHaveLength(0);
+    expect(h.channel.questionnaires).toHaveLength(1);
+    expect(h.channel.questionnaires[0]?.questions.map((q) => q.id)).toEqual(["Q1"]);
+    const second = requestsOf(h, "supervisor", "light")[1];
+    expect(second?.prompt).toContain("<earlier_rounds>");
+    expect(second?.prompt).toContain("New questions start at Q2");
+    const light = LightRecordSchema.parse(await readJson(h, id, "01-spec/light/light.json"));
+    expect(light).toMatchObject({ status: "applied", round: 2 });
+    expect(await stateSequence(h, id)).toContain("awaiting_answers");
+    const reused = (await notices(h, id)).filter((n) => n.startsWith("Light analysis reused"));
+    expect(reused).toEqual([
+      "Light analysis reused: 1 question for the requester asked from it; the full analysis does not run",
+      "Light analysis reused: the answers went back to one light call, which made the plan",
+    ]);
+    // Both light calls are counted.
+    const metas = (await h.runLog.list(ref(h, id), "01-spec/")).filter((p) =>
+      p.endsWith("meta.json"),
+    );
+    expect(metas.sort()).toEqual(["01-spec/light/meta.json", "01-spec/meta.json"]);
+  });
+
+  it("a light plan over the limits after the answers keeps the light analysis and runs only the full plan step", async () => {
+    const h = await harness({
+      handlers: {
+        ...simpleHandlers(buildStep(passingFiles(1))),
+        "supervisor:light": [lightQuestion, () => lightAnswered(spec(4))],
+      },
+      channel: new ScriptedChannel([ANSWER_A]),
+      config: lightConfig(),
+    });
+    const { id, record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("human_review");
+    expect(requestsOf(h, "supervisor", "light")).toHaveLength(2);
+    expect(requestsOf(h, "supervisor", "analyze")).toHaveLength(0);
     expect(requestsOf(h, "supervisor", "plan")).toHaveLength(1);
     const light = LightRecordSchema.parse(await readJson(h, id, "01-spec/light/light.json"));
-    expect(light.status).toBe("fallback");
-    expect(light.reasons).toEqual(["1 question for the requester"]);
-    // The full path's plan (one increment) is the one built.
+    expect(light).toMatchObject({
+      status: "fallback",
+      round: 2,
+      reasons: ["4 increments (at most 3)"],
+    });
+    expect(await notices(h, id)).toContain(
+      "Light analysis reused after the answers; the full plan step runs from it: 4 increments (at most 3)",
+    );
+    // The full plan (one increment) is the one built.
     expect(requestsOf(h, "builder")).toHaveLength(1);
+  });
+
+  it("a failed light call after the answers runs the full analysis with the light round as context", async () => {
+    const invalid = () => ({ structuredOutput: { nope: true } });
+    const h = await harness({
+      handlers: {
+        ...simpleHandlers(buildStep(passingFiles(1))),
+        "supervisor:light": [lightQuestion, invalid, invalid],
+      },
+      channel: new ScriptedChannel([ANSWER_A]),
+      config: lightConfig(),
+    });
+    const { record } = await startTask(h, "Add a greeting helper");
+    expect(record.state).toBe("human_review");
+    expect(requestsOf(h, "supervisor", "analyze")).toHaveLength(1);
+    expect(requestsOf(h, "supervisor", "analyze")[0]?.prompt).toContain("<earlier_rounds>");
+    expect(requestsOf(h, "supervisor", "plan")).toHaveLength(1);
   });
 
   it("item 18: a feature that is not small takes the full path without a light call", async () => {

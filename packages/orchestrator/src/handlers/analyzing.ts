@@ -7,6 +7,7 @@ import {
   type Spec,
   SpecSchema,
   StepMetaSchema,
+  type SupervisorAnalyzeOutput,
   type SupervisorPlanOutput,
   supportedSensitiveAreas,
   type Workspace,
@@ -39,7 +40,7 @@ import { toClientQuestionnaire } from "../render/questionnaire.js";
 import { renderSpecMarkdown } from "../render/spec-md.js";
 import { requireRunState, without, writeRunState } from "../run-state.js";
 import { interpretAnswers } from "./interpret-answers.js";
-import { lightStep } from "./light.js";
+import { lightFollowUp, lightStep } from "./light.js";
 import { loadHistory, outputOf, requireAnalysis } from "./load.js";
 import { paths } from "./paths.js";
 import type { Outcome } from "./types.js";
@@ -86,6 +87,14 @@ export async function handleAnalyzing(ctx: Ctx): Promise<Outcome> {
     if (state.roundStatus === "answered" && !(await interpretAnswers(ctx, ws, state.round))) {
       return "park";
     }
+    // The answers to questions of a light answer go back to a light call, with its analysis.
+    if (state.roundStatus === "answered" && state.pendingFeedback === undefined) {
+      const light = await lightFollowUp(ctx, ws, state);
+      if (light === "park") return "park";
+      state = await requireRunState(runLog, ctx.ref);
+    }
+  }
+  if (startRound && state.roundStatus !== "open") {
     const round = state.round + 1;
     const history = await loadHistory(ctx, round);
     const snapshot = await taskBrainView(ctx, ws, "supervisor");
@@ -215,25 +224,36 @@ async function analyzeRound(ctx: Ctx, ws: Workspace, state: RunState): Promise<b
     language: ctx.task.language,
     createdAt: ctx.d.now().toISOString(),
   });
-  if (output.questions.length > 0) {
-    const internal = InternalQuestionnaireSchema.parse({
-      schemaVersion: 1,
-      audience: "internal",
-      taskId: ctx.task.id,
-      round,
-      language: ctx.task.language,
-      questions: output.questions,
-      proposeClosing: output.proposeClosing,
-      ...(output.closingNote !== undefined ? { closingNote: output.closingNote } : {}),
-    });
-    const client = toClientQuestionnaire(internal);
-    // The client file first: on a leak nothing of this round is written.
-    await writeClientArtifact(ctx.d, ctx.task, paths.questionnaire(round), client);
-    await ctx.d.runLog.writeJson(ctx.ref, paths.questionnaireInternal(round), internal, "internal");
-  }
+  await writeQuestionnaire(ctx, round, output);
   await ctx.d.runLog.writeJson(ctx.ref, paths.analysis(round), analysis, "internal");
   await finishStep(ctx, folder, call, result);
   return true;
+}
+
+/**
+ * The questionnaire files of a round with questions (the client file first: on a leak nothing of
+ * the round is written). Nothing when the analysis has no questions. The full analysis and the
+ * light path both write them.
+ */
+export async function writeQuestionnaire(
+  ctx: Ctx,
+  round: number,
+  output: SupervisorAnalyzeOutput,
+): Promise<void> {
+  if (output.questions.length === 0) return;
+  const internal = InternalQuestionnaireSchema.parse({
+    schemaVersion: 1,
+    audience: "internal",
+    taskId: ctx.task.id,
+    round,
+    language: ctx.task.language,
+    questions: output.questions,
+    proposeClosing: output.proposeClosing,
+    ...(output.closingNote !== undefined ? { closingNote: output.closingNote } : {}),
+  });
+  const client = toClientQuestionnaire(internal);
+  await writeClientArtifact(ctx.d, ctx.task, paths.questionnaire(round), client);
+  await ctx.d.runLog.writeJson(ctx.ref, paths.questionnaireInternal(round), internal, "internal");
 }
 
 /**

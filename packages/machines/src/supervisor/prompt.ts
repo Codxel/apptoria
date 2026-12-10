@@ -108,7 +108,8 @@ export function taskJson(task: Task): Record<string, unknown> {
   };
 }
 
-function lastQuestionNumber(history: AnalysisRound[]): number {
+/** The highest question number asked in the earlier rounds (Q3 gives 3), 0 when none. */
+export function lastQuestionNumber(history: AnalysisRound[]): number {
   let max = 0;
   for (const r of history) {
     for (const q of r.output.questions) max = Math.max(max, Number(q.id.slice(1)));
@@ -116,7 +117,8 @@ function lastQuestionNumber(history: AnalysisRound[]): number {
   return max;
 }
 
-function historyJson(history: AnalysisRound[]): unknown[] {
+/** The earlier rounds with their answers, as the Supervisor reads them. */
+export function historyJson(history: AnalysisRound[]): unknown[] {
   return history.map((r) => {
     const answers = new Map((r.answers ?? []).map((a) => [a.id, a]));
     const unanswered = new Set(r.unanswered ?? []);

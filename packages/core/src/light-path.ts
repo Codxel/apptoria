@@ -56,17 +56,30 @@ export function lightPathEligibility(
 }
 
 /**
+ * The last analysis round whose questions the light path asks itself. From round 3 on, the full
+ * analysis runs with its closing rule.
+ */
+export const LIGHT_LAST_QUESTION_ROUND = 2;
+
+/**
  * Why a light answer cannot stand and the full path runs instead, before any build: a question
- * for the requester, a point that touches a sensitive area, a brain contradiction, more than 2
- * increments, or more than 8 affected files. Empty when the light answer stands.
+ * for the requester, a point that touches a sensitive area, a brain contradiction, more than 3
+ * increments, or more than 20 affected files. Empty when the light answer stands.
  */
 export function lightFallbackReasons(output: SupervisorLightOutput): string[] {
+  const n = output.analysis.questions.length;
+  const questions = n > 0 ? [`${n} question${n === 1 ? "" : "s"} for the requester`] : [];
+  return [...questions, ...lightPlanReasons(output)];
+}
+
+/**
+ * The fallback reasons other than questions: a point that touches a sensitive area, a brain
+ * contradiction, or a plan over the light limits. Questions alone do not throw the light analysis
+ * away: they are asked from it, and the answers come back to a light call.
+ */
+export function lightPlanReasons(output: SupervisorLightOutput): string[] {
   const reasons: string[] = [];
   const { analysis, plan } = output;
-  if (analysis.questions.length > 0) {
-    const n = analysis.questions.length;
-    reasons.push(`${n} question${n === 1 ? "" : "s"} for the requester`);
-  }
   const touched = touchedSensitiveAreas(analysis.points);
   if (touched.size > 0) {
     reasons.push(`a point touches a sensitive area (${[...touched].sort().join(", ")})`);
@@ -95,6 +108,11 @@ export const LIGHT_STATUSES = [
   "fallback",
   /** The light call did not give a usable answer: the full path runs. */
   "failed",
+  /**
+   * The light answer had questions: they were asked from it, its analysis is round `round`, and
+   * the answers go back to a light call (decision of the repeat trial: the light work is kept).
+   */
+  "questions",
 ] as const;
 
 /** `01-spec/light/light.json`: what the light path did for a task. */
@@ -103,6 +121,8 @@ export const LightRecordSchema = z.strictObject({
   taskId: z.string(),
   status: z.enum(LIGHT_STATUSES),
   reasons: z.array(z.string()),
+  /** The analysis round the light answer was for. Absent in records of round 1 before this. */
+  round: z.number().int().min(1).optional(),
   projectMap: z.boolean(),
   createdAt: z.iso.datetime(),
 });

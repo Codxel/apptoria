@@ -9,8 +9,10 @@ import {
 import { type FactoryConfig, FactoryConfigSchema } from "../src/config.js";
 import {
   LIGHT_MAX_DESCRIPTION_CHARS,
+  LightRecordSchema,
   lightFallbackReasons,
   lightPathEligibility,
+  lightPlanReasons,
   type SupervisorLightOutput,
   SupervisorLightWireSchema,
 } from "../src/light-path.js";
@@ -315,6 +317,30 @@ describe("light path (milestone 8 item 18)", () => {
     expect(lightFallbackReasons(light({ questions: [{ id: "Q1" } as InternalQuestion] }))).toEqual([
       "1 question for the requester",
     ]);
+  });
+
+  it("keeps questions apart from the plan reasons, so a light answer with questions is reused", () => {
+    const asked = light({ questions: [{ id: "Q1" } as InternalQuestion], increments: 4 });
+    expect(lightFallbackReasons(asked)).toEqual([
+      "1 question for the requester",
+      "4 increments (at most 3)",
+    ]);
+    expect(lightPlanReasons(asked)).toEqual(["4 increments (at most 3)"]);
+    expect(lightPlanReasons(light({ questions: [{ id: "Q1" } as InternalQuestion] }))).toEqual([]);
+  });
+
+  it("records the round and the questions status, and still reads a record without a round", () => {
+    const base = {
+      schemaVersion: 1,
+      taskId: "T-0001",
+      reasons: [],
+      projectMap: true,
+      createdAt: "2026-12-10T10:00:00.000Z",
+    };
+    expect(LightRecordSchema.parse({ ...base, status: "applied" }).round).toBeUndefined();
+    expect(LightRecordSchema.parse({ ...base, status: "questions", round: 1 }).status).toBe(
+      "questions",
+    );
   });
 
   it("has a strict wire schema with the analysis and the plan nested", () => {

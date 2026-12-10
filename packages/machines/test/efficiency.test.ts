@@ -226,6 +226,27 @@ describe("supervisor light mode (milestone 8 item 18)", () => {
     expect(call().prompt).toContain("There is no project map");
   });
 
+  it("takes the earlier rounds and their answers after the requester answered light questions", () => {
+    const first = call();
+    expect(first.prompt).toContain("Number questions from Q1.");
+    expect(first.prompt).not.toContain("<earlier_rounds>");
+    const c = call({
+      round: 2,
+      history: [
+        {
+          round: 1,
+          output: analysis(),
+          answers: [{ id: "Q1", selection: ["a"], answered_by: "operator" }],
+          unanswered: [],
+        },
+      ],
+    });
+    expect(c.round).toBe(2);
+    expect(c.prompt).toContain("This is analysis round 2.");
+    expect(c.prompt).toContain("<earlier_rounds>");
+    expect(systemOf(c)).toContain("their answers bind");
+  });
+
   it("validates both halves and names the half of each error", async () => {
     const plan = { ...spec, increments: [], language: "en" as const };
     const { schemaVersion: _s, taskId: _t, ...planOutput } = plan;
